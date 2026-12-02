@@ -7,6 +7,7 @@ import json
 import os
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -20,8 +21,11 @@ def default_state() -> dict[str, Any]:
     return {
         "mode": "WRITE",
         "detail_requested": False,
+        "quiet_progress": False,
+        "cancelled": False,
         "dirty_files": [],
-        "tests_verified": True,
+        "verification": {},
+        "pending_verification": {},
         "checked_hashes": {},
         "retry_counts": {},
         "telemetry": [],
@@ -46,6 +50,24 @@ def save_state(session_id: str, state: dict[str, Any]) -> None:
     tmp = p.with_suffix(f".{os.getpid()}.tmp")
     tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, p)
+
+
+@contextmanager
+def session_lock(session_id: str):
+    # A small fixed set of locks keeps updates atomic across hook subprocesses.
+    stripe = state_file_path(session_id).stem[-1]
+    lock_path = Path(tempfile.gettempdir()) / f"ai-spec-hook-{stripe}.lock"
+    with lock_path.open("a+b") as lock:
+        lock.seek(0)
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 def file_sha256(path: str) -> str:

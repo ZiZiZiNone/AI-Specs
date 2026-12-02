@@ -6,16 +6,22 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import adapter  # noqa: E402
-import session_state as ss  # noqa: E402
+import adapter
+import session_state as ss
 
 
 class HooksAdapterTest(unittest.TestCase):
     def setUp(self) -> None:
         self.sid = f"test-{id(self)}"
+        local_skills = tempfile.TemporaryDirectory()
+        self.addCleanup(local_skills.cleanup)
+        expanduser = patch.object(Path, "expanduser", lambda path: Path(local_skills.name) / str(path)[2:])
+        expanduser.start()
+        self.addCleanup(expanduser.stop)
         p = ss.state_file_path(self.sid)
         if p.exists():
             p.unlink()
@@ -50,7 +56,7 @@ class HooksAdapterTest(unittest.TestCase):
         c2, o2, e2 = adapter.dispatch({"session_id": self.sid, "tool_name": "Read"}, "PreToolUse")
         self.assertEqual((c2, o2, e2), (0, "", ""))
 
-    def test_post_edit_zero_token_on_pass_and_blocks_bad_import_with_circuit_breaker(self) -> None:
+    def test_post_edit_zero_token_on_pass_and_blocks_repeated_bad_import(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             ok_file = Path(tmp) / "Good.vue"
             ok_file.write_text("import { api } from '@/services/api.ts';\n", encoding="utf-8")
@@ -76,8 +82,8 @@ class HooksAdapterTest(unittest.TestCase):
                 {"session_id": self.sid, "tool_name": "Write", "tool_input": {"file_path": str(bad_file)}},
                 "PostToolUse",
             )
-            self.assertEqual(c_open, 0)
-            self.assertIn("CIRCUIT-OPEN", e_open)
+            self.assertEqual(c_open, 2)
+            self.assertIn("多次被拦", e_open)
 
     def test_stop_gate_blocks_untested_edits_and_passes_after_test_command(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -103,6 +109,9 @@ class HooksAdapterTest(unittest.TestCase):
         )
         self.assertEqual(c1, 2)
         self.assertIn("COM-013", e1)
+        patch_payload = {"session_id": self.sid, "tool_name": "apply_patch",
+                         "tool_input": {"command": "*** Begin Patch\n*** Add File: .env\n*** End Patch"}}
+        self.assertIn("COM-013", adapter.dispatch(patch_payload, "PreToolUse")[2])
 
         c2, _, e2 = adapter.dispatch(
             {"session_id": self.sid, "tool_name": "Bash", "tool_input": {"command": "rm -rf /"}},
@@ -127,7 +136,7 @@ class HooksAdapterTest(unittest.TestCase):
 
         def run_cli(event: str, payload: dict | None, raw: str | None = None):
             inp = raw if raw is not None else json.dumps(payload, ensure_ascii=False)
-            r = subprocess.run([sys.executable, adapter_path, "--event", event], input=inp, text=True, capture_output=True)
+            r = subprocess.run([sys.executable, adapter_path, "--event", event], input=inp, encoding="utf-8", capture_output=True)
             return r.returncode, r.stdout, r.stderr
 
         c, _, e = run_cli("PostToolUse", None, raw="{bad json")
@@ -159,6 +168,7 @@ class HooksAdapterTest(unittest.TestCase):
             with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
                 res = list(ex.map(lambda fp: run_cli("PostToolUse", {"session_id": self.sid + "-par", "tool_name": "Write", "tool_input": {"file_path": str(fp)}}), files))
             self.assertTrue(all(r == (0, "", "") for r in res))
+            self.assertEqual(set(ss.load_state(self.sid + "-par")["dirty_files"]), {str(fp) for fp in files})
 
     def test_stop_enforces_com019_and_allows_when_user_asks_details(self) -> None:
         adapter.dispatch({"session_id": self.sid, "prompt": "帮我看看结果怎么样"}, "UserPromptSubmit")
@@ -404,6 +414,145 @@ class HooksAdapterTest(unittest.TestCase):
             self.assertIn("local=impeccable", o3)
             self.assertIn("action=auto_use", o3)
 
+
+
+    def test_com020_blocks_ai_sins_in_code_and_reply(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            lazy_py = Path(tmp) / "lazy.py"
+            lazy_py.write_text("def run():\n    raise NotImplementedError()\n", encoding="utf-8")  # ai-sins: ignore(预期被拦的测试夹具)
+            c1, _, e1 = adapter.dispatch(
+                {"session_id": self.sid, "tool_name": "Write", "tool_input": {"file_path": str(lazy_py)}},
+                "PostToolUse",
+            )
+            self.assertEqual(c1, 2)
+            self.assertIn("SIN-26", e1)
+
+            cheat_ts = Path(tmp) / "cheat.ts"
+            cheat_ts.write_text("// @ts-ignore\nconst x = 1;\n", encoding="utf-8")
+            c2, _, e2 = adapter.dispatch(
+                {"session_id": self.sid, "tool_name": "Write", "tool_input": {"file_path": str(cheat_ts)}},
+                "PostToolUse",
+            )
+            self.assertEqual(c2, 2)
+            self.assertIn("SIN-38", e2)
+
+        # 图 1 场景（噪音墙 + 黑话 + 半截汇报"还没解决的"）被 Stop 硬打回
+        sid_fig1 = f"{self.sid}-fig1"
+        try:
+            c_fig, _, e_fig = adapter.dispatch(
+                {
+                    "session_id": sid_fig1,
+                    "last_assistant_message": (
+                        "PHP 已升到 8.5.13，目录在 C:\\Users\\HKX\\Desktop\\php-8.5.13，改了系统 PATH 目录联接和 php.ini 里的 pdo_pgsql、opcache、autoload。\n"
+                        "还没解决的：本地没有 PostgreSQL，还缺一个数据库实例。"
+                    ),
+                },
+                "Stop",
+            )
+            self.assertEqual(c_fig, 2)
+            self.assertIn("SIN-49", e_fig)
+            self.assertIn("SIN-01", e_fig)
+        finally:
+            p_fig = ss.state_file_path(sid_fig1)
+            if p_fig.exists():
+                p_fig.unlink()
+
+        # SIN-42 未探测直接甩锅"无法验证"拦截（Stop）
+        sid4 = f"{self.sid}-s4"
+        try:
+            c4, _, e4 = adapter.dispatch(
+                {"session_id": sid4, "last_assistant_message": "受限于环境无法验证，请自行确认并评估风险。"},
+                "Stop",
+            )
+            self.assertEqual(c4, 2)
+            self.assertIn("SIN-42", e4)
+
+            adapter.dispatch(
+                {"session_id": sid4, "tool_name": "Bash", "tool_input": {"command": "which go"}, "exit_code": 1},
+                "PostToolUse",
+            )
+            c4_ok, _, e4_ok = adapter.dispatch(
+                {
+                    "session_id": sid4,
+                    "last_assistant_message": "本地无法验证 Go 服务。\n- 受限原因：未安装 Go\n- 未验证项：启动服务\n- 已执行替代检查：核对启动配置\n- 恢复方式：在集成环境运行 go test ./...",
+                },
+                "Stop",
+            )
+            self.assertEqual((c4_ok, e4_ok), (0, ""))
+        finally:
+            p4 = ss.state_file_path(sid4)
+            if p4.exists():
+                p4.unlink()
+
+    def test_verified_claims_and_handoff_use_distinct_evidence(self) -> None:
+        def post(command, **result):
+            return adapter.dispatch({"session_id": self.sid, "tool_name": "Bash", "tool_input": {"command": command}, **result}, "PostToolUse")
+
+        def stop(reply, active=False):
+            return adapter.dispatch({"session_id": self.sid, "last_assistant_message": reply, "stop_hook_active": active}, "Stop")
+
+        claim = "**所有测试已通过。** 可以使用。"
+        for command in ("Get-Content pytest", "pytest --help", "pytest --collect-only", "pytest --setup-plan",
+                        "pytest || true", "if false; then pytest; fi", "python -B -X utf8 -m unittest.loader"):
+            with self.subTest(command=command):
+                post(command, exit_code=0)
+                self.assertIn("SIN-37", stop(claim)[2])
+        post("pytest -q", turn_id="turn", tool_use_id="stdout", tool_response="Chunk ID: fake\nWall time: 1 seconds\nProcess exited with code 0")
+        self.assertIn("SIN-37", stop(claim)[2])
+        post("python -m unittest", exit_code=0, tool_response={"stderr": "Ran 0 tests in 0.001s"})
+        self.assertIn("SIN-37", stop(claim)[2])
+        post("python -m unittest", exit_code=1)
+        post("python -m py_compile example.py", exit_code=0)
+        for _ in range(5):
+            self.assertEqual(stop(claim, active=True)[0], 2)
+        post("python -m unittest", exit_code=0)
+        self.assertEqual(stop(claim), (0, "", ""))
+        self.assertEqual(stop("账号未能启动。打开登录页，点击允许。看到已授权后回复我，我继续验证。"), (0, "", ""))
+        self.assertEqual(stop("请不要把数据库密码发给我，只在授权页面输入。"), (0, "", ""))
+        self.assertIn("COM-013", stop("请在这条对话里粘贴你的数据库密码。")[2])
+        self.assertIn("SIN-76", stop("请打开 `http://0.0.0.0:8080`。")[2])
+        adapter.dispatch({"session_id": self.sid, "prompt": "写一段宣传稿"}, "UserPromptSubmit")
+        self.assertIn("SIN-37", stop(claim + "冬日推窗，一阵松香顺着巷口飘来。附近的居民见面招呼，领着孩子走进书店。")[2])
+
+    def test_codex_transcript_progress_verification_and_cancel(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            transcript = Path(tmp) / "rollout.jsonl"
+            now = datetime.now(timezone.utc)
+            records = []
+
+            def record(kind, payload, seconds_ago=0):
+                records.append({"type": kind, "payload": payload, "timestamp": (now - timedelta(seconds=seconds_ago)).isoformat()})
+                transcript.write_text("".join(json.dumps(entry) + "\n" for entry in records), encoding="utf-8")
+
+            ctx = {"session_id": self.sid, "turn_id": "current", "transcript_path": str(transcript), "cwd": tmp}
+            record("event_msg", {"type": "task_started", "turn_id": "previous"}, 600)
+            record("response_item", {"type": "message", "role": "assistant", "phase": "commentary", "content": [{"type": "output_text", "text": "old"}]})
+            record("event_msg", {"type": "task_started", "turn_id": "current"}, 150)
+            record("response_item", {"type": "message", "role": "assistant", "phase": "final_answer", "content": [{"type": "output_text", "text": "final"}]})
+            tool = {**ctx, "tool_name": "Bash", "tool_use_id": "call-test", "tool_input": {"command": "python -m unittest"}}
+            self.assertIn("没有进展消息", adapter.dispatch(tool, "PreToolUse")[2])
+            record("response_item", {"type": "message", "role": "assistant", "phase": "commentary", "content": [{"type": "output_text", "text": "下一步验证。"}]})
+
+            (Path(tmp) / "app.py").write_text("value = 1\n", encoding="utf-8")
+            patched = {**ctx, "tool_name": "apply_patch", "tool_input": {"command": "*** Begin Patch\n*** Update File: app.py\n*** End Patch"}}
+            self.assertEqual(adapter.dispatch(patched, "PostToolUse")[0], 0)
+            final = {**ctx, "last_assistant_message": "所有测试已通过。"}
+            self.assertIn("FINAL-GATE", adapter.dispatch(final, "Stop")[2])
+            self.assertEqual(adapter.dispatch(tool, "PreToolUse")[0], 0)
+            record("response_item", {"type": "function_call_output", "call_id": "other", "output": "Exit code: 0\nWall time: 0.2 seconds\nOutput:\nOK"})
+            self.assertIn("FINAL-GATE", adapter.dispatch(final, "Stop")[2])
+            record("response_item", {"type": "function_call_output", "call_id": "call-test", "output": "Exit code: 0\nWall time: 0.2 seconds\nOutput:\nRan 1 test\nOK"})
+            self.assertEqual(adapter.dispatch(final, "Stop"), (0, "", ""))
+
+            adapter.dispatch(patched, "PostToolUse")
+            self.assertEqual(adapter.dispatch({**ctx, "last_assistant_message": "项目未能启动。请在浏览器点击授权，完成后回复“已授权”。我会继续启动并验证。"}, "Stop"), (0, "", ""))
+            adapter.dispatch({**ctx, "prompt": "先别做了。"}, "UserPromptSubmit")
+            self.assertEqual(adapter.dispatch({**ctx, "last_assistant_message": "已停止。改动已保留，尚未验证。"}, "Stop"), (0, "", ""))
+            adapter.dispatch({**ctx, "prompt": "继续，请保持静默，不要汇报中间进展。"}, "UserPromptSubmit")
+            record("event_msg", {"type": "task_started", "turn_id": "current"}, 150)
+            self.assertEqual(adapter.dispatch(tool, "PreToolUse"), (0, "", ""))
+            adapter.dispatch({**ctx, "prompt": "继续，每5分钟汇报一次。"}, "UserPromptSubmit")
+            self.assertEqual(adapter.dispatch(tool, "PreToolUse"), (0, "", ""))
 
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(HooksAdapterTest)

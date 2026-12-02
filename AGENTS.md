@@ -15,7 +15,9 @@
 
 遵守规范、禁止猜测、先分析后实现。
 
-引用规范条款前先打开原文核对（COM-011）：本库条款级编号由**四处**唯一定义——`COM-007` 至 `COM-019`（`common/rules/constitution.md`）、`FE-000` 至 `FE-005`（本文件 `AGENTS.md`）、`FE-101` 至 `FE-104`（`frontend/rules/core-principles.md`）、`BE-101` 至 `BE-108`（`backend/rules/core-principles.md`）；其余一律用「文件路径 + 小节标题 + 原文逐字摘录」引用，禁止"第 N 节"式引用（例外：文件自身把编号写进小节标题的，见 `common/rules/constitution.md`「编号小节例外」）。
+许愿式编程贯穿开工、选型、进度、阻塞和交付。沟通读 `common/rules/communication.md`，方案及设计取舍读 `common/rules/reusability.md`。装有 Hooks 的宿主按 `hooks/README.md` 核对本轮可强制验证的证据。
+
+引用规范条款前先打开原文核对（COM-011）：本库条款级编号由**四处**唯一定义——`COM-007` 至 `COM-020`（`common/rules/constitution.md`）、`FE-000` 至 `FE-005`（本文件 `AGENTS.md`）、`FE-101` 至 `FE-104`（`frontend/rules/core-principles.md`）、`BE-101` 至 `BE-108`（`backend/rules/core-principles.md`）；其余一律用「文件路径 + 小节标题 + 原文逐字摘录」引用，禁止"第 N 节"式引用（例外：文件自身把编号写进小节标题的，见 `common/rules/constitution.md`「编号小节例外」）。
 
 开工先定授权面（COM-012）：Review / 答疑 / 诊断默认**只读**，只报告不改代码；用户没点名的产物必须指得出消费者才写。判据见 `common/protocol/task-boundary.md`。
 
@@ -31,11 +33,12 @@
 ## 强制自检点
 
 **每次提交前必须执行**：
-1. 检查是否遵守 `FE-000` 至 `FE-005` 行为规则与 `COM-007` 至 `COM-019` 宪法条款
+1. 检查是否遵守 `FE-000` 至 `FE-005` 行为规则与 `COM-007` 至 `COM-020` 宪法条款
 2. 使用对应子树的自检清单进行全面自检（前端 `frontend/checklists/detailed-check.md`；后端 `backend/checklists/detailed-check.md`「适用性判定」，结合 `backend/rules/core-principles.md` 与 `backend/README.md`「分层原则（PHP / Go 共用）」执行），先做「适用性判定」，不适用项须写明原因
 3. 实际执行构建、类型检查、测试与规范门禁脚本（如 `scripts/check-all.py`）；执行不了则按 `common/protocol/final-gate.md` 声明未验证项
 4. 交付文本里每处规范引用均已核对原文；每处"规范未覆盖"的结论均附检索命令与结果（COM-011）
 5. 本次未越授权面：只读档全程无写动作；每处用户未点名的动作都指出了消费者；无装饰性产物与重复取证（COM-012，判据见 `common/protocol/task-boundary.md`）
+6. 反 72 宗罪硬门禁已过：无省略占位/裸 `TODO`/假通过/噪音墙与黑话糊弄/半截停工挤牙膏/未举证甩锅/重复造轮子/废弃老旧实现（COM-020，细则见 `common/rules/ai-execution-discipline.md` 与 `scripts/check-ai-sins.py`）
 
 **违反后果**：
 - 违反规范的代码必须立即重做

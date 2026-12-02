@@ -32,6 +32,7 @@ REQUIRED_FILES = [
     "common/rules/security.md",
     "common/rules/observability.md",
     "common/rules/ai-safety.md",
+    "common/rules/ai-execution-discipline.md",
     "common/rules/compatibility.md",
     "common/rules/communication.md",
     "frontend/rules/core-principles.md",
@@ -110,7 +111,7 @@ def check_integrity(root: str):
         fp = os.path.join(root, fname)
         if os.path.isfile(fp):
             txt = open(fp, encoding="utf-8").read()
-            for token in ("COM-007", "COM-019", "FE-000", "FE-005", "FE-101", "FE-104", "BE-101", "BE-108"):
+            for token in ("COM-007", "COM-020", "FE-000", "FE-005", "FE-101", "FE-104", "BE-101", "BE-108"):
                 if token not in txt:
                     fails.append(f"{fname}: FAIL 编号定义源口径不完整，缺少 {token}")
 

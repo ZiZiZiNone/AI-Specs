@@ -1,0 +1,22 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {"hooks": [{"type": "command", "command": "python3 \"$(git rev-parse --show-toplevel)/hooks/adapter.py\" --codex", "commandWindows": "python \"$(git rev-parse --show-toplevel)/hooks/adapter.py\" --codex; exit $LASTEXITCODE"}]}
+    ],
+    "UserPromptSubmit": [
+      {"hooks": [{"type": "command", "command": "python3 \"$(git rev-parse --show-toplevel)/hooks/adapter.py\" --codex", "commandWindows": "python \"$(git rev-parse --show-toplevel)/hooks/adapter.py\" --codex; exit $LASTEXITCODE"}]}
+    ],
+    "PreToolUse": [
+      {"hooks": [{"type": "command", "command": "python3 \"$(git rev-parse --show-toplevel)/hooks/adapter.py\" --codex", "commandWindows": "python \"$(git rev-parse --show-toplevel)/hooks/adapter.py\" --codex; exit $LASTEXITCODE"}]}
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|apply_patch",
+        "hooks": [{"type": "command", "command": "python3 \"$(git rev-parse --show-toplevel)/hooks/adapter.py\" --codex", "commandWindows": "python \"$(git rev-parse --show-toplevel)/hooks/adapter.py\" --codex; exit $LASTEXITCODE"}]
+      }
+    ],
+    "Stop": [
+      {"hooks": [{"type": "command", "command": "python3 \"$(git rev-parse --show-toplevel)/hooks/adapter.py\" --codex", "commandWindows": "python \"$(git rev-parse --show-toplevel)/hooks/adapter.py\" --codex; exit $LASTEXITCODE"}]}
+    ]
+  }
+}

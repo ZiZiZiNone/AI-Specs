@@ -21,12 +21,13 @@
 - `common/principles.md`：极致解耦总纲与四条通用原则（薄入口、模块解耦、逻辑解耦、单向依赖）
 
 ### 通用规则（`common/rules/`）
-- `common/rules/communication.md`：用户沟通与报告规范（COM-019：结论先行、默认不展过程、白话表达）
-- `common/rules/constitution.md`：宪法条款（`COM-007` 至 `COM-019`）与引用验伪细则
+- `common/rules/communication.md`：许愿式编程（COM-019：用户给目标，AI 负责落地、报进度、给可操作的交付）
+- `common/rules/constitution.md`：宪法条款（`COM-007` 至 `COM-020`）与引用验伪细则
 - `common/rules/api-contract.md`：前后端接口契约（REST、信封、状态码矩阵、分页、幂等、版本化）
 - `common/rules/security.md`：通用安全基线（鉴权默认拒绝、输入校验、密钥治理、防越权）
 - `common/rules/observability.md`：可观测性与隐私脱敏（结构化日志、`requestId`/`traceId`、PII 脱敏）
 - `common/rules/ai-safety.md`：AI 辅助开发防线（防 API/依赖幻觉、供应链核验、防提示词注入）
+- `common/rules/ai-execution-discipline.md`：AI 执行纪律与反 72 宗罪不可绕过红线（COM-020：6 条硬不变量 × 72 宗罪，根治偷懒、假完成、噪音墙/黑话、半截停工挤牙膏、防御性甩锅、复杂化、造轮子与老旧伪方法论）
 - `common/rules/compatibility.md`：向后兼容与数据演进（Expand-Contract、滚动发布兼容、回滚预案）
 - `common/rules/test.md`：跨语言行为测试原则、边界/互逆断言与 Mock 标注纪律
 - `common/rules/naming.md`：跨语言语义命名原则与单位/时间/金额后缀约定
@@ -34,7 +35,7 @@
 - `common/rules/comment.md`：契约注释 vs 实现注释、`TODO` 追踪格式与禁留死代码
 - `common/rules/performance.md`：性能优化基线测量要求与通用性能红线
 - `common/rules/refactor.md`：安全重构协议（特征测试前置、提交隔离、并行演进）
-- `common/rules/reusability.md`：复用与抽象时机（本质重复 vs 偶发重复、过度抽象红灯）
+- `common/rules/reusability.md`：现役方案选型、成熟实现复用、根因修复与抽象时机
 - `common/rules/readme.md`：业务项目根 `README.md` 必载项与禁令
 
 ### 协作协议（`common/protocol/`）

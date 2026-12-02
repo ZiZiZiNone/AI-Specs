@@ -8,7 +8,7 @@
 
 本库全部条款级编号仅由以下四处唯一定义（与 `AGENTS.md`、`common/rules/constitution.md`、`scripts/check-citations.py` 严格一致）：
 
-- `COM-007` 至 `COM-019`：`common/rules/constitution.md`（宪法；`COM-001` 至 `COM-006` 为历史预留号，不启用）
+- `COM-007` 至 `COM-020`：`common/rules/constitution.md`（宪法；`COM-001` 至 `COM-006` 为历史预留号，不启用）
 - `FE-000` 至 `FE-005`：`AGENTS.md`（AI 行为规则）
 - `FE-101` 至 `FE-104`：`frontend/rules/core-principles.md`（`## FE-101` 至 `## FE-104` 前端核心原则）
 - `BE-101` 至 `BE-108`：`backend/rules/core-principles.md`（`## BE-101` 至 `## BE-108` 后端核心原则）
@@ -23,7 +23,9 @@
 - 向后兼容与数据演进：COM-016 `common/rules/compatibility.md`
 - 接口契约与分页幂等：`common/rules/api-contract.md`「响应信封」
 - 需求完整度分级：`common/protocol/requirement-completeness.md`「阻塞项与非阻塞项判定」
-- 用户沟通结论化与去技术化：COM-019 `common/rules/communication.md`
+- 许愿式编程、进度、用户操作与交付：COM-019 `common/rules/communication.md`
+- 现役技术选型、根因修复与复用：`common/rules/reusability.md`「选用当前受支持的成熟方案」
+- AI 执行纪律与反 72 宗罪红线：COM-020 `common/rules/ai-execution-discipline.md`
 - 交付总门禁：`common/protocol/final-gate.md`
 
 ### 前端规范（`frontend/`）
@@ -52,11 +54,14 @@
 
 ### 自动化门禁（`scripts/`）
 - 全量一键门禁：`scripts/check-all.py`
+- 宿主门禁接入与验证范围：`hooks/README.md`
 - 引用验伪：`scripts/check-citations.py`
 - 结构一致性：`scripts/check-spec-integrity.py`
 - 安全基线扫描：`scripts/check-security-hygiene.py`
 - 导入路径校验：`scripts/check-import-path.py`
 - 写作与网文专属风格校验：`scripts/check-writing.py`
+- AI 反 72 宗罪确定性门禁：`scripts/check-ai-sins.py`
+- 24 小时持续自我对抗性测试引擎：`scripts/adversarial-fuzz.py`
 
 ## 知识库结论
 

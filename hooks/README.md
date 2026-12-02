@@ -1,23 +1,25 @@
-# AI-Specs 通用低 Token Hooks 适配器（v3.0）
+# 许愿式编程自动门禁
 
-路径基准：本文所有裸路径相对规范库根 `<SPEC_ROOT>` 解析。见 `<SPEC_ROOT>/README.md`「路径基准」。
+路径基准为规范库根 <SPEC_ROOT>。见 `README.md`「路径基准」。
 
-零第三方依赖的跨宿主（Claude Code / Cursor / Windsurf / 通用 Agent CLI）确定性门禁适配器，直接复用 `scripts/check-*.py` 校验内核。
+本目录提供零第三方依赖的 Python 适配器。运行环境为 Python 3.10+。用户沟通、进度、选型与验证依照 `common/rules/communication.md`、`common/rules/reusability.md` 和 `common/protocol/final-gate.md`。
 
-## 核心设计特性
-1. **三级按需激活**：宿主 `matcher` 粗过滤（不拦截 Read/Grep）→ 按扩展名短路（非源码 0ms 放行）→ 按技术栈仅注入 1 行路径指针（< 40 Tokens）。
-2. **放行零 Token（Zero-Token Pass）**：`PreToolUse` / `PostToolUse` / `Stop` 放行时 `stdout`/`stderr` 严格输出 0 字节。
-3. **紧凑单行纠偏 + Top-3 截断**：阻断（`exit 2`）时每条报错压缩在 1 行内（`[BLOCK <RULE>] <file>:<line> <原因> -> <改法>`），最多输出 3 条。
-4. **内容哈希缓存 + 3 次熔断**：同文件内容不重复扫描；同文件同规则连续阻断 ≥ 3 次自动熔断转交人工，防止烧干 Token。
-5. **外置会话状态机**：授权面（`READ_ONLY`/`WRITE`）、脏文件清单与测试水位线存入系统临时目录，绝不污染业务仓库。
+## 接入
 
-## 目录结构
-- `hooks/adapter.py`：统一跨宿主入口（自动适配 Claude Code / Cursor / Windsurf / 通用 JSON）
-- `hooks/session_state.py`：临时会话状态机（授权面、脏文件、测试水位线、哈希缓存、熔断计数与遥测日志）
-- `hooks/settings.example.json`：可直接合并进 `.claude/settings.json` 的声明式配置模板
-- `hooks/test_hooks.py`：全生命周期自动化单元测试（`python3 hooks/test_hooks.py`）
+1. 将 `hooks/codex.settings.example.json` 复制为本地 `.codex/hooks.json`，已有配置时合并对应事件。在 Codex 的 Hooks 页面审查并信任后生效。其它项目须将动态查找库根的命令换成规范库绝对路径。Windows 使用本机 Python 命令并保留 `exit $LASTEXITCODE`，让宿主区分阻断和普通错误。已有同事件配置时只注册一次。
+2. Claude Code 将 `hooks/settings.example.json` 中的配置合并到 `.claude/settings.json`，同样替换路径及 Python 命令。保持 `PostToolUseFailure` 启用，失败命令也要有记录。
+3. 用 `python3 hooks/test_hooks.py` 验证适配器。在接入后的会话中查宿主的 Hooks 页面，确认事件已加载且命令可运行。`/hooks` 可查看支持该命令的宿主配置。
 
-## 按需写作门禁（编码任务 0 Token）
+宿主接口见 [Codex Hooks](https://learn.chatgpt.com/docs/hooks) 与 [Claude Code Hooks](https://code.claude.com/docs/en/hooks)。其它宿主可以接自定义 JSON 适配层，确认事件和退出码契约后再声明覆盖。
 
-- `UserPromptSubmit` 自动识别 6 大写作场景，仅注入 1 行 `writing=...|load=writing/rules/core.md,<genre>.md` 路由指针；普通编程任务 0 字节输出。
-- `PostToolUse` / `Stop` 在写作模式下懒加载 `scripts/check-writing.py`，硬拦截 AI 味套话、网文烂梗词库、视角过滤词过密与句长均质化；网文/文章/文案模式自动免受工程 `COM-019` 误伤。
+## 强制检查与可观察范围
+
+| 时点 | 可硬性检查 | 边界 |
+|---|---|---|
+| 操作前 | 识别已接入的写入和已配置的危险命令。Codex 可读取当前轮的用户可见进度，超过约两分钟未更新时要求先汇报 | 依赖当前轮记录与下一次宿主事件。工具运行中不可发消息、宿主未提供对应记录时，必须由 AI 在下一次可发消息时汇报 |
+| 写入后 | 扫描已知写入工具和补丁触及的文件，包括已收录的弃用 API、占位、作弊及安全模式 | 写入后拦截要求纠正，宿主不会回滚写入。任意脚本的文件影响、真实分层和复用适配性仍需通过实际改动与验收查证 |
+| 结束时 | 拦截常见虚假通过、噪音、无可执行动作的停工和在聊天中索要凭证。修改源码后要求真实检查，或按规范说明确切的限制 | 只能判定已收到的事件、命令和常见表达。不能证明完整覆盖、检查范围足够、用户已收到过去的消息或某个方案仍受支持 |
+
+验证命令单独执行，便于宿主观察该命令自身的退出结果。帮助、列举、空跑、管道、组合命令以及输出中自行打印的成功字样不算通过。Codex 把工具调用与同轮运行记录按调用 ID 对应，检查原生结果。明确失败的测试不会被无关的静态检查覆盖。需要本人授权时，应明确当前状态、操作入口及恢复验证的步骤。
+
+适配器发现违规返回退出码 `2`，相同违规再次提交仍会被拦。宿主可限制续跑次数，已经显示的内容由宿主管理。放行默认不输出，开场提供简短的规范指引。会话状态存放于临时目录，仅保留验证结果、命令指纹和必要的校验元数据。

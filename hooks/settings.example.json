@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 <YOUR_SPEC_ROOT>/hooks/adapter.py --event SessionStart"
+            "command": "python3 \"<YOUR_SPEC_ROOT>/hooks/adapter.py\""
           }
         ]
       }
@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 <YOUR_SPEC_ROOT>/hooks/adapter.py --event UserPromptSubmit"
+            "command": "python3 \"<YOUR_SPEC_ROOT>/hooks/adapter.py\""
           }
         ]
       }
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 <YOUR_SPEC_ROOT>/hooks/adapter.py --event PreToolUse"
+            "command": "python3 \"<YOUR_SPEC_ROOT>/hooks/adapter.py\""
           }
         ]
       }
@@ -37,7 +37,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 <YOUR_SPEC_ROOT>/hooks/adapter.py --event PostToolUse"
+            "command": "python3 \"<YOUR_SPEC_ROOT>/hooks/adapter.py\""
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"<YOUR_SPEC_ROOT>/hooks/adapter.py\""
           }
         ]
       }
@@ -47,7 +58,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 <YOUR_SPEC_ROOT>/hooks/adapter.py --event Stop"
+            "command": "python3 \"<YOUR_SPEC_ROOT>/hooks/adapter.py\""
           }
         ]
       }

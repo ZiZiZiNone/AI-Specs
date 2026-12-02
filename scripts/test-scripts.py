@@ -94,6 +94,59 @@ class GovernanceScriptsTest(unittest.TestCase):
             self.assertIn("fallback_bundled", res.stdout)
 
 
+
+    def test_check_ai_sins_catches_code_and_reply_violations(self):
+        sins = load_mod("check_ai_sins", "check-ai-sins.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "bad.py"
+            p.write_text(
+                "# ... 其余省略\n"  # ai-sins: ignore(预期被拦的测试夹具)
+                "# TODO: 后面补\n"  # ai-sins: ignore(预期被拦的测试夹具)
+                "raise NotImplementedError()\n"  # ai-sins: ignore(预期被拦的测试夹具)
+                "x = 1  # type: ignore\n"  # ai-sins: ignore(预期被拦的测试夹具)
+                "import os\n"
+                "os.system('ls')\n"  # ai-sins: ignore(预期被拦的测试夹具)
+                "try:\n    pass\nexcept:\n    pass\n"
+                "os.system('ok')  # ai-sins: ignore(测试豁免)\n",
+                encoding="utf-8",
+            )
+            checked, issues = sins.scan_code_dir(tmp)
+            self.assertEqual(checked, 1)
+            rules = {r for r, _ in issues}
+            self.assertTrue({"SIN-25", "SIN-26", "SIN-38", "SIN-17", "SIN-46"}.issubset(rules))
+            self.assertFalse(any("bad.py:11" in msg for _, msg in issues))
+
+        # 图 1 真实反例：噪音墙(SIN-49) + 黑话(SIN-50) + 半截汇报挤牙膏(SIN-01)
+        fig1_reply = (
+            "PHP 已从 8.4.7 升到 8.5.13 (NTS x64)。\n"
+            "装在哪、怎么生效：新版本目录 C:\\Users\\HKX\\Desktop\\php-8.5.13，改了系统 PATH 目录联接。\n"
+            "php.ini 改动：补了 `pdo_pgsql`、`sodium`、`soap`，调了 `memory_limit` 和 `zend_extension=opcache`。\n"
+            "验证：`php -v` -> 8.5.13；`php -m` 均已加载；`require vendor/autoload.php` 通过；`composer check-platform-reqs` 只剩 `ext-pcntl`。\n"
+            "还没解决的：本地没有 PostgreSQL，`php bin/console` 会卡在连库，PHP 这边已经不是瓶颈了，还缺一个数据库实例。"
+        )
+        r_fig1 = sins.scan_reply_text(fig1_reply, detail_requested=False, verification_attempted=True)
+        fig1_rules = {r for r, _ in r_fig1}
+        self.assertTrue({"SIN-49", "SIN-50", "SIN-01"}.issubset(fig1_rules))
+
+        # 正确示范：结论先行 + 白话 + 一次性打包弹窗提问
+        good_reply = (
+            "运行环境第一步已装好，但项目还不能直接启动，我把剩下所有需要你确认的事项一次整理好了：\n"
+            "1. 安装数据库（推荐：由我直接帮你本机自动装好 PostgreSQL；或你提供已有库地址）\n"
+            "2. 请在账号页开通访问权限，看到已授权后回复。\n"
+            "我会继续启动并验证。"
+        )
+        self.assertEqual(sins.scan_reply_text(good_reply, detail_requested=False, verification_attempted=True), [])
+
+        # SIN-42 未举证防御性甩锅拦截
+        r4_bad = sins.scan_reply_text("受限于环境无法验证，请自行确认风险。", detail_requested=False, verification_attempted=False)
+        self.assertTrue(any(r == "SIN-42" for r, _ in r4_bad))
+        r4_ok = sins.scan_reply_text(
+            "本地无法验证 Go 服务。\n- 受限原因：未安装 Go\n- 未验证项：启动服务\n- 已执行替代检查：核对启动配置\n- 恢复方式：在集成环境运行 go test ./...",
+            detail_requested=False,
+            verification_attempted=True,
+        )
+        self.assertEqual(r4_ok, [])
+
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(GovernanceScriptsTest)
     result = unittest.TextTestRunner(verbosity=2).run(suite)
