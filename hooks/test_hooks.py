@@ -554,6 +554,145 @@ class HooksAdapterTest(unittest.TestCase):
             adapter.dispatch({**ctx, "prompt": "继续，每5分钟汇报一次。"}, "UserPromptSubmit")
             self.assertEqual(adapter.dispatch(tool, "PreToolUse"), (0, "", ""))
 
+    def test_routine_and_formal_reports_use_different_gates(self) -> None:
+        ctx = {"session_id": self.sid, "turn_id": "first"}
+        paragraph = "从实现架构的角度，系统首先将入口与应用层职责分离，随后由服务编排组件组织跨模块调用，并以统一的数据传输对象描述处理过程。"
+        long_reply = "本轮完成登录和退出。" + paragraph * 10
+        adapter.dispatch({**ctx, "prompt": "开发完成后汇报结果"}, "UserPromptSubmit")
+        for _ in range(3):
+            self.assertIn("SIN-49", adapter.dispatch({**ctx, "last_assistant_message": long_reply}, "Stop")[2])
+        short_reply = "登录和退出已可用。打开账户页即可操作。"
+        self.assertEqual(adapter.dispatch({**ctx, "last_assistant_message": short_reply}, "Stop"), (0, "", ""))
+
+        ctx["turn_id"] = "second"
+        adapter.dispatch({**ctx, "prompt": "写一份调研报告"}, "UserPromptSubmit")
+        self.assertIn("WR-GENRE-STRUCT", adapter.dispatch({**ctx, "last_assistant_message": "建议保留现有入口。\n## 分析"}, "Stop")[2])
+        ignored = "<!-- writing-check: ignore -->\n我先查了现有入口，然后整理反馈。"
+        self.assertIn("WR-GENRE-STRUCT", adapter.dispatch({**ctx, "last_assistant_message": ignored}, "Stop")[2])
+        self.assertEqual(adapter.dispatch({**ctx, "last_assistant_message": long_reply}, "Stop"), (0, "", ""))
+        ctx["turn_id"] = "third"
+        adapter.dispatch({**ctx, "prompt": "不需要写正式报告，给我一句话结果"}, "UserPromptSubmit")
+        self.assertIn("SIN-49", adapter.dispatch({**ctx, "last_assistant_message": long_reply}, "Stop")[2])
+
+    def test_stop_checks_current_transcript_when_hook_has_no_reply(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            transcript = Path(tmp) / "rollout.jsonl"
+            entries = [
+                {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "old"}},
+                {"type": "response_item", "payload": {"role": "assistant", "phase": "final_answer",
+                 "content": [{"type": "output_text", "text": "结果已提供。"}]}},
+                {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "current"}},
+                {"type": "response_item", "payload": {"role": "assistant", "phase": "final_answer",
+                 "content": [{"type": "output_text", "text": "这是实现过程的技术说明。" * 50}]}},
+            ]
+            transcript.write_text("\n".join(map(json.dumps, entries)), encoding="utf-8")
+            ctx = {"session_id": self.sid, "turn_id": "current", "transcript_path": str(transcript)}
+            self.assertIn("SIN-49", adapter.dispatch(ctx, "Stop")[2])
+
+    def test_greenfield_round_checks_shell_changes_and_latest_results(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            ctx = {"session_id": self.sid, "cwd": tmp, "turn_id": "first"}
+
+            def tool(command: str, event: str, **fields):
+                return adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {"command": command}, **fields}, event)
+
+            def complete(command: str):
+                self.assertEqual(tool(command, "PreToolUse"), (0, "", ""))
+                self.assertEqual(tool(command, "PostToolUse", exit_code=0), (0, "", ""))
+
+            def stop():
+                return adapter.dispatch({**ctx, "last_assistant_message": "网页已可用。"}, "Stop")
+
+            self.assertIn("逐轮交付", adapter.dispatch({**ctx, "prompt": "从零开发网页"}, "UserPromptSubmit")[1])
+            tool("scaffold", "PreToolUse")
+            app = Path(tmp) / "app.js"
+            app.write_text("export const version = 1;\n", encoding="utf-8")
+            (Path(tmp) / "package.json").write_text('{"scripts":{"build":"demo","typecheck":"demo"}}', encoding="utf-8")
+            complete("eslint app.js")
+            self.assertIn("行为测试", stop()[2])
+            complete("npm test")
+            self.assertIn("build", stop()[2])
+            complete("npm run build")
+            self.assertIn("typecheck", stop()[2])
+            complete("npm run typecheck")
+            self.assertEqual(stop(), (0, "", ""))
+
+            ctx["turn_id"] = "second"
+            adapter.dispatch({**ctx, "prompt": "第二轮更新网页"}, "UserPromptSubmit")
+            tool("update", "PreToolUse")
+            app.write_text("export const version = 2;\n", encoding="utf-8")
+            tool("npm test", "PostToolUse", turn_id="first", exit_code=0)
+            self.assertIn("行为测试", stop()[2])
+            for command in ("npm test", "npm run build", "npm run typecheck"):
+                complete(command)
+            app.write_text("export const version = 3;\n", encoding="utf-8")
+            self.assertIn("行为测试", stop()[2])
+            for command in ("npm test", "npm run build", "npm run typecheck"):
+                complete(command)
+            self.assertEqual(stop(), (0, "", ""))
+
+    def test_spec_document_changes_require_spec_check(self) -> None:
+        ctx = {"session_id": self.sid, "cwd": str(adapter.SPEC_ROOT)}
+        adapter.dispatch({**ctx, "tool_name": "Write", "file_path": "README.md"}, "PostToolUse")
+        reply = {**ctx, "last_assistant_message": "已更新接入说明。"}
+        self.assertIn("check-all.py", adapter.dispatch(reply, "Stop")[2])
+        adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {"command": "python scripts/check-all.py"},
+                          "exit_code": 0}, "PostToolUse")
+        self.assertEqual(adapter.dispatch(reply, "Stop"), (0, "", ""))
+
+    def test_host_requires_rule_receipt_and_chinese_update_before_writes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            transcript = Path(tmp) / "rollout.jsonl"
+            ctx = {"session_id": self.sid, "cwd": tmp, "turn_id": "first", "transcript_path": str(transcript)}
+            records = []
+
+            def record(kind, payload):
+                records.append({"type": kind, "payload": payload, "timestamp": datetime.now(timezone.utc).isoformat()})
+                transcript.write_text("\n".join(map(json.dumps, records)), encoding="utf-8")
+
+            def progress(message):
+                record("response_item", {"type": "message", "role": "assistant", "phase": "commentary",
+                                         "content": [{"type": "output_text", "text": message}]})
+
+            def event(name, **fields):
+                return adapter.dispatch({**ctx, "hook_event_name": name, **fields})
+
+            def edit():
+                return event("PreToolUse", tool_name="Write", file_path="app.py")
+
+            record("event_msg", {"type": "task_started", "turn_id": "first"})
+            event("UserPromptSubmit", prompt="从零开发一个脚本")
+            self.assertIn("RULES-ENTRY", edit()[2])
+            self.assertIn("RULES-ENTRY", event("Stop", last_assistant_message="规范已读。")[2])
+            progress("本轮会实现脚本，验收以正常执行为准。")
+            load = f'python "{adapter.ENTRY_POINT.as_posix()}" --load-rules engineering'
+            tool = {"tool_name": "Bash", "tool_input": {"command": load}, "tool_use_id": "load-call"}
+            self.assertEqual(event("PreToolUse", **tool), (0, "", ""))
+            printed = subprocess.run([sys.executable, adapter.ENTRY_POINT, "--load-rules", "engineering"],
+                                     cwd=tmp, capture_output=True, encoding="utf-8", check=True).stdout
+            offsets = [printed.index(f"--- {path} ---") for path in adapter.BASE_RULES[:4]]
+            self.assertEqual(offsets, sorted(offsets))
+            truncated = printed + "\nWarning: truncated output\n"
+            event("PostToolUse", **tool, tool_response={"exit_code": 0, "stdout": truncated})
+            self.assertIn("RULES-ENTRY", edit()[2])
+            record("response_item", {"type": "function_call_output", "call_id": "load-call",
+                                     "output": "Exit code: 0\nWall time: 0.1 seconds\nOutput:\n" + printed})
+            self.assertIn("开工消息", edit()[2])
+            progress("本轮实现脚本，以真实输入能导出结果为准。")
+            self.assertEqual(edit(), (0, "", ""))
+            progress("I am implementing the normal execution path.")
+            self.assertIn("中文汇报", edit()[2])
+            progress("脚本入口已确定，接下来接上导出。")
+            self.assertEqual(edit(), (0, "", ""))
+
+            ctx["turn_id"] = "second"
+            record("event_msg", {"type": "task_started", "turn_id": "second"})
+            event("UserPromptSubmit", prompt="第二轮新增导出字段")
+            self.assertIn("RULES-ENTRY", edit()[2])
+
+
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(HooksAdapterTest)
     res = unittest.TextTestRunner(verbosity=2).run(suite)

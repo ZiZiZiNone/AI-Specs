@@ -92,7 +92,7 @@ python3 <SPEC_ROOT>/scripts/check-import-path.py ./src          # 前端项目
 
 ## 方式六：启用许愿式编程门禁
 
-按 `hooks/README.md`「接入」为 Codex 或 Claude Code 配置自动检查。Codex 项目配置需在宿主中信任。接入后用一次真实测试通过和一次无证据通过声明核对放行与拦截。宿主未记录的进展仍按 `common/rules/communication.md` 汇报。
+按 `hooks/README.md`「接入」配置并信任 Hooks。接入后验证三件事：真实测试放行、无证据的通过声明打回、冗长汇报要求重写。
 
 ## 接入后的正确加载流程
 

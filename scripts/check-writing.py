@@ -30,6 +30,9 @@ NOVEL_CLICHE_RE = re.compile(
 )
 NOVEL_FILTER_RE = re.compile(r"(?:他|她)(?:心想|感到|觉得|意识到|暗想|心头一凛)")
 REPORT_PROCESS_OPEN_RE = re.compile(r"^(?:我先|首先我们|首先我|第一步我们|近期我们经过|在本次调研过程中)")
+REPORT_EMPTY_HEADING_RE = re.compile(
+    r"^#{2,6}(?:[ \t]*|[ \t]+(?:[一二三四五六七八九十\d]+[、.．][ \t]*)?(?:背景|现状|分析|总结|结论)[ \t]*#*)$", re.M
+)
 COPY_HYPE_RE = re.compile(r"行业领先|颠覆(?:全?行业|传统)|极致(?:办公|使用)?体验|史无前例|全网第一")
 DOC_CONDESCENDING_RE = re.compile(r"其实非常简单|非常简单|显而易见地|只需轻松点击")
 
@@ -102,9 +105,10 @@ def check_novel_metrics(text: str) -> list[tuple[str, str]]:
     return issues
 
 
-def check_text(text: str, genre: str = "auto") -> list[tuple[str, str]]:
+def check_text(text: str, genre: str = "auto", *, allow_example_ignores: bool = True) -> list[tuple[str, str]]:
     """校验单段或单篇文本，返回 [(rule_id, compact_msg)]。"""
-    body = strip_ignored_blocks(text).strip()
+    text = re.sub(r"[\u200b\u200c\u200d\ufeff]", "", text)
+    body = (strip_ignored_blocks(text) if allow_example_ignores else re.sub(r"<!--.*?-->", "", text, flags=re.S)).strip()
     if not body:
         return []
 
@@ -122,6 +126,8 @@ def check_text(text: str, genre: str = "auto") -> list[tuple[str, str]]:
         first_line = next((ln.strip() for ln in body.splitlines() if ln.strip() and not ln.strip().startswith("#")), "")
         if REPORT_PROCESS_OPEN_RE.search(first_line):
             issues.append(("WR-GENRE-STRUCT", "[BLOCK WR-GENRE-STRUCT] 首段以过程流水账开篇 -> 改为首句直给核心结论或明确诉求（BLUF/金字塔）"))
+        if genre == "report" and REPORT_EMPTY_HEADING_RE.search(body):
+            issues.append(("WR-GENRE-STRUCT", "[BLOCK WR-GENRE-STRUCT] 报告含空泛小节标题 -> 用该节的判断或行动替换"))
     elif genre == "copywriting":
         hype = COPY_HYPE_RE.findall(body)
         if hype and not re.search(r"\d", body):

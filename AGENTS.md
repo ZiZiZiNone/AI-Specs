@@ -16,6 +16,7 @@
 遵守规范、禁止猜测、先分析后实现。
 
 许愿式编程贯穿开工、选型、进度、阻塞和交付。沟通读 `common/rules/communication.md`，方案及设计取舍读 `common/rules/reusability.md`。装有 Hooks 的宿主按 `hooks/README.md` 核对本轮可强制验证的证据。
+从零开发和后续迭代按 `common/protocol/task-analysis.md`「逐轮交付」执行。用户文档只留判断、操作和验收所需信息。
 
 引用规范条款前先打开原文核对（COM-011）：本库条款级编号由**四处**唯一定义——`COM-007` 至 `COM-020`（`common/rules/constitution.md`）、`FE-000` 至 `FE-005`（本文件 `AGENTS.md`）、`FE-101` 至 `FE-104`（`frontend/rules/core-principles.md`）、`BE-101` 至 `BE-108`（`backend/rules/core-principles.md`）；其余一律用「文件路径 + 小节标题 + 原文逐字摘录」引用，禁止"第 N 节"式引用（例外：文件自身把编号写进小节标题的，见 `common/rules/constitution.md`「编号小节例外」）。
 

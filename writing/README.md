@@ -13,7 +13,7 @@
 
 | 写作场景 | 适用任务范围 | 按需加载文件 | 核心方法论底座 |
 |---|---|---|---|
-| **报告与方案** | 汇报总结、调研分析、立项方案、项目复盘 | `writing/rules/report.md` | 金字塔原理 + SCQA/MECE + 亚马逊叙事备忘录 |
+| **报告与方案** | 工作总结、调研分析、立项方案、项目复盘 | `writing/rules/report.md` | 结论、证据、行动 |
 | **文章与深度内容** | 公众号长文、专栏文章、新闻资讯、行业评论 | `writing/rules/article.md` | 倒金字塔 + 核心导语（Nut Graf）+ 沙漏结构 + NN/g 扫读模型 |
 | **宣传稿与营销文案** | 产品发布、活动推广、品牌软文、种草、详情页 | `writing/rules/copywriting.md` | Schwartz 五阶认知 + AIDA/PAS/FAB/BAB + Unbounce 可读性实证 |
 | **网文连载与全类型小说** | 玄幻、仙侠、悬疑/规则怪谈、科幻、都市、历史、言情 | `writing/rules/web-novel.md` | **「实感克制 · 规则博弈流」** 5 大专属风格指纹 + 6 大全品类适配 |
@@ -28,5 +28,6 @@
 
 ## 与工程规范的边界
 
+- 日常开发汇报按 `common/rules/communication.md`。明确请求正式报告时，按上表启用报告场景。
 - 写作任务默认遵循 `writing/rules/core.md` 与对应场景规范；当场景为网文、深度文章或营销文案时，以对应场景开篇法则为准，不机械套用 `common/rules/communication.md` 的工程汇报模板。
 - 涉及真实数据、政策、引用或外部事实时，仍须严格遵守 `common/rules/constitution.md` 中的 `COM-014`（禁止编造事实与来源）。

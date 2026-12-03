@@ -247,6 +247,8 @@ RE_CONFIG_NOISE = re.compile(
 RE_INLINE_CODE = re.compile(r"`[^`\n]{2,60}`")
 RE_HEADING = re.compile(r"(?:^|\n)#{2,4}\s+")
 RE_BULLET = re.compile(r"(?:^|\n)\s*[-*•]\s+")
+MAX_ROUTINE_REPLY_CHARS = 480
+RE_LINK_DESTINATION = re.compile(r"(\[[^\]\n]+\])\([^\n]+?\)")
 
 # SIN-01 / SIN-52: 只汇报“还没解决的/还缺/卡在”却不一次性打包弹出全部待确认事项
 RE_HALF_DONE_TAIL = re.compile(
@@ -408,23 +410,32 @@ def scan_reply_text(
         return issues
 
     # 1. SIN-49: 正向白名单结构控制（未追问细节时禁止噪音墙与超长多节技术报告）
-    if not detail_requested and not is_valid_unverified:
+    if not detail_requested:
         has_path = bool(RE_ABS_PATH.search(text))
         has_cfg = bool(RE_CONFIG_NOISE.search(text))
         inline_codes = len(RE_INLINE_CODE.findall(text))
         headings = len(RE_HEADING.findall(text))
         bullets = len(RE_BULLET.findall(text))
-        is_noise_wall = (
+        summary = "\n".join(
+            line for line in text.splitlines()
+            if not (is_valid_unverified and any(
+                re.match(rf"\s*(?:[-*]\s+)?(?:\*\*)?{field}(?:\*\*)?\s*[：:]", line)
+                for field in UNVERIFIED_FIELDS
+            ))
+        )
+        summary = RE_LINK_DESTINATION.sub(r"\1", summary)
+        summary_length = len(re.sub(r"[\s\u200b\u200c\u200d\ufeff]", "", summary))
+        is_noise_wall = summary_length > MAX_ROUTINE_REPLY_CHARS or (not is_valid_unverified and (
             (has_path and has_cfg)
             or (has_cfg and inline_codes >= 3)
             or (has_path and inline_codes >= 4)
             or (inline_codes >= 6)
             or (len(text) > 420 and (headings >= 2 or bullets >= 6))
-        )
+        ))
         if is_noise_wall:
             issues.append((
                 "SIN-49",
-                "[BLOCK SIN-49] 违反正向输出白名单（未追问细节时禁止倾倒路径/配置/命令清单或超长多节报告）-> 仅保留：是否可用 + 怎么用（或一次性打包提问清单）",
+                "[BLOCK SIN-49] 常规汇报正文过长或堆了技术细节 -> 首句给结果，仅保留已验证状态、使用入口和必要操作",
             ))
 
     # 2. SIN-50: 未追问技术细节时，拦截黑话烟雾弹

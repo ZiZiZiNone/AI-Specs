@@ -43,12 +43,18 @@ AI 开发行为与工程规范库（v3.2），覆盖通用工程基线、三大�
 其余**按需读取，禁止全量通读**：前端任务从 `frontend/README.md` 进语言子树；写作任务从 `writing/README.md` 按场景 1+1 加载（编码任务 0 Token 不加载）；未显式调用用户 Skill 时按需从 `skills/README.md` 与 `skills/registry.json` 获取单领域建议 Skill 或内包含兜底；后端任务从 `backend/README.md` 与 `backend/rules/core-principles.md` 进语言子树；命中页面/读写/生产模式读对应 `patterns/`；遇决策点读对应端 `decision-trees.md`；写法拿不准读对应端 `examples/golden/`；事务规则读对应语言 `transaction.md`「规则」；完成后过对应 `checklists/` 与 `common/protocol/final-gate.md`。
 
 用户只需说明目标、限制和验收口径。进度、阻塞和交付按 `common/rules/communication.md` 处理，方案、设计和修复按 `common/rules/reusability.md` 核对现役方案。接入自动门禁见 `hooks/README.md`。
+执行命令时读 `common/rules/command-shell.md`。提交时按 `common/protocol/final-gate.md`「提交时」收尾。
 
 ## 工作流
 
 定位库根 → 读必读四件 → 定任务类型与授权面（`common/protocol/task-analysis.md`、`common/protocol/task-boundary.md`）→ 按项目依赖判定技术栈并进入对应子树 → 按需取用 `patterns/` 与 `decision-trees.md` → 交付前过自检清单与 `common/protocol/final-gate.md`。
-构建 / 类型检查 / 测试必须实际执行；执行不了则显式声明未验证项。
+
+需求 → 开发 → 测试 → 汇报。下一轮重复，直到约定结果全部实现或确有阻塞。命中的规则必须读，命中的检查必须实跑。见 `common/protocol/task-analysis.md`「逐轮交付」和 `hooks/README.md`。
 完整六步见 `INTEGRATION.md`「接入后的正确加载流程」。
+
+## MCP 与 Skill
+
+项目内可用 `ai-specs` Skill 和 `ai_specs.read_spec`。输入当前项目目录时优先读取该项目的 `.ai-spec`。其他宿主可用 uv 启动 Skill 内的 MCP 脚本。两种入口读取同一份现行规范，项目 Hooks 负责强制校验。
 
 ## 安装与运行
 
@@ -69,7 +75,7 @@ python3 scripts/test-scripts.py                        # 校验脚本自身单�
 
 ## 配置
 
-本库自身无运行时配置项。唯一环境相关值是 `<SPEC_ROOT>` 的取值：本机固定路径或业务项目内 `.ai-spec`（git submodule），见 `INTEGRATION.md`。
+Hooks 和 MCP 在各项目内配置。MCP 优先读取项目的 `.ai-spec`，其次使用 `AI_SPEC_ROOT`，缺少本地副本时读取公开源。
 改名或迁移规范库时，须同步 `INTEGRATION.md` 的路径占位说明与仓库 URL、全局 `AGENTS.md` 的库根引用。
 
 ## 演化

@@ -48,6 +48,8 @@ yarn-error.log*
 .env.production.local
 
 # 本地 AI 工具配置
-/.codex/
+/.codex/*
+!/.codex/hooks.json
+!/.codex/config.toml
 .workbuddy-ai/
 .commandcode/

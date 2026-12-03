@@ -5,6 +5,7 @@
 退出码：0 全部通过；1 任一项失败。
 """
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -28,8 +29,8 @@ def run_step(name: str, cmd: list[str], extra_env: dict[str, str] | None = None)
 
 def main() -> int:
     py = sys.executable
-    loader = str(ROOT / "scripts/node-alias-loader.mjs")
-    cache_bin = str(Path.home() / ".cache/ai-specs-bin")
+    loader = (ROOT / "scripts/node-alias-loader.mjs").as_uri()
+    cache_bin = (Path.home() / ".cache/ai-specs-bin").as_posix()
     os.makedirs(cache_bin, exist_ok=True)
 
     steps: list[tuple[str, list[str], dict[str, str] | None]] = [
@@ -70,14 +71,25 @@ def main() -> int:
         steps.append(("React/Next.js 参考切片测试 (@/ loader)", [node_bin, "--no-warnings", "--loader", loader, "--test", str(ROOT / "frontend/frameworks/react/test/tests/react-slice.test.mjs")], {"AI_SPEC_ALIAS_ROOT": str(ROOT / "frontend/frameworks/react/test/src")}))
         steps.append(("Node/TS 后端参考切片测试", [node_bin, "--test", str(ROOT / "backend/typescript/test/tests/order.test.mjs")], None))
 
+    bash = ["bash", "-c"]
+    if os.name == "nt" and (git := shutil.which("git")):
+        git_bash = Path(git).parent.parent / "bin/bash.exe"
+        if git_bash.is_file():
+            bash = [str(git_bash), "-lc"]
+    go_project = shlex.quote((ROOT / "backend/go/test").as_posix())
+    php_project = shlex.quote((ROOT / "backend/php/test").as_posix())
+    java_test = shlex.quote((ROOT / "backend/java/test/OrderSliceTest.java").as_posix())
+    rust_test = shlex.quote((ROOT / "backend/rust/test/src/lib.rs").as_posix())
+    rust_bin = shlex.quote(f"{cache_bin}/rust_order_test")
+    java_cache = shlex.quote(cache_bin)
     if shutil.which("go"):
-        steps.append(("Go 后端格式化/vet/竞态测试", ["bash", "-c", f"mkdir -p \"$HOME/.cache/go-tmp\" && cd '{ROOT / 'backend/go/test'}' && test -z \"$(gofmt -l .)\" && go vet ./... && GOTMPDIR=\"$HOME/.cache/go-tmp\" go test -count=1 -race -v ./..."], None))
+        steps.append(("Go 后端格式化/vet/竞态测试", [*bash, f"mkdir -p \"$HOME/.cache/go-tmp\" && cd {go_project} && test -z \"$(gofmt -l .)\" && go vet ./... && GOTMPDIR=\"$HOME/.cache/go-tmp\" go test -count=1 -race -v ./..."], None))
     if shutil.which("php"):
-        steps.append(("PHP 后端语法与单元测试", ["bash", "-c", f"cd '{ROOT / 'backend/php/test'}' && find src test -name '*.php' -print0 | xargs -0 -n1 php -l && php test/run.php"], None))
+        steps.append(("PHP 后端语法与单元测试", [*bash, f"cd {php_project} && find src test -name '*.php' -print0 | xargs -0 -n1 php -l && php test/run.php"], None))
     if shutil.which("javac") and shutil.which("java"):
-        steps.append(("Java 17+ 后端编译与单元测试", ["bash", "-c", f"javac -Xlint:all -Werror -d '{cache_bin}' '{ROOT / 'backend/java/test/OrderSliceTest.java'}' && java -cp '{cache_bin}' OrderSliceTest"], None))
+        steps.append(("Java 17+ 后端编译与单元测试", [*bash, f"javac -Xlint:all -Werror -d {java_cache} {java_test} && java -cp {java_cache} OrderSliceTest"], None))
     if shutil.which("rustc"):
-        steps.append(("Rust 后端编译与单元测试", ["bash", "-c", f"rustc -D warnings --test '{ROOT / 'backend/rust/test/src/lib.rs'}' -o '{cache_bin}/rust_order_test' && '{cache_bin}/rust_order_test'"], None))
+        steps.append(("Rust 后端编译与单元测试", [*bash, f"rustc -D warnings --test {rust_test} -o {rust_bin} && {rust_bin}"], None))
 
     results = [(name, run_step(name, cmd, env)) for name, cmd, env in steps]
     passed = sum(1 for _, ok in results if ok)

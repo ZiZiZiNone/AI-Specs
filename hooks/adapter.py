@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from datetime import datetime
@@ -21,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import session_state as ss
+import worktree
 
 HOOKS_DIR = Path(__file__).resolve().parent
 SPEC_ROOT = HOOKS_DIR.parent
@@ -31,7 +33,8 @@ PROGRESS_INTERVAL_SECONDS = 120
 TRANSCRIPT_TAIL_BYTES = 2 * 1024 * 1024
 
 FRONTEND_EXTS = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".vue")
-SOURCE_EXTS = FRONTEND_EXTS + (".py", ".go", ".php", ".java", ".rs")
+SOURCE_EXTS = FRONTEND_EXTS + (".py", ".go", ".php", ".java", ".rs", ".html", ".css", ".wxml", ".wxss", ".wxs", ".sql")
+SOURCE_CONFIGS = {"package.json", "tsconfig.json", "pyproject.toml", "go.mod", "composer.json", "Cargo.toml", "pom.xml", "build.gradle", "requirements.txt"}
 WRITING_EXTS = (".md", ".txt")
 WRITE_TOOLS = {"write", "edit", "multiedit", "write_to_file", "replace_file_content", "create_file", "apply_patch"}
 SHELL_TOOLS = {"bash", "execute_bash", "exec_command", "shell_command"}
@@ -43,17 +46,19 @@ DETAIL_REQUEST_RE = re.compile(
     r"\b(?:show|list|explain|include|provide)\b.{0,45}\b(?:source code|source|commands?|logs?|stack trace|technical details|implementation)\b",
     re.I,
 )
-DETAIL_DENIAL_RE = re.compile(r"(?:别|不要|无需|不用|不必|禁止).{0,12}(?:源码|代码|路径|日志|命令|细节|过程|原理)|\b(?:don't|do not|no)\b.{0,25}\b(?:logs?|commands?|source|details)\b", re.I)
+DETAIL_DENIAL_RE = re.compile(r"(?:别|不要|无需|不用|不必|不需要|禁止).{0,12}(?:源码|代码|路径|日志|命令|细节|过程|原理|详细)|\b(?:don't|do not|no)\b.{0,25}\b(?:logs?|commands?|source|details)\b", re.I)
 QUIET_PROGRESS_RE = re.compile(r"(?:别|不要|无需|不用)(?:再)?(?:发|报|汇报|更新)(?:中间)?(?:进度|进展)|保持静默|只(?:告诉我|给我|发)(?:最终|最后的)结果|\b(?:no progress updates|only (?:send|give me) the final result)\b", re.I)
 PROGRESS_INTERVAL_RE = re.compile(
     r"(?:每隔?|every\s+)\s*(\d{1,4})\s*(分钟|秒|minutes?|seconds?)\s*(?:汇报|发|报|更新|(?:send|give|report) (?:a )?progress)",
     re.I,
 )
 CANCEL_RE = re.compile(r"^(?:先)?(?:停止|暂停|停下|别做了|不用做了|不用继续|不要继续|取消这次任务|到此为止|到这里|stop|cancel)\s*[。！.!]?\s*$", re.I)
+ROUND_START_RE = re.compile(r"从零(?:开始)?|从头(?:开发|搭建)|下一轮|第[二三四五六七八九十\d]+轮|许愿式|\bfrom scratch\b", re.I)
+ENGINEERING_RE = re.compile(r"开发|修复|实现|重构|代码审查|排查|编写.{0,6}(?:代码|脚本)|\b(?:implement|debug|refactor|code review|fix|build)\b", re.I)
 WRITING_ROUTES: tuple[tuple[str, re.Pattern[str], str], ...] = (
     ("web-novel", re.compile(r"(?:写|创作|续写|改写|润色).{0,14}(?:小说|网文|章节|开篇)|网文|黄金三章|规则怪谈|无限流|小说大纲"), "writing/rules/web-novel.md"),
     ("copywriting", re.compile(r"宣传稿|营销文案|推广文案|品牌软文|种草文案|详情页文案|落地页文案|新闻通稿|发布稿|(?:写|起草|撰写|润色).{0,10}文案"), "writing/rules/copywriting.md"),
-    ("report", re.compile(r"(?:写|起草|撰写|生成).{0,12}(?:报告|方案|复盘|总结|备忘录)|立项方案|调研报告|竞品分析"), "writing/rules/report.md"),
+    ("report", re.compile(r"(?:写|起草|撰写|生成|整理|交付|输出|提交一份).{0,12}(?:报告|方案|复盘|总结|备忘录)|(?:写|给|出|做)(?:我|一份|一篇|个)*\s*(?:立项方案|调研报告|竞品分析|技术汇报)|^\s*(?:立项方案|调研报告|竞品分析)\s*$"), "writing/rules/report.md"),
     ("article", re.compile(r"公众号|专栏文章|深度文章|行业评论|(?:写|撰写|润色).{0,14}(?:文章|长文|新闻稿)"), "writing/rules/article.md"),
     ("documentation", re.compile(r"操作手册|产品手册|使用文档|使用手册|帮助文档|知识库文档|操作指南|使用教程|(?:写|编写).{0,6}sop"), "writing/rules/documentation.md"),
     ("correspondence", re.compile(r"(?:写|起草|回复|拟定).{0,14}(?:邮件|通知|公告|致函|函件|纪要)|会议纪要|全员公告"), "writing/rules/correspondence.md"),
@@ -71,7 +76,7 @@ TEST_CMD_RE = re.compile(
     rf"^(?:{PYTHON_CMD}(?:-m\s+(?:pytest|unittest|py_compile)|(?:[\w./\\-]+[/\\])?(?:check-all|check-writing|check-citations|check-spec-integrity|check-ai-sins|test-scripts|test_hooks)\.py)|"
     r"pytest|vitest|jest|tsc|eslint|mypy|ruff\s+check|go\s+(?:test|vet|build)|php\s+(?:-l|test[/\\]\S+)|"
     r"node\s+--test|cargo\s+(?:test|check)|(?:mvn|gradle)\s+test|"
-    r"(?:npm|pnpm|yarn)\s+(?:test|run\s+(?:test|typecheck|lint|build)))(?=\s|$)",
+    r"(?:npm|pnpm|yarn)\s+(?:test|run\s+(?:test|typecheck|lint|build))|(?:pnpm|yarn)\s+(?:typecheck|lint|build)|npm\s+run-script\s+(?:test|typecheck|lint|build))(?=\s|$)",
     re.I,
 )
 PROBE_CMD_RE = re.compile(r"^(?:which|command\s+-v|where\.exe|Get-Command)\s+\S+", re.I)
@@ -80,7 +85,24 @@ SHELL_CONTROL_RE = re.compile(r"[;&|<>`$\r\n]")
 CODEX_EXIT_RE = re.compile(r"\AChunk ID: [^\r\n]+\r?\nWall time: [^\r\n]+\r?\nProcess exited with code (-?\d+)\b")
 CODEX_SHELL_EXIT_RE = re.compile(r"\AExit code: (-?\d+)\r?\nWall time: [^\r\n]+\r?\n(?:Total output lines: \d+\r?\n)?Output:")
 EMPTY_TEST_RE = re.compile(r"^\s*(?:Ran 0 tests\b|(?:no tests (?:ran|collected|found)|collected 0 items)\b|# tests 0$)", re.I | re.M)
-TEST_RUNNER_RE = re.compile(r"(?:^|[\s/\\])(?:pytest|unittest|vitest|jest|test|--test|check-all\.py|test_hooks\.py|test-scripts\.py)(?=[\s/\\]|$)")
+TEST_RUNNER_RE = re.compile(r"(?:^|[\s/\\])(?:pytest|unittest|vitest|jest|test|--test|check-all\.py|test_hooks\.py|test-scripts\.py)(?=[\s/\\]|$)", re.I)
+PACKAGE_CHECK_RE = re.compile(r"^(?:npm\s+(?:run|run-script)\s+|(?:pnpm|yarn)\s+(?:run\s+)?)(build|typecheck)(?=\s|$)", re.I)
+SPEC_CHECK_RE = re.compile(rf"^{PYTHON_CMD}scripts[/\\]check-all\.py\s*$", re.I)
+ENTRY_CMD_RE = re.compile(rf'^{PYTHON_CMD}(?:"([^"]+)"|([^\s]+))\s+--load-rules\s+([a-z-]+)\s*$', re.I)
+REPORT_DENIAL_RE = re.compile(r"(?:别|不要|无需|不用|不必|不需要|禁止).{0,20}(?:报告|方案|复盘|总结|备忘录|技术汇报)")
+TRUNCATED_OUTPUT_RE = re.compile(r"(?im)^\s*[^\w\r\n]*(?:warning:\s*)?(?:output truncated|truncated output|\d+\s+(?:tokens truncated|lines omitted))")
+ENTRY_POINT = HOOKS_DIR / "adapter.py"
+READ_COMMAND_RE = re.compile(
+    r"^(?:rg|ls|dir|pwd|Get-Location|Get-Content|Get-ChildItem|Get-Item|Test-Path|Get-Command|cat|head|tail|"
+    r"git\s+(?:status|diff|log|show|ls-files|rev-parse))(?=\s|$)", re.I
+)
+CHINESE_RE = re.compile(r"[\u3400-\u9fff]")
+ROUND_UPDATE_RE = re.compile(r"(?:本轮|这轮|接下来|我会|我将|我先).{0,130}(?:验收|验证|测试|可用|为准|算完成)", re.S)
+BASE_RULES = (
+    "README.md", "common/rules/constitution.md", "common/principles.md",
+    "common/protocol/task-boundary.md", "common/protocol/task-analysis.md",
+    "common/rules/communication.md", "common/protocol/final-gate.md", "common/rules/command-shell.md",
+)
 PATCH_PATH_RE = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", re.M)
 PROTECTED_PATH_RE = re.compile(r"(?:^|/)(?:\.env(?:\.local|\.prod)?|id_rsa|internal/dao/internal/)")
 
@@ -96,7 +118,8 @@ def detect_writing_genre(prompt: str) -> tuple[str | None, str | None]:
     """按需识别写作场景；编码任务返回 (None, None) 确保 0 Token 消耗。"""
     p = prompt.lower()
     for genre, pattern, rule_path in WRITING_ROUTES:
-        if pattern.search(p):
+        clauses = re.split(r"[，,。；;\n]+", p) if genre == "report" else (p,)
+        if any(pattern.search(clause) and not (genre == "report" and REPORT_DENIAL_RE.search(clause)) for clause in clauses):
             return genre, rule_path
     return None, None
 
@@ -217,6 +240,7 @@ def normalize_payload(raw: dict[str, Any], cli_event: str | None) -> dict[str, A
     command = tool_in.get("command") or tool_in.get("cmd") or ""
     event = cli_event or raw.get("hook_event_name") or raw.get("event") or ""
     response = raw.get("tool_response")
+    output = response if isinstance(response, str) else str(response.get("stdout") or "") if isinstance(response, dict) else ""
     exit_code = raw.get("tool_exit_code", raw.get("exit_code"))
     if isinstance(response, dict):
         exit_code = response.get("exit_code", exit_code)
@@ -231,13 +255,17 @@ def normalize_payload(raw: dict[str, Any], cli_event: str | None) -> dict[str, A
         exit_code = 1
     return {
         "event": event,
+        "host_event": raw.get("hook_event_name") == event and bool(event),
         "session_id": str(raw.get("session_id") or raw.get("sessionId") or "default"),
         "cwd": str(raw.get("cwd") or os.getcwd()),
+        "has_workspace": bool(raw.get("cwd")),
+        "command_cwd": str(tool_in.get("workdir") or raw.get("cwd") or os.getcwd()),
         "prompt": str(raw.get("prompt") or raw.get("user_prompt") or ""),
         "tool_name": str(raw.get("tool_name") or raw.get("tool") or "").lower(),
         "file_path": str(file_path),
         "command": str(command),
         "exit_code": exit_code if type(exit_code) is int else None,
+        "tool_output": output,
         "empty_test_run": bool(EMPTY_TEST_RE.search(response if isinstance(response, str) else
                                str(response.get("stdout") or "") + "\n" + str(response.get("stderr") or "")
                                if isinstance(response, dict) else "")),
@@ -264,14 +292,54 @@ def detect_stacks(cwd: str) -> list[str]:
     if (root / "package.json").is_file():
         pkg = (root / "package.json").read_text(encoding="utf-8", errors="ignore").lower()
         if "vue" in pkg:
-            stacks.append("frontend/vue3")
+            stacks.append("frontend/frameworks/vue3")
         if "react" in pkg or "next" in pkg:
-            stacks.append("frontend/react")
+            stacks.append("frontend/frameworks/react")
         if "miniprogram" in pkg:
-            stacks.append("frontend/miniprogram")
+            stacks.append("frontend/frameworks/miniprogram")
         if "fastify" in pkg or "nestjs" in pkg or "express" in pkg:
             stacks.append("backend/typescript")
     return stacks
+
+
+def rule_paths(scope: str, cwd: str) -> tuple[str, ...]:
+    if scope == "engineering":
+        stacks = detect_stacks(cwd)
+        roots = dict.fromkeys(stack.split("/", 1)[0] for stack in stacks)
+        return BASE_RULES + tuple(f"{root}/README.md" for root in roots) + tuple(f"{stack}/README.md" for stack in stacks)
+    return next(
+        (("writing/rules/core.md", path) for genre, _, path in WRITING_ROUTES if genre == scope), ()
+    )
+
+
+def entry_kind(scope: str, cwd: str) -> str | None:
+    paths = rule_paths(scope, cwd)
+    return "rules:" + scope + ":" + ",".join(paths) if paths else None
+
+
+def complete_rule_output(kind: str, output: str) -> bool:
+    _, scope, paths = kind.split(":", 2)
+    return (
+        not TRUNCATED_OUTPUT_RE.search(output)
+        and all(f"--- {path} ---" in output for path in paths.split(","))
+        and f"[AI-Specs] RULES-END {scope}" in output
+    )
+
+
+def entry_check(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, str] | None:
+    if not ctx["host_event"] or state["cancelled"]:
+        return None
+    scopes = []
+    if state.get("require_engineering") or state["dirty_files"]:
+        scopes.append("engineering")
+    if state.get("writing_genre"):
+        scopes.append(state["writing_genre"])
+    loaded = {kind for kind, code in state["verification"].values() if code == 0}
+    python_cmd = "python" if os.name == "nt" else "python3"
+    for scope in scopes:
+        if entry_kind(scope, ctx["cwd"]) not in loaded:
+            return 2, "", f'[BLOCK RULES-ENTRY] 先运行规范入口并读完输出：{python_cmd} "{ENTRY_POINT.as_posix()}" --load-rules {scope}。若输出截断，扩大额度重跑'
+    return None
 
 
 def handle_session_start(ctx: dict[str, Any]) -> tuple[int, str, str]:
@@ -282,6 +350,9 @@ def handle_session_start(ctx: dict[str, Any]) -> tuple[int, str, str]:
 
 
 def handle_user_prompt(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, str]:
+    turn_id = ctx["turn_id"]
+    if turn_id and ctx["prompt"].strip() == state.get("last_stop_reason"):
+        return 0, "", ""
     p = ctx["prompt"].lower()
     is_ro = "只读" in p or "不要改代码" in p or (
         any(k in p for k in READ_ONLY_KEYWORDS) and not any(k in p for k in WRITE_OVERRIDE_KEYWORDS)
@@ -298,16 +369,27 @@ def handle_user_prompt(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int,
         if cadence else PROGRESS_INTERVAL_SECONDS
     )
     state["cancelled"] = bool(CANCEL_RE.match(p.strip()))
-    state["verification"] = {}
-    state["pending_verification"] = {}
+    if not turn_id or turn_id != state["turn_id"]:
+        state.update(turn_id=turn_id, workspace=None, verification={}, pending_verification={},
+                     entry_times={}, require_engineering=False)
     genre, rule_path = detect_writing_genre(ctx["prompt"])
     state["writing_genre"] = genre
+    if is_ro or (not genre and (ENGINEERING_RE.search(p) or ROUND_START_RE.search(p))):
+        state["require_engineering"] = True
 
     hints: list[str] = []
     if is_ro:
         hints.append("[AI-Specs] mode=READ_ONLY (COM-012: 只读审查档，禁止修改文件)")
+    elif ROUND_START_RE.search(p):
+        hints.append("[AI-Specs] 本轮按 common/protocol/task-analysis.md 的「逐轮交付」执行")
     if genre and rule_path:
         hints.append(f"[AI-Specs] writing={genre} | load=writing/rules/core.md,{rule_path}")
+    if ctx["host_event"] and not state["cancelled"] and (state.get("require_engineering") or genre):
+        python_cmd = "python" if os.name == "nt" else "python3"
+        scopes = (["engineering"] if state.get("require_engineering") else []) + ([genre] if genre else [])
+        for scope in scopes:
+            hints.append(f'[AI-Specs] 先运行 {python_cmd} "{ENTRY_POINT.as_posix()}" --load-rules {scope}，保留完整输出')
+        hints.append("[AI-Specs] 查清信息后立即用中文告诉用户本轮做什么、怎样验收，再动手。后续进度用中文。")
     hints.extend(resolve_skill_recommendations(ctx, state))
     return 0, "\n".join(hints), ""
 
@@ -361,8 +443,92 @@ def overdue_progress(ctx: dict[str, Any], entries, interval: int) -> bool:
     return latest is not None and time.time() - latest >= interval
 
 
+def transcript_time(entry: dict[str, Any]) -> float:
+    try:
+        stamp = datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00"))
+        return stamp.timestamp() if stamp.tzinfo is not None else 0
+    except (ValueError, TypeError, AttributeError, KeyError, OverflowError):
+        return 0
+
+
+def progress_messages(ctx: dict[str, Any], entries: list[dict[str, Any]]) -> list[tuple[float, str]]:
+    active = False
+    messages = []
+    for entry in entries:
+        payload = entry["payload"]
+        if entry.get("type") == "event_msg" and payload.get("type") == "task_started":
+            active = payload.get("turn_id") == ctx["turn_id"]
+            messages = []
+        if not active or entry.get("type") != "response_item" or payload.get("role") != "assistant" or payload.get("phase") != "commentary":
+            continue
+        parts = payload.get("content")
+        if isinstance(parts, list):
+            for part in parts:
+                message = part.get("text") if isinstance(part, dict) and part.get("type") == "output_text" else None
+                if isinstance(message, str) and message.strip() and not message.lstrip().startswith("::"):
+                    messages.append((transcript_time(entry), message))
+    return messages
+
+
+def check_progress_language(ctx: dict[str, Any], state: dict[str, Any], messages, *, before_work: bool):
+    if not ctx["host_event"] or not ctx["turn_id"] or not ctx["transcript_path"] or state["cancelled"]:
+        return None
+    if messages and not CHINESE_RE.search(messages[-1][1]):
+        return 2, "", "[BLOCK COM-019] 请立即用中文汇报当前进展和下一步"
+    if before_work and (state.get("require_engineering") or state.get("writing_genre") or state["dirty_files"]):
+        since = max(state["entry_times"].values(), default=0)
+        if not any(stamp >= since and CHINESE_RE.search(msg) and ROUND_UPDATE_RE.search(msg) for stamp, msg in messages):
+            return 2, "", "[BLOCK COM-019] 查清必要信息后先发一段中文开工消息，例如「本轮会修复进门报错，验收以正常登录为准。」"
+    return None
+
+
 def progress_block() -> tuple[int, str, str]:
     return 2, "", "[BLOCK COM-019] 已超过进度间隔且没有进展消息 -> 先告诉用户当前结果和下一步，再继续"
+
+
+def is_source(path: str) -> bool:
+    return path.endswith(SOURCE_EXTS) or Path(path).name in SOURCE_CONFIGS
+
+
+def is_spec_file(path: str) -> bool:
+    return Path(path).is_relative_to(SPEC_ROOT) and path.endswith((".md", ".py", ".json", ".yml", ".sh", ".mjs"))
+
+
+def is_watched_file(path: str) -> bool:
+    return is_source(path) or is_spec_file(path) or path.endswith(WRITING_EXTS)
+
+
+def watch_workspace(ctx: dict[str, Any], state: dict[str, Any]) -> None:
+    if state["workspace"] is not None or not ctx["has_workspace"]:
+        return
+    try:
+        root, base = worktree.start(ctx["cwd"])
+    except (OSError, subprocess.SubprocessError):
+        root, base = ctx["cwd"], None
+    try:
+        seen = worktree.snapshot(root, base, ctx["cwd"], is_watched_file)
+    except (OSError, subprocess.SubprocessError):
+        return
+    state["workspace"] = {"root": root, "base": base, "cwd": ctx["cwd"], "seen": seen}
+
+
+def sync_workspace(state: dict[str, Any]) -> list[tuple[str, str]]:
+    workspace = state["workspace"]
+    if workspace is None:
+        return []
+    try:
+        current = worktree.snapshot(workspace["root"], workspace["base"], workspace["cwd"], is_watched_file)
+    except (OSError, subprocess.SubprocessError):
+        return [("FINAL-GATE", "[BLOCK FINAL-GATE] 无法对照本轮工作区改动 -> 恢复 Git 检查后再交付")]
+    seen = workspace["seen"]
+    changes = [fp for fp in sorted(seen.keys() | current.keys()) if seen.get(fp) != current.get(fp)]
+    if changes and state["mode"] == "READ_ONLY":
+        return [("COM-012", "[BLOCK COM-012] 只读轮次发现工作区改动 -> 核对来源并向用户说明影响")]
+    workspace["seen"] = current
+    issues = []
+    for fp in changes:
+        issues.extend(check_written_file(fp, state))
+    return issues
 
 
 def handle_pre_tool(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, str]:
@@ -388,10 +554,39 @@ def handle_pre_tool(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, st
             if pat.search(cmd):
                 return 2, "", "[BLOCK COM-013] 拦截高危破坏性命令 -> 请改用安全可回滚操作"
 
-    if not state["quiet_progress"] and not state["cancelled"] and overdue_progress(ctx, transcript_entries(ctx), state.get("progress_interval", PROGRESS_INTERVAL_SECONDS)):
+    if tool in WRITE_TOOLS and any(is_source(path) or is_spec_file(str((Path(ctx["cwd"]) / path).resolve())) for path in paths if path):
+        state["require_engineering"] = True
+    kind = verification_kind(ctx) if tool in SHELL_TOOLS else None
+    is_loader = kind is not None and kind.startswith("rules:")
+    entries = list(transcript_entries(ctx))
+    if ctx["host_event"] and (tool in SHELL_TOOLS or tool in WRITE_TOOLS) and not is_loader:
+        collect_verification(ctx, state, entries)
+        required_entry = entry_check(ctx, state)
+        if required_entry:
+            return required_entry
+
+    before_work = tool in WRITE_TOOLS or (tool in SHELL_TOOLS and not is_loader and (
+        not READ_COMMAND_RE.match(cmd.strip()) or SHELL_CONTROL_RE.search(cmd)
+    ))
+    progress = check_progress_language(ctx, state, progress_messages(ctx, entries), before_work=bool(before_work))
+    if progress:
+        return progress
+    if not state["quiet_progress"] and not state["cancelled"] and overdue_progress(ctx, entries, state.get("progress_interval", PROGRESS_INTERVAL_SECONDS)):
         return progress_block()
-    if tool in SHELL_TOOLS and ctx["turn_id"]:
-        track_verification(ctx, state)
+    if tool in SHELL_TOOLS or tool in WRITE_TOOLS:
+        watch_workspace(ctx, state)
+    if is_loader:
+        if ctx["turn_id"]:
+            track_verification(ctx, state)
+    elif kind:
+        issues = sync_workspace(state)
+        if issues:
+            return format_block(state, "edit", issues)
+        required_entry = entry_check(ctx, state)
+        if required_entry:
+            return required_entry
+        if ctx["turn_id"]:
+            track_verification(ctx, state)
     return 0, "", ""
 
 
@@ -447,7 +642,7 @@ def scan_writing_file(fp: str, genre: str) -> list[tuple[str, str]]:
         return []
     wr = load_script_module("check_writing", "check-writing.py")
     text = p.read_text(encoding="utf-8", errors="ignore")
-    return wr.check_text(text, genre)
+    return wr.check_text(text, genre, allow_example_ignores=False)
 
 
 def format_block(state: dict[str, Any], target: str, issues: list[tuple[str, str]]) -> tuple[int, str, str]:
@@ -461,26 +656,48 @@ def format_block(state: dict[str, Any], target: str, issues: list[tuple[str, str
     return 2, "", "\n".join(top_lines)
 
 
-def track_verification(ctx: dict[str, Any], state: dict[str, Any]) -> None:
+def verification_kind(ctx: dict[str, Any]) -> str | None:
     cmd = ctx["command"].strip()
     if SHELL_CONTROL_RE.search(cmd) or NON_VERIFY_ARGS_RE.search(cmd):
-        return
+        return None
+    loader = ENTRY_CMD_RE.fullmatch(cmd)
+    if loader and (Path(ctx["command_cwd"]) / (loader[1] or loader[2])).resolve() == ENTRY_POINT:
+        return entry_kind(loader[3], ctx["command_cwd"])
     check = TEST_CMD_RE.match(cmd)
-    if not check and not PROBE_CMD_RE.match(cmd):
+    if not check:
+        return "probe" if PROBE_CMD_RE.match(cmd) else None
+    cwd = Path(ctx["command_cwd"]).resolve()
+    if cwd == SPEC_ROOT and SPEC_CHECK_RE.fullmatch(cmd):
+        return "spec"
+    package = PACKAGE_CHECK_RE.match(cmd)
+    if package:
+        return f"{package[1].lower()}:{cwd}"
+    return "test" if TEST_RUNNER_RE.search(check[0]) else "check"
+
+
+def track_verification(ctx: dict[str, Any], state: dict[str, Any]) -> None:
+    kind = verification_kind(ctx)
+    if not kind:
         return
-    kind = "probe" if not check else "test" if TEST_RUNNER_RE.search(check[0]) else "check"
-    key = hashlib.sha256(f"{ctx['cwd']}\n{cmd}".encode("utf-8")).hexdigest()
+    key = hashlib.sha256(f"{ctx['command_cwd']}\n{ctx['command'].strip()}".encode("utf-8")).hexdigest()
     call_id = ctx["tool_use_id"]
     code = ctx["exit_code"]
+    is_entry = kind.startswith("rules:")
+    if is_entry and code == 0 and not complete_rule_output(kind, ctx["tool_output"]):
+        code = None if ctx["turn_id"] and isinstance(call_id, str) else 1
     if code is None and isinstance(call_id, str) and ctx["turn_id"]:
         state["pending_verification"][call_id] = [key, kind]
     elif ctx["event"] != "PreToolUse":
         if isinstance(call_id, str):
             state["pending_verification"].pop(call_id, None)
         state["verification"][key] = [kind, 1 if code == 0 and ctx["empty_test_run"] else code]
+        if code == 0 and is_entry:
+            state["entry_times"][kind] = time.time()
 
 
 def handle_post_tool(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, str]:
+    if state["turn_id"] and ctx["turn_id"] != state["turn_id"]:
+        return 0, "", ""
     tool = ctx["tool_name"]
     cmd = ctx["command"].strip()
     if tool in SHELL_TOOLS:
@@ -493,28 +710,35 @@ def handle_post_tool(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, s
     issues = []
     for path in dict.fromkeys(paths):
         if path:
-            fp = str(Path(ctx["cwd"]) / path.strip())
+            fp = str((Path(ctx["cwd"]) / path.strip()).resolve())
             issues.extend(check_written_file(fp, state))
     return format_block(state, "edit", issues) if issues else (0, "", "")
 
 
+def invalidate_verification(state: dict[str, Any]) -> None:
+    state["verification"] = {key: row for key, row in state["verification"].items() if row[0].startswith("rules:")}
+    state["pending_verification"] = {key: row for key, row in state["pending_verification"].items() if row[1].startswith("rules:")}
+
+
 def check_written_file(fp: str, state: dict[str, Any]) -> list[tuple[str, str]]:
-    genre = state.get("writing_genre")
-    is_writing = genre and fp.endswith(WRITING_EXTS)
-    if not is_writing and not fp.endswith(SOURCE_EXTS):
+    genre = state["writing_files"].get(fp) or state.get("writing_genre")
+    is_writing = bool(genre and fp.endswith(WRITING_EXTS))
+    is_dev = is_source(fp) or is_spec_file(fp)
+    if not is_writing and not is_dev:
         return []
 
-    if not is_writing:
+    if is_writing:
+        state["writing_files"][fp] = genre
+    if is_dev:
         if fp not in state["dirty_files"]:
             state["dirty_files"].append(fp)
-        state["verification"] = {}
-        state["pending_verification"] = {}
+        invalidate_verification(state)
 
     h = ss.file_sha256(fp)
     cache_key = f"{fp}::{genre}" if is_writing else fp
     if h and state["checked_hashes"].get(cache_key) == h:
         return []
-    issues = scan_writing_file(fp, genre) if is_writing else scan_single_file(fp)
+    issues = scan_writing_file(fp, genre) if is_writing else scan_single_file(fp) if is_source(fp) else []
     if not issues and h:
         state["checked_hashes"][cache_key] = h
     return issues
@@ -545,68 +769,146 @@ def collect_verification(ctx: dict[str, Any], state: dict[str, Any], entries) ->
         else:
             continue
         key, kind = pending.pop(call_id)
+        if code == 0 and kind.startswith("rules:") and not complete_rule_output(kind, output):
+            code = 1
         state["verification"][key] = [kind, 1 if code == 0 and EMPTY_TEST_RE.search(output) else code]
+        if code == 0 and kind.startswith("rules:"):
+            state["entry_times"][kind] = transcript_time(entry)
+
+
+def required_checks(ctx: dict[str, Any], state: dict[str, Any]) -> dict[str, str]:
+    required = {}
+    workspace = state["workspace"]
+    root = Path(workspace["root"] if workspace else ctx["cwd"]).resolve()
+    packages = set()
+    for fp in state["dirty_files"]:
+        if is_spec_file(fp):
+            required["spec"] = "规范库全量门禁 python scripts/check-all.py"
+        if not is_source(fp):
+            continue
+        required["test"] = "本轮行为测试"
+        for folder in Path(fp).parents:
+            if not folder.is_relative_to(root):
+                break
+            if (folder / "package.json").is_file():
+                packages.add(folder)
+                break
+    for folder in sorted(packages):
+        try:
+            package = json.loads((folder / "package.json").read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            required[f"manifest:{folder}"] = f"{folder.name} 的有效 package.json"
+            continue
+        scripts = package.get("scripts", {}) if isinstance(package, dict) else {}
+        for kind in ("build", "typecheck"):
+            if isinstance(scripts, dict) and scripts.get(kind):
+                required[f"{kind}:{folder}"] = f"{folder.name} 的 {kind} 脚本"
+    return required
+
+
+def recent_final_reply(ctx: dict[str, Any], entries: list[dict[str, Any]]) -> str:
+    active = False
+    message = ""
+    for entry in entries:
+        payload = entry["payload"]
+        if entry["type"] == "event_msg" and payload.get("type") == "task_started":
+            active = payload.get("turn_id") == ctx["turn_id"]
+            message = ""
+        if active and entry["type"] == "response_item" and payload.get("role") == "assistant" and payload.get("phase") == "final_answer":
+            parts = payload.get("content")
+            if isinstance(parts, list):
+                message = "\n".join(part["text"] for part in parts if isinstance(part, dict)
+                                    and part.get("type") == "output_text" and isinstance(part.get("text"), str))
+    return message.strip()
 
 
 def handle_stop(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, str]:
-    reply = ctx["assistant_reply"].strip()
     entries = list(transcript_entries(ctx))
+    reply = ctx["assistant_reply"].strip() or recent_final_reply(ctx, entries)
     if reply and not state["quiet_progress"] and not state["cancelled"] and overdue_progress(ctx, entries, state.get("progress_interval", PROGRESS_INTERVAL_SECONDS)):
         return progress_block()
     sins = load_script_module("check_ai_sins", "check-ai-sins.py")
+    if not state["cancelled"]:
+        issues = sync_workspace(state)
+        if issues:
+            return format_block(state, "edit", issues)
+        for fp, genre in state["writing_files"].items():
+            digest = ss.file_sha256(fp)
+            if digest and state["checked_hashes"].get(f"{fp}::{genre}") != digest:
+                issues = scan_writing_file(fp, genre)
+                if issues:
+                    return format_block(state, "edit", issues)
     dirty = state.get("dirty_files") or []
     for fp in dirty if not state["cancelled"] else ():
         digest = ss.file_sha256(fp)
         if digest and state["checked_hashes"].get(fp) != digest:
-            issues = scan_single_file(fp)
+            issues = scan_single_file(fp) if is_source(fp) else []
             if issues:
                 return format_block(state, "edit", issues)
             state["checked_hashes"][fp] = digest
-            state["verification"] = {}
-            state["pending_verification"] = {}
+            invalidate_verification(state)
 
     collect_verification(ctx, state, entries)
-    evidence = list(state["verification"].values())
+    required_entry = entry_check(ctx, state)
+    if required_entry:
+        return required_entry
+    progress = check_progress_language(ctx, state, progress_messages(ctx, entries), before_work=bool(dirty or state["writing_files"]))
+    if progress:
+        return progress
+    evidence = [row for row in state["verification"].values() if not row[0].startswith("rules:")]
     checks = [code for kind, code in evidence if kind != "probe"]
-    tests = [code for kind, code in evidence if kind == "test"]
+    tests = [code for kind, code in evidence if kind in ("test", "spec")]
     checks_verified = bool(checks) and all(code == 0 for code in checks)
     tests_verified = bool(tests) and all(code == 0 for code in tests)
     verification_failed = any(code not in (None, 0) for _, code in evidence)
     unverified = verification_failed and sins.has_unverified_disclosure(reply)
-    if dirty and not checks_verified and not (unverified or state["cancelled"] or sins.has_permission_handoff(reply)):
+    required = required_checks(ctx, state) if dirty and not state["cancelled"] else {}
+    passed = {kind for kind, code in evidence if code == 0}
+    if "spec" in passed:
+        passed.add("test")
+    missing = [label for kind, label in required.items() if kind not in passed]
+    if dirty and (missing or not checks_verified) and not (unverified or state["cancelled"] or sins.has_permission_handoff(reply)):
+        need = "、".join(missing) if missing else "通过的验证记录"
+        failed = any(kind in required and code not in (None, 0) for kind, code in evidence)
+        state_text = f"本轮检查未通过：{need}" if failed else f"修改后缺少{need}"
         return format_block(state, "session", [(
-            "FINAL-GATE", "[BLOCK FINAL-GATE] 修改后缺少通过的验证记录 -> 单独实跑适用检查；受限时写明未验证项及恢复方式",
+            "FINAL-GATE", f"[BLOCK FINAL-GATE] {state_text} -> 修复后实跑适用检查；受限时写明未验证项及恢复方式",
         )])
 
     genre = state.get("writing_genre")
     creative_reply = bool(genre in ("web-novel", "article", "copywriting") and not dirty and not evidence)
-    if reply and genre and len(reply) >= 40 and not unverified:
+    formal_reply = bool(genre == "report" and not state["writing_files"])
+    detail_requested = state["detail_requested"] or formal_reply
+    if not reply and (dirty or genre) and ctx["transcript_path"] and not state["cancelled"]:
+        return format_block(state, "reply", [("COM-019", "[BLOCK COM-019] 缺少本轮汇报正文 -> 给出结果和核验状态")])
+    if reply and genre and (formal_reply or len(reply) >= 40):
         wr = load_script_module("check_writing", "check-writing.py")
-        issues = wr.check_text(reply, genre)
+        issues = wr.check_text(reply, genre, allow_example_ignores=False)
         if issues:
             return format_block(state, "reply", issues)
 
     if reply:
         sin_issues = sins.scan_reply_text(
             reply,
-            detail_requested=state["detail_requested"],
+            detail_requested=detail_requested,
             verification_attempted=verification_failed,
             tests_verified=tests_verified,
-            checks_verified=checks_verified,
+            checks_verified=checks_verified and not missing,
             creative_reply=creative_reply,
         )
         if sin_issues:
             return format_block(state, "reply", sin_issues)
 
-    if reply and not creative_reply and not state.get("detail_requested", False):
+    if reply and not creative_reply and not detail_requested:
         has_code_dump = "```" in reply and len(reply) > 350
         has_process_open = bool(re.match(r"^(?:我先|首先我|第一步|我检查了|我查看了|我执行了)", reply))
         if not unverified and (has_code_dump or has_process_open):
             return format_block(state, "reply", [(
                 "COM-019", "[BLOCK COM-019] 请先说结论，仅保留用户需要的结果、影响和操作",
             )])
-    if checks_verified:
+    if checks_verified and not missing:
         state["dirty_files"] = []
+    state["writing_files"] = {}
     ss.clear_retries_for_file(state, "edit")
     ss.clear_retries_for_file(state, "reply")
     ss.clear_retries_for_file(state, "session")
@@ -619,6 +921,8 @@ def dispatch(raw: dict[str, Any], cli_event: str | None = None) -> tuple[int, st
     with ss.session_lock(sid):
         state = ss.load_state(sid)
         result = handle_event(ctx, state)
+        if ctx["event"] == "Stop":
+            state["last_stop_reason"] = result[2]
         ss.save_state(sid, state)
         return result
 
@@ -640,6 +944,15 @@ def handle_event(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, 
 
 
 def main() -> int:
+    if len(sys.argv) == 3 and sys.argv[1] == "--load-rules":
+        sys.stdout.reconfigure(encoding="utf-8")
+        paths = rule_paths(sys.argv[2], os.getcwd())
+        if not paths:
+            return 1
+        for relative in paths:
+            print(f"\n--- {relative} ---\n{(SPEC_ROOT / relative).read_text(encoding='utf-8-sig')}")
+        print(f"\n[AI-Specs] RULES-END {sys.argv[2]}")
+        return 0
     cli_event = None
     if "--event" in sys.argv:
         idx = sys.argv.index("--event")
