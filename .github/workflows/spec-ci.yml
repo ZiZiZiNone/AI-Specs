@@ -29,6 +29,7 @@ jobs:
           distribution: "temurin"
           java-version: "21"
       - name: Install TypeScript CLI
-        run: npm install -g typescript
+        # Keep the fixture type checks on a reproducible compiler version.
+        run: npm install -g typescript@5.9.3
       - name: Run All 23 Full-Stack Gates (Python / TS / Node / Vue 3 / React / Miniprogram / Go / PHP / Java / Rust)
         run: python3 scripts/check-all.py
