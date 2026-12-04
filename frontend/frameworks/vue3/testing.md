@@ -12,7 +12,7 @@
 | Logic 纯函数 | 直接调用，无需 Vue | `node` |
 | Service / 错误归一 | 直接调用 + mock transport | `node` |
 | composable | `withSetup` 包裹后调用 | `jsdom` |
-| 组件渲染与交互 | `@vue/test-utils` 挂载 | `jsdom` |
+| 组件渲染与交互 | 用项目已有工具挂载真实组件，例如 Vue Test Utils 或 Vue `createApp` | `jsdom` 或浏览器 |
 
 **优先级**：Logic 与 Service 必测，composable 按复杂度测，组件只测关键交互。
 理由是前两者是业务正确性的落点且成本最低——纯函数进出，不需要任何框架设施。
@@ -55,8 +55,7 @@ it('should_round_trip_query_through_url_serialization', () => {
 
 ## composable 测试
 
-下方为最小 setup 宿主、清理与竞态断言形态，新增 composable 测试时照此形态手写，
-并确认 `@vue/test-utils`、`jsdom` 仍在 devDependencies。
+下面用 Vue 的 `createApp` 创建最小测试宿主。需要 DOM 环境（示例用 `jsdom`），不需要另外安装 `@vue/test-utils`。
 
 composable 依赖组件实例作用域（`onScopeDispose`、`inject` 等），
 须在一个最小 setup 内调用：
@@ -98,13 +97,12 @@ it('should_abort_inflight_request_when_scope_disposed', async () => {
 
 ## 组件测试
 
-组件测试为规范示范形态：`data-test` 选择器、emit 载荷断言。新增组件测试时照此形态手写；交互元素须带 `data-test` 属性。
+用项目已有工具挂载真实组件，实际点按钮或输入内容，再检查用户看见的变化或组件对外发出的事件。只调用状态方法不能证明按钮可用。
 
-只测「给定 props 渲染出什么」与「交互是否上报正确事件」：
+下例用 Vue Test Utils 验证点击删除时发出的事件：
 
 ```typescript
 // @vitest-environment jsdom
-// 规范示范形态，交互元素须带 data-test 属性
 it('should_emit_remove_with_row_when_delete_clicked', async () => {
   const wrapper = mount(TicketTable, { props: { rows: [row], user: adminUser, /* … */ } });
   await wrapper.find('[data-test="remove"]').trigger('click');
@@ -113,12 +111,11 @@ it('should_emit_remove_with_row_when_delete_clicked', async () => {
 ```
 
 **规则**：
-- 选择器用 `data-test` 属性，不用 class 或组件库内部结构——
-  后者会因组件库升级或样式调整而碎。
-- 断言 emit 载荷，不断言组件内部状态。
+- 用稳定的角色和可访问名称定位元素；没有合适的名称时用 `data-test`。不用样式类名或组件库内部结构。
+- 断言界面可见结果或对外事件，不读组件内部状态。
 - 不测组件库自身行为（Table 怎么排版、Modal 怎么动画）。
 - 权限、状态映射类断言优先在 Logic 层测，组件层只验证"传入不同 user 时按钮出现与否"。
-- 组件内若需要 store，通过 `createTestingPinia` 注入初始 state，不真调接口。
+- 组件需要 store 时，用项目现有工具提供测试状态；若要验证状态变化带来的界面结果，运行相关状态逻辑，不真调外部接口。
 
 ---
 
@@ -135,12 +132,11 @@ it('should_emit_remove_with_row_when_delete_clicked', async () => {
 
 - [ ] Logic 与 Service 有测试，且不依赖 Vue
 - [ ] Logic 测试无需挂载组件（若需要则说明分层有问题）
-- [ ] 默认测试环境为 node，需 DOM 的文件单独声明 jsdom
+- [ ] Vitest 默认用 Node；需要模拟 DOM 的测试单独启用 jsdom
 - [ ] composable 在最小 setup 内测试，清理行为有断言
 - [ ] 竞态 composable 有「后发先至」断言
 - [ ] 依赖路由的 composable 用 memory history，未 mock useRoute
 - [ ] 读响应式结果前已 await nextTick
-- [ ] 组件测试用 data-test 选择器
-- [ ] 组件测试断言 emit 载荷，未断言内部状态
+- [ ] 组件测试挂载真实组件，交互使用稳定选择器，断言界面结果或对外事件
 - [ ] 未测组件库自身行为
 - [ ] mock 已按 common/rules/test.md 标注
