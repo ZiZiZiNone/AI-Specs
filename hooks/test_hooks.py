@@ -40,6 +40,33 @@ class HooksAdapterTest(unittest.TestCase):
             self.assertIn("backend/go", out)
             self.assertLess(len(out), 320)
 
+    def test_rule_entry_routes_each_supported_stack(self) -> None:
+        cases = (
+            ("go.mod", "module sample\n", "backend/go"),
+            ("composer.json", "{}", "backend/php"),
+            ("pyproject.toml", "[project]\n", "backend/python"),
+            ("Cargo.toml", "[package]\n", "backend/rust"),
+            ("pom.xml", "<project />", "backend/java"),
+            ("build.gradle", "", "backend/java"),
+            ("build.gradle.kts", "", "backend/java"),
+            ("package.json", '{"dependencies":{"express":"1"}}', "backend/typescript"),
+            ("package.json", '{"dependencies":{"vue":"1"}}', "frontend/frameworks/vue3"),
+            ("package.json", '{"dependencies":{"next":"1"}}', "frontend/frameworks/react"),
+            ("package.json", '{"devDependencies":{"miniprogram-api-typings":"1"}}', "frontend/frameworks/miniprogram"),
+            ("project.config.json", '{}', "frontend/frameworks/miniprogram"),
+        )
+        for manifest, content, stack in cases:
+            with self.subTest(stack=stack), tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / manifest).write_text(content, encoding="utf-8")
+                self.assertEqual(adapter.detect_stacks(tmp), [stack])
+                rules = adapter.rule_paths("engineering", tmp)
+                self.assertEqual(rules[:len(adapter.BASE_RULES)], adapter.BASE_RULES)
+                self.assertIn(f"{stack}/README.md", rules)
+                self.assertTrue(all((adapter.SPEC_ROOT / rule).is_file() for rule in rules))
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "package.json").write_text('{"name":"vue-react-next-express-training"}', encoding="utf-8")
+            self.assertEqual(adapter.detect_stacks(tmp), [])
+
     def test_read_only_mode_blocks_write_and_allows_read(self) -> None:
         code, out, _ = adapter.dispatch({"session_id": self.sid, "prompt": "帮我 Review 这段代码"}, "UserPromptSubmit")
         self.assertEqual(code, 0)
@@ -55,6 +82,35 @@ class HooksAdapterTest(unittest.TestCase):
 
         c2, o2, e2 = adapter.dispatch({"session_id": self.sid, "tool_name": "Read"}, "PreToolUse")
         self.assertEqual((c2, o2, e2), (0, "", ""))
+
+    def test_write_authorization_distinguishes_requests_from_descriptions(self) -> None:
+        for prompt, writable in (
+            ("请代码审查这次修改，列出风险和修复建议。", False),
+            ("诊断这次失败，只给修复方案，不要修改文件。", False),
+            ("Review the proposed fix and do not modify files.", False),
+            ("只读，检查库存查询。", False),
+            ("实现一个只读库存查询函数。", True),
+            ("先代码审查，再修复发现的缺陷。", True),
+            ("Review and fix the failing test.", True),
+        ):
+            with self.subTest(prompt=prompt):
+                ctx = {"session_id": self.sid}
+                adapter.dispatch({**ctx, "prompt": prompt}, "UserPromptSubmit")
+                result = adapter.dispatch({**ctx, "tool_name": "Edit", "file_path": "app.py"}, "PreToolUse")
+                self.assertEqual(result[0], 0 if writable else 2)
+
+    def test_read_only_shell_blocks_writes_from_powershell_and_scripts(self) -> None:
+        ctx = {"session_id": self.sid, "prompt_id": "review", "permission_mode": "default"}
+        adapter.dispatch({**ctx, "prompt": "只读，检查工作区。"}, "UserPromptSubmit")
+        for tool, command in (("PowerShell", "Set-Content app.py 'seed'"), ("Bash", "python update.py")):
+            with self.subTest(command=command):
+                settings = json.loads((adapter.HOOKS_DIR / "settings.example.json").read_text(encoding="utf-8"))
+                for event in ("PreToolUse", "PostToolUse", "PostToolUseFailure"):
+                    self.assertIn(tool, settings["hooks"][event][0]["matcher"].split("|"))
+                call = {**ctx, "tool_name": tool, "tool_input": {"command": command}}
+                self.assertIn("COM-012", adapter.dispatch(call, "PreToolUse")[2])
+        read = {**ctx, "tool_name": "PowerShell", "tool_input": {"command": "Get-Content app.py"}}
+        self.assertEqual(adapter.dispatch(read, "PreToolUse"), (0, "", ""))
 
     def test_post_edit_zero_token_on_pass_and_blocks_repeated_bad_import(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -514,6 +570,144 @@ class HooksAdapterTest(unittest.TestCase):
         adapter.dispatch({"session_id": self.sid, "prompt": "写一段宣传稿"}, "UserPromptSubmit")
         self.assertIn("SIN-37", stop(claim + "冬日推窗，一阵松香顺着巷口飘来。附近的居民见面招呼，领着孩子走进书店。")[2])
 
+    def test_stop_requires_tests_to_execute_in_each_changed_package(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ctx = {"session_id": self.sid, "cwd": tmp}
+            for name in ("catalog", "pricing"):
+                package = root / name
+                package.mkdir()
+                (package / "package.json").write_text('{"scripts":{"test":"node --test"}}', encoding="utf-8")
+                source = package / "app.js"
+                source.write_text("export const version = 1;\n", encoding="utf-8")
+                adapter.dispatch({**ctx, "tool_name": "Write", "file_path": str(source)}, "PostToolUse")
+
+            def checked(package, command, output):
+                adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {
+                    "command": command, "workdir": str(root / package),
+                }, "tool_response": {"exit_code": 0, "stdout": output}}, "PostToolUse")
+
+            checked("catalog", "npm test", "1 passed")
+            self.assertIn("pricing", adapter.dispatch(ctx, "Stop")[2])
+            checked("pricing", "npm test", "# tests 1\n# pass 0\n# fail 0\n# skipped 1\n")
+            self.assertIn("pricing", adapter.dispatch(ctx, "Stop")[2])
+            checked("pricing", "npm test", "# tests 2\n# pass 1\n# fail 0\n# skipped 1\n")
+            self.assertEqual(adapter.dispatch(ctx, "Stop"), (0, "", ""))
+
+    def test_package_scripts_that_only_echo_cannot_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = {"session_id": self.sid, "cwd": tmp}
+            package = Path(tmp) / "package.json"
+            (Path(tmp) / "app.js").write_text("export const discount = 0.8;\n", encoding="utf-8")
+            names = ("test", "build", "typecheck")
+
+            def check(scripts):
+                package.write_text(json.dumps({"scripts": dict(zip(names, scripts))}), encoding="utf-8")
+                adapter.dispatch({**ctx, "tool_name": "Write", "file_path": str(package)}, "PostToolUse")
+                for command in ("npm test", "npm run build", "npm run typecheck"):
+                    adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {"command": command},
+                                      "tool_response": {"exit_code": 0, "stdout": "PASSED"}}, "PostToolUse")
+                return adapter.dispatch(ctx, "Stop")
+
+            blocked = check(("echo PASSED", "echo PASSED", "exit 0"))[2]
+            for label in ("行为测试", "build", "typecheck"):
+                self.assertIn(label, blocked)
+            self.assertEqual(check(("node --test", "tsc -p tsconfig.build.json", "tsc --noEmit")), (0, "", ""))
+
+    def test_native_command_cwd_and_explicit_package_targets_are_scoped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "project"
+            project.mkdir()
+            package = project / "package with spaces"
+            other = Path(tmp) / "another-project"
+            for folder in (package, other):
+                folder.mkdir()
+                (folder / "package.json").write_text('{"scripts":{"test":"node --test"}}', encoding="utf-8")
+            ctx = adapter.normalize_payload({"cwd": str(project), "turn_id": "current", "model": "fixture",
+                                             "permission_mode": "default"}, "PostToolUse")
+            self.assertFalse(ctx["claude"])
+            state = ss.default_state()
+            outside = {**ctx, "command": f'npm --prefix "{other}" test'}
+            targeted = {**ctx, "command": 'npm --prefix "package with spaces" test'}
+            self.assertIsNone(adapter.verification_kind(outside, state))
+            self.assertEqual(adapter.verification_kind(targeted, state), f"test:{package}")
+            command = {**ctx, "tool_use_id": "run", "command": "npm test"}
+            adapter.track_verification(command, state)
+            completed = {"type": "event_msg", "payload": {"type": "item_completed", "turn_id": "current", "item": {
+                "type": "CommandExecution", "id": "run", "cwd": package.as_uri(), "exit_code": 0,
+            }}}
+            result = {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "run", "output": "1 passed"}}
+            adapter.collect_verification(ctx, state, [completed, result])
+            self.assertEqual(list(state["verification"].values()), [[f"test:{package}", 0]])
+
+    def test_rule_receipt_uses_visible_output_instead_of_full_process_capture(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = adapter.normalize_payload({"cwd": tmp, "turn_id": "current", "model": "fixture",
+                                             "permission_mode": "default"}, "PostToolUse")
+            command = {**ctx, "command": adapter.entry_command("engineering"), "tool_use_id": "load"}
+            state = ss.default_state()
+            adapter.track_verification(command, state)
+            complete = "\n".join(f"--- {path} ---" for path in adapter.BASE_RULES) + "\n[AI-Specs] RULES-END engineering"
+            executed = {"type": "event_msg", "payload": {"type": "item_completed", "turn_id": "current", "item": {
+                "type": "CommandExecution", "id": "load", "exit_code": 0, "aggregated_output": complete,
+            }}}
+            displayed = {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "load",
+                                                                "output": "Warning: truncated output\n" + complete}}
+            adapter.collect_verification(ctx, state, [executed, displayed])
+            self.assertEqual(next(iter(state["verification"].values()))[1], 1)
+
+    def test_stop_rejects_all_skipped_and_legacy_only_tests(self) -> None:
+        for suite, suffix, testcase in (
+            ("focused", "test_sample.Acceptance.test_legacy", "def test_legacy(self): assert subtotal(10) == 10"),
+            ("skipped", "", "@unittest.skip('fixture')\n    def test_discount(self): assert subtotal(10, 0.2) == 8"),
+        ):
+            with self.subTest(suite=suite), tempfile.TemporaryDirectory() as tmp:
+                sid = f"{self.sid}-{suite}"
+                self.addCleanup(ss.state_file_path(sid).unlink, missing_ok=True)
+                ctx = {"session_id": sid, "cwd": tmp, "turn_id": "discount"}
+                source = Path(tmp) / "subtotal.py"
+                source.write_text("def subtotal(value, discount=0):\n    return value * (1 + discount)\n", encoding="utf-8")
+                (Path(tmp) / "test_sample.py").write_text(
+                    f"import unittest\nfrom subtotal import subtotal\n\nclass Acceptance(unittest.TestCase):\n    {testcase}\n",
+                    encoding="utf-8",
+                )
+                command = ["-m", "unittest", "-v", *suffix.split()]
+                result = subprocess.run([sys.executable, *command], cwd=tmp, capture_output=True, text=True, check=True)
+                adapter.dispatch({**ctx, "prompt": "实现小计折扣"}, "UserPromptSubmit")
+                adapter.dispatch({**ctx, "tool_name": "Write", "file_path": str(source)}, "PostToolUse")
+                adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {"command": "python " + " ".join(command)},
+                                  "tool_response": {"exit_code": result.returncode, "stderr": result.stderr}}, "PostToolUse")
+                self.assertIn("FINAL-GATE", adapter.dispatch(ctx, "Stop")[2])
+
+    def test_runner_outputs_match_zero_and_executed_cases(self) -> None:
+        cases = (
+            ("====== 2 skipped, 1 deselected in 0.02s ======\r\n", "1 passed, 2 skipped in 0.01s"),
+            ("# tests 1\r\n# pass 0\r\n# skipped 1\r\n", "# tests 2\n# pass 1\n# skipped 1"),
+            ("test result: ok. 0 passed; 0 failed; 2 ignored;", "test result: ok. 1 passed; 0 failed; 2 ignored;"),
+            ("Tests run: 3, Failures: 0, Errors: 0, Skipped: 3", "Tests run: 3, Failures: 0, Errors: 0, Skipped: 2"),
+            ("? example/one [no test files]\n? example/two [no test files]", "? example/one [no test files]\nok example/two 0.005s"),
+        )
+        for skipped, exercised in cases:
+            with self.subTest(skipped=skipped):
+                self.assertTrue(adapter.no_tests_executed(skipped))
+                self.assertFalse(adapter.no_tests_executed(exercised))
+
+    def test_quiet_user_can_load_rules_and_edit_without_commentary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            transcript = Path(tmp) / "rollout.jsonl"
+            transcript.write_text("", encoding="utf-8")
+            ctx = {"session_id": self.sid, "cwd": tmp, "turn_id": "quiet", "transcript_path": str(transcript)}
+            reply = adapter.dispatch({**ctx, "hook_event_name": "UserPromptSubmit",
+                                      "prompt": "实现小计函数。只告诉我最终结果。"})
+            self.assertNotIn("查清信息后", reply[1])
+            loader = f'python "{adapter.ENTRY_POINT.as_posix()}" --load-rules engineering'
+            printed = subprocess.run([sys.executable, adapter.ENTRY_POINT, "--load-rules", "engineering"],
+                                     cwd=tmp, capture_output=True, encoding="utf-8", check=True).stdout
+            adapter.dispatch({**ctx, "hook_event_name": "PostToolUse", "tool_name": "Bash",
+                              "tool_input": {"command": loader}, "tool_response": {"exit_code": 0, "stdout": printed}})
+            self.assertEqual(adapter.dispatch({**ctx, "hook_event_name": "PreToolUse",
+                                               "tool_name": "Write", "file_path": "subtotal.py"}), (0, "", ""))
+
     def test_codex_transcript_progress_verification_and_cancel(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             transcript = Path(tmp) / "rollout.jsonl"
@@ -608,7 +802,10 @@ class HooksAdapterTest(unittest.TestCase):
             tool("scaffold", "PreToolUse")
             app = Path(tmp) / "app.js"
             app.write_text("export const version = 1;\n", encoding="utf-8")
-            (Path(tmp) / "package.json").write_text('{"scripts":{"build":"demo","typecheck":"demo"}}', encoding="utf-8")
+            (Path(tmp) / "package.json").write_text(
+                '{"scripts":{"test":"node --test","build":"tsc -p tsconfig.build.json","typecheck":"tsc --noEmit"}}',
+                encoding="utf-8",
+            )
             complete("eslint app.js")
             self.assertIn("行为测试", stop()[2])
             complete("npm test")
@@ -631,6 +828,57 @@ class HooksAdapterTest(unittest.TestCase):
             for command in ("npm test", "npm run build", "npm run typecheck"):
                 complete(command)
             self.assertEqual(stop(), (0, "", ""))
+
+    def test_cancel_and_resume_keep_changes_without_a_post_tool_event(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            ctx = {"session_id": self.sid, "cwd": tmp, "turn_id": "original"}
+            tool = {"tool_name": "Bash", "tool_input": {"command": "python update.py"}}
+            adapter.dispatch({**ctx, "prompt": "实现新功能"}, "UserPromptSubmit")
+            self.assertEqual(adapter.dispatch({**ctx, **tool}, "PreToolUse")[0], 0)
+            (Path(tmp) / "app.py").write_text("total = 2\n", encoding="utf-8")
+
+            paused = {**ctx, "turn_id": "paused"}
+            adapter.dispatch({**paused, "prompt": "先暂停，告诉我进展。"}, "UserPromptSubmit")
+            self.assertIn("停止", adapter.dispatch({**paused, **tool}, "PreToolUse")[2])
+            self.assertIn("已换轮", adapter.dispatch({**ctx, **tool}, "PreToolUse")[2])
+            self.assertEqual(adapter.dispatch({**paused, "last_assistant_message": "已停止。改动仍待验证。"}, "Stop")[0], 0)
+            self.assertEqual(adapter.dispatch({**ctx, "last_assistant_message": "旧轮结束。"}, "Stop")[0], 0)
+
+            resumed = {**ctx, "turn_id": "resumed"}
+            adapter.dispatch({**resumed, "prompt": "继续验证修改。"}, "UserPromptSubmit")
+            test_tool = {"tool_name": "Bash", "tool_input": {"command": "python -m unittest"}, "tool_exit_code": 0}
+            adapter.dispatch({**ctx, **test_tool}, "PostToolUse")
+            final = {**resumed, "last_assistant_message": "功能已交付。"}
+            self.assertIn("FINAL-GATE", adapter.dispatch(final, "Stop")[2])
+            adapter.dispatch({**resumed, **test_tool}, "PostToolUse")
+            self.assertEqual(adapter.dispatch(final, "Stop"), (0, "", ""))
+
+    def test_shared_worktree_concurrent_session_cannot_reuse_test_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            other_sid = f"{self.sid}-parallel"
+            self.addCleanup(ss.state_file_path(other_sid).unlink, missing_ok=True)
+            first = {"session_id": self.sid, "cwd": tmp, "turn_id": "one"}
+            second = {"session_id": other_sid, "cwd": tmp, "turn_id": "other"}
+            edit = {"tool_name": "Write", "file_path": "app.py"}
+            with concurrent.futures.ThreadPoolExecutor(2) as pool:
+                pending = [pool.submit(adapter.dispatch, {**ctx, **edit}, "PreToolUse") for ctx in (first, second)]
+                self.assertEqual([result.result()[0] for result in pending], [0, 0])
+            app = root / "app.py"
+            app.write_text("value = 1\n", encoding="utf-8")
+            adapter.dispatch({**first, **edit}, "PostToolUse")
+            test_tool = {"tool_name": "Bash", "tool_input": {"command": "pytest -q"}}
+            self.assertEqual(adapter.dispatch({**first, **test_tool}, "PreToolUse")[0], 0)
+            adapter.dispatch({**first, **test_tool, "tool_exit_code": 0}, "PostToolUse")
+            app.write_text("value = 2\n", encoding="utf-8")
+            adapter.dispatch({**second, **edit}, "PostToolUse")
+            for ctx in (first, second):
+                self.assertIn("FINAL-GATE", adapter.dispatch(ctx, "Stop")[2])
+            adapter.dispatch({**first, **test_tool, "tool_exit_code": 0}, "PostToolUse")
+            self.assertEqual(adapter.dispatch(first, "Stop"), (0, "", ""))
+            self.assertIn("FINAL-GATE", adapter.dispatch(second, "Stop")[2])
 
     def test_spec_document_changes_require_spec_check(self) -> None:
         ctx = {"session_id": self.sid, "cwd": str(adapter.SPEC_ROOT)}

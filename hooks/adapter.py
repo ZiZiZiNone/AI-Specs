@@ -20,6 +20,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 import session_state as ss
 import worktree
@@ -34,12 +36,21 @@ TRANSCRIPT_TAIL_BYTES = 2 * 1024 * 1024
 
 FRONTEND_EXTS = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".vue")
 SOURCE_EXTS = FRONTEND_EXTS + (".py", ".go", ".php", ".java", ".rs", ".html", ".css", ".wxml", ".wxss", ".wxs", ".sql")
-SOURCE_CONFIGS = {"package.json", "tsconfig.json", "pyproject.toml", "go.mod", "composer.json", "Cargo.toml", "pom.xml", "build.gradle", "requirements.txt"}
+SOURCE_CONFIGS = {"package.json", "tsconfig.json", "pyproject.toml", "go.mod", "composer.json", "Cargo.toml", "pom.xml", "build.gradle", "build.gradle.kts", "requirements.txt", "project.config.json"}
 WRITING_EXTS = (".md", ".txt")
 WRITE_TOOLS = {"write", "edit", "multiedit", "write_to_file", "replace_file_content", "create_file", "apply_patch"}
-SHELL_TOOLS = {"bash", "execute_bash", "exec_command", "shell_command"}
-READ_ONLY_KEYWORDS = ("review", "代码审查", "审计", "只读", "诊断", "答疑", "不要改代码")
-WRITE_OVERRIDE_KEYWORDS = ("修复", "修改", "重构", "实现", "新增", "写代码", "升级")
+SHELL_TOOLS = {"bash", "powershell", "execute_bash", "exec_command", "shell_command"}
+REVIEW_REQUEST_RE = re.compile(r"代码审查|审查代码|审计|诊断|答疑|复盘|\breview\b", re.I)
+READ_ONLY_DIRECTIVE_RE = re.compile(
+    r"(?:^|[，。；,:;\s])\s*只读(?=$|[，。；,:;\s]|模式|审查|检查|分析|诊断)"
+    r"|(?:不要|不得|禁止|暂不)(?:直接|实际|先)?(?:改动|修改|改代码|写入|写代码)"
+    r"|\b(?:read.only mode|review only|do not (?:write|change|edit|modify))\b", re.I
+)
+WRITE_REQUEST_RE = re.compile(
+    r"(?:^|[，。；,;\n]|并(?:且)?|然后|再|接着)\s*(?:(?:请|帮我|直接|现在|先|同时)\s*)*"
+    r"(?:修复|修改|重构|实现|新增|写代码|升级)(?!建议|方案|思路|计划|步骤|原因|说明|清单)"
+    r"|\b(?:and|then)\s+(?:fix|modify|implement|refactor|edit)\b", re.I
+)
 DETAIL_REQUEST_RE = re.compile(
     r"详细(?:展开|说明|解释|列出)|(?:展开|解释|展示|列出|贴出|给我看|告诉我).{0,18}"
     r"(?:技术细节|原理|过程|源码|日志|命令)|怎么做的|"
@@ -52,7 +63,11 @@ PROGRESS_INTERVAL_RE = re.compile(
     r"(?:每隔?|every\s+)\s*(\d{1,4})\s*(分钟|秒|minutes?|seconds?)\s*(?:汇报|发|报|更新|(?:send|give|report) (?:a )?progress)",
     re.I,
 )
-CANCEL_RE = re.compile(r"^(?:先)?(?:停止|暂停|停下|别做了|不用做了|不用继续|不要继续|取消这次任务|到此为止|到这里|stop|cancel)\s*[。！.!]?\s*$", re.I)
+CANCEL_RE = re.compile(
+    r"^(?:先)?(?:停止|暂停|停下|别做了|不用做了|不用继续|不要继续|取消这次任务|到此为止|到这里|stop|cancel)"
+    r"(?:\s*[,，]\s*(?:只)?(?:告诉我|汇报|说一下|report|tell me)\s*(?:当前)?(?:的)?(?:进度|进展|状态|(?:the )?status))?\s*[。！.!]?\s*$",
+    re.I,
+)
 ROUND_START_RE = re.compile(r"从零(?:开始)?|从头(?:开发|搭建)|下一轮|第[二三四五六七八九十\d]+轮|许愿式|\bfrom scratch\b", re.I)
 ENGINEERING_RE = re.compile(r"开发|修复|实现|重构|代码审查|排查|编写.{0,6}(?:代码|脚本)|\b(?:implement|debug|refactor|code review|fix|build)\b", re.I)
 WRITING_ROUTES: tuple[tuple[str, re.Pattern[str], str], ...] = (
@@ -86,9 +101,14 @@ CODEX_EXIT_RE = re.compile(r"\AChunk ID: [^\r\n]+\r?\nWall time: [^\r\n]+\r?\nPr
 CODEX_SHELL_EXIT_RE = re.compile(r"\AExit code: (-?\d+)\r?\nWall time: [^\r\n]+\r?\n(?:Total output lines: \d+\r?\n)?Output:")
 EMPTY_TEST_RE = re.compile(r"^\s*(?:Ran 0 tests\b|(?:no tests (?:ran|collected|found)|collected 0 items)\b|# tests 0$)", re.I | re.M)
 TEST_RUNNER_RE = re.compile(r"(?:^|[\s/\\])(?:pytest|unittest|vitest|jest|test|--test|check-all\.py|test_hooks\.py|test-scripts\.py)(?=[\s/\\]|$)", re.I)
-PACKAGE_CHECK_RE = re.compile(r"^(?:npm\s+(?:run|run-script)\s+|(?:pnpm|yarn)\s+(?:run\s+)?)(build|typecheck)(?=\s|$)", re.I)
+FOCUSED_TEST_ARGS_RE = re.compile(
+    r"(?:^|\s)(?:-k|-t|-run|--grep|--filter|--test-name-pattern|--testPathPattern[s]?|--tests)(?=\s|=|$)|::\w",
+    re.I,
+)
+PACKAGE_DIR_RE = re.compile(r'^(npm\s+--prefix|pnpm\s+--dir|yarn\s+--cwd)\s+(?:"([^"]+)"|\'([^\']+)\'|(\S+))\s+(.+)$', re.I)
+NO_OP_SCRIPT_RE = re.compile(r"(?:echo(?:[ \t][^&|;<>\r\n]*)?|true|:|exit(?:[ \t]+(?:/b[ \t]+)?0)?)", re.I)
 SPEC_CHECK_RE = re.compile(rf"^{PYTHON_CMD}scripts[/\\]check-all\.py\s*$", re.I)
-ENTRY_CMD_RE = re.compile(rf'^{PYTHON_CMD}(?:"([^"]+)"|([^\s]+))\s+--load-rules\s+([a-z-]+)\s*$', re.I)
+ENTRY_CMD_RE = re.compile(rf'^{PYTHON_CMD}(?:"([^"]+)"|([^\s]+))\s+--load-rules\s+([a-z-]+)(?:\s+([\w./-]+))?\s*$', re.I)
 REPORT_DENIAL_RE = re.compile(r"(?:别|不要|无需|不用|不必|不需要|禁止).{0,20}(?:报告|方案|复盘|总结|备忘录|技术汇报)")
 TRUNCATED_OUTPUT_RE = re.compile(r"(?im)^\s*[^\w\r\n]*(?:warning:\s*)?(?:output truncated|truncated output|\d+\s+(?:tokens truncated|lines omitted))")
 ENTRY_POINT = HOOKS_DIR / "adapter.py"
@@ -242,11 +262,12 @@ def normalize_payload(raw: dict[str, Any], cli_event: str | None) -> dict[str, A
     response = raw.get("tool_response")
     output = response if isinstance(response, str) else str(response.get("stdout") or "") if isinstance(response, dict) else ""
     exit_code = raw.get("tool_exit_code", raw.get("exit_code"))
+    claude = "permission_mode" in raw and not raw.get("turn_id") and "model" not in raw
     if isinstance(response, dict):
         exit_code = response.get("exit_code", exit_code)
         if response.get("interrupted") is True or response.get("is_error") is True:
             exit_code = 1
-        elif exit_code is None and "permission_mode" in raw and event == "PostToolUse" and all(
+        elif exit_code is None and claude and event == "PostToolUse" and all(
             key in response for key in ("stdout", "stderr", "interrupted", "isImage")
         ) and response["interrupted"] is False and response["isImage"] is False:
             # Claude Code routes a failed Bash invocation to PostToolUseFailure.
@@ -266,12 +287,13 @@ def normalize_payload(raw: dict[str, Any], cli_event: str | None) -> dict[str, A
         "command": str(command),
         "exit_code": exit_code if type(exit_code) is int else None,
         "tool_output": output,
-        "empty_test_run": bool(EMPTY_TEST_RE.search(response if isinstance(response, str) else
-                               str(response.get("stdout") or "") + "\n" + str(response.get("stderr") or "")
-                               if isinstance(response, dict) else "")),
+        "empty_test_run": no_tests_executed(
+            output + ("\n" + str(response.get("stderr") or "") if isinstance(response, dict) else "")
+        ),
         "assistant_reply": str(raw.get("last_assistant_message") or raw.get("assistant_message") or ""),
         "transcript_path": raw.get("transcript_path"),
-        "turn_id": raw.get("turn_id"),
+        "turn_id": raw.get("turn_id") or raw.get("prompt_id"),
+        "claude": claude,
         "tool_use_id": raw.get("tool_use_id"),
     }
 
@@ -287,18 +309,25 @@ def detect_stacks(cwd: str) -> list[str]:
         stacks.append("backend/python")
     if (root / "Cargo.toml").is_file():
         stacks.append("backend/rust")
-    if (root / "pom.xml").is_file() or (root / "build.gradle").is_file():
+    if any((root / manifest).is_file() for manifest in ("pom.xml", "build.gradle", "build.gradle.kts")):
         stacks.append("backend/java")
-    if (root / "package.json").is_file():
-        pkg = (root / "package.json").read_text(encoding="utf-8", errors="ignore").lower()
-        if "vue" in pkg:
-            stacks.append("frontend/frameworks/vue3")
-        if "react" in pkg or "next" in pkg:
-            stacks.append("frontend/frameworks/react")
-        if "miniprogram" in pkg:
-            stacks.append("frontend/frameworks/miniprogram")
-        if "fastify" in pkg or "nestjs" in pkg or "express" in pkg:
-            stacks.append("backend/typescript")
+    dependencies = set()
+    try:
+        pkg = json.loads((root / "package.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        pkg = None
+    if isinstance(pkg, dict):
+        for section in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
+            if isinstance(pkg.get(section), dict):
+                dependencies.update(pkg[section])
+    if dependencies & {"vue", "nuxt"}:
+        stacks.append("frontend/frameworks/vue3")
+    if dependencies & {"react", "next"}:
+        stacks.append("frontend/frameworks/react")
+    if "miniprogram-api-typings" in dependencies or (root / "project.config.json").is_file():
+        stacks.append("frontend/frameworks/miniprogram")
+    if dependencies & {"fastify", "@nestjs/core", "express"}:
+        stacks.append("backend/typescript")
     return stacks
 
 
@@ -312,9 +341,14 @@ def rule_paths(scope: str, cwd: str) -> tuple[str, ...]:
     )
 
 
-def entry_kind(scope: str, cwd: str) -> str | None:
+def rule_selection(scope: str, cwd: str, part: str | None = None) -> tuple[str, ...]:
     paths = rule_paths(scope, cwd)
-    return "rules:" + scope + ":" + ",".join(paths) if paths else None
+    return paths if part is None else (part,) if part in paths else ()
+
+
+def entry_command(scope: str) -> str:
+    python_cmd = "python" if os.name == "nt" else "python3"
+    return f'{python_cmd} "{ENTRY_POINT.as_posix()}" --load-rules {scope}'
 
 
 def complete_rule_output(kind: str, output: str) -> bool:
@@ -326,6 +360,14 @@ def complete_rule_output(kind: str, output: str) -> bool:
     )
 
 
+def unread_rules(scope: str, cwd: str, state: dict[str, Any]) -> tuple[str, ...]:
+    loaded = {
+        path for kind, code in state["verification"].values()
+        if code == 0 and kind.startswith(f"rules:{scope}:") for path in kind.split(":", 2)[2].split(",")
+    }
+    return tuple(path for path in rule_paths(scope, cwd) if path not in loaded)
+
+
 def entry_check(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, str] | None:
     if not ctx["host_event"] or state["cancelled"]:
         return None
@@ -334,11 +376,13 @@ def entry_check(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, s
         scopes.append("engineering")
     if state.get("writing_genre"):
         scopes.append(state["writing_genre"])
-    loaded = {kind for kind, code in state["verification"].values() if code == 0}
-    python_cmd = "python" if os.name == "nt" else "python3"
     for scope in scopes:
-        if entry_kind(scope, ctx["cwd"]) not in loaded:
-            return 2, "", f'[BLOCK RULES-ENTRY] 先运行规范入口并读完输出：{python_cmd} "{ENTRY_POINT.as_posix()}" --load-rules {scope}。若输出截断，扩大额度重跑'
+        missing = unread_rules(scope, ctx["cwd"], state)
+        if missing:
+            cmd = entry_command(scope)
+            if not ctx["claude"] and missing == rule_paths(scope, ctx["cwd"]):
+                return 2, "", f"[BLOCK RULES-ENTRY] 运行 {cmd} 并读完输出。若截断，在末尾加 {missing[0]} 逐份加载"
+            return 2, "", f"[BLOCK RULES-ENTRY] 继续读取本轮规范：{cmd} {missing[0]}"
     return None
 
 
@@ -353,10 +397,14 @@ def handle_user_prompt(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int,
     turn_id = ctx["turn_id"]
     if turn_id and ctx["prompt"].strip() == state.get("last_stop_reason"):
         return 0, "", ""
+    if not turn_id or turn_id != state["turn_id"]:
+        issues = sync_workspace(state)
+        if issues and issues[0][0] == "FINAL-GATE":
+            return format_block(state, "edit", issues)
+        state.update(turn_id=turn_id, workspace=None, verification={}, pending_verification={},
+                     entry_times={}, require_engineering=False)
     p = ctx["prompt"].lower()
-    is_ro = "只读" in p or "不要改代码" in p or (
-        any(k in p for k in READ_ONLY_KEYWORDS) and not any(k in p for k in WRITE_OVERRIDE_KEYWORDS)
-    )
+    is_ro = bool(READ_ONLY_DIRECTIVE_RE.search(p) or (REVIEW_REQUEST_RE.search(p) and not WRITE_REQUEST_RE.search(p)))
     state["mode"] = "READ_ONLY" if is_ro else "WRITE"
     state["detail_requested"] = any(
         DETAIL_REQUEST_RE.search(clause) and not DETAIL_DENIAL_RE.search(clause)
@@ -369,9 +417,6 @@ def handle_user_prompt(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int,
         if cadence else PROGRESS_INTERVAL_SECONDS
     )
     state["cancelled"] = bool(CANCEL_RE.match(p.strip()))
-    if not turn_id or turn_id != state["turn_id"]:
-        state.update(turn_id=turn_id, workspace=None, verification={}, pending_verification={},
-                     entry_times={}, require_engineering=False)
     genre, rule_path = detect_writing_genre(ctx["prompt"])
     state["writing_genre"] = genre
     if is_ro or (not genre and (ENGINEERING_RE.search(p) or ROUND_START_RE.search(p))):
@@ -385,11 +430,16 @@ def handle_user_prompt(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int,
     if genre and rule_path:
         hints.append(f"[AI-Specs] writing={genre} | load=writing/rules/core.md,{rule_path}")
     if ctx["host_event"] and not state["cancelled"] and (state.get("require_engineering") or genre):
-        python_cmd = "python" if os.name == "nt" else "python3"
         scopes = (["engineering"] if state.get("require_engineering") else []) + ([genre] if genre else [])
         for scope in scopes:
-            hints.append(f'[AI-Specs] 先运行 {python_cmd} "{ENTRY_POINT.as_posix()}" --load-rules {scope}，保留完整输出')
-        hints.append("[AI-Specs] 查清信息后立即用中文告诉用户本轮做什么、怎样验收，再动手。后续进度用中文。")
+            cmd = entry_command(scope)
+            if ctx["claude"]:
+                paths = "、".join(rule_paths(scope, ctx["cwd"]))
+                hints.append(f"[AI-Specs] 逐条运行 {cmd} <路径>，依序读取 {paths}")
+            else:
+                hints.append(f"[AI-Specs] 先运行 {cmd}，保留完整输出")
+        if not state["quiet_progress"]:
+            hints.append("[AI-Specs] 查清信息后立即用中文告诉用户本轮做什么、怎样验收，再动手。后续进度用中文。")
     hints.extend(resolve_skill_recommendations(ctx, state))
     return 0, "\n".join(hints), ""
 
@@ -413,12 +463,21 @@ def transcript_entries(ctx: dict[str, Any]):
             entry = json.loads(line)
         except (ValueError, UnicodeError):
             continue
-        if isinstance(entry, dict) and isinstance(entry.get("payload"), dict):
+        if not isinstance(entry, dict):
+            continue
+        if ctx["claude"]:
+            if not entry.get("isSidechain") and entry.get("type") in ("user", "assistant"):
+                yield entry
+        elif isinstance(entry.get("payload"), dict):
             yield entry
 
 
 def overdue_progress(ctx: dict[str, Any], entries, interval: int) -> bool:
     """Only judge silence when a supported transcript identifies the current turn."""
+    if ctx["claude"]:
+        started, messages = claude_progress(ctx, entries)
+        latest = messages[-1][0] if messages else started
+        return bool(latest and time.time() - latest >= interval)
     latest = None
     for entry in entries:
         payload = entry["payload"]
@@ -451,7 +510,31 @@ def transcript_time(entry: dict[str, Any]) -> float:
         return 0
 
 
+def claude_progress(ctx: dict[str, Any], entries: list[dict[str, Any]]) -> tuple[float, list[tuple[float, str]]]:
+    active_prompt, started = None, 0.0
+    messages = []
+    for entry in entries:
+        prompt = entry.get("promptId")
+        if entry["type"] == "user" and prompt and prompt != active_prompt:
+            active_prompt, started = prompt, transcript_time(entry)
+            messages = []
+        if active_prompt != ctx["turn_id"] or entry["type"] != "assistant":
+            continue
+        message = entry.get("message")
+        if not isinstance(message, dict) or message.get("stop_reason") == "end_turn":
+            continue
+        parts = message.get("content")
+        if isinstance(parts, list):
+            for part in parts:
+                msg = part.get("text") if isinstance(part, dict) and part.get("type") == "text" else None
+                if isinstance(msg, str) and msg.strip():
+                    messages.append((transcript_time(entry), msg))
+    return (started, messages) if active_prompt == ctx["turn_id"] else (0, [])
+
+
 def progress_messages(ctx: dict[str, Any], entries: list[dict[str, Any]]) -> list[tuple[float, str]]:
+    if ctx["claude"]:
+        return claude_progress(ctx, entries)[1]
     active = False
     messages = []
     for entry in entries:
@@ -471,7 +554,8 @@ def progress_messages(ctx: dict[str, Any], entries: list[dict[str, Any]]) -> lis
 
 
 def check_progress_language(ctx: dict[str, Any], state: dict[str, Any], messages, *, before_work: bool):
-    if not ctx["host_event"] or not ctx["turn_id"] or not ctx["transcript_path"] or state["cancelled"]:
+    if (not ctx["host_event"] or not ctx["turn_id"] or not ctx["transcript_path"]
+            or state["cancelled"] or state["quiet_progress"]):
         return None
     if messages and not CHINESE_RE.search(messages[-1][1]):
         return 2, "", "[BLOCK COM-019] 请立即用中文汇报当前进展和下一步"
@@ -535,14 +619,18 @@ def handle_pre_tool(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, st
     tool = ctx["tool_name"]
     fp = ctx["file_path"].replace("\\", "/")
     cmd = ctx["command"]
+    mutating_tool = tool in WRITE_TOOLS or (tool in SHELL_TOOLS and (
+        not READ_COMMAND_RE.match(cmd.strip()) or SHELL_CONTROL_RE.search(cmd)
+    ))
+    kind = verification_kind(ctx, state) if tool in SHELL_TOOLS else None
+    is_loader = kind is not None and kind.startswith("rules:")
+    if state["cancelled"] and mutating_tool:
+        return 2, "", "[BLOCK] 用户已要求停止，等待明确恢复后再执行"
 
     if state.get("mode") == "READ_ONLY":
         if tool in WRITE_TOOLS:
             return 2, "", f"[BLOCK COM-012] 当前处于 READ_ONLY 授权面，禁止写文件 {fp} -> 请仅将问题写入审查报告"
-        if tool in SHELL_TOOLS and re.search(
-            r"\b(?:rm|mv|cp|touch|mkdir|chmod|chown|truncate|dd|sed\s+-i|tee|git\s+(?:commit|push|checkout|restore|reset|clean|apply|merge|rebase))\b|>>?\s*[^&]|open\s*\([^)]*['\"][wa]|\.write_(?:text|bytes)\s*\(",
-            cmd,
-        ):
+        if mutating_tool and not is_loader:
             return 2, "", "[BLOCK COM-012] 当前处于 READ_ONLY 授权面，禁止执行写磁盘命令 -> 改用只读核验命令"
 
     paths = PATCH_PATH_RE.findall(cmd) if tool == "apply_patch" else [fp]
@@ -556,19 +644,20 @@ def handle_pre_tool(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, st
 
     if tool in WRITE_TOOLS and any(is_source(path) or is_spec_file(str((Path(ctx["cwd"]) / path).resolve())) for path in paths if path):
         state["require_engineering"] = True
-    kind = verification_kind(ctx) if tool in SHELL_TOOLS else None
-    is_loader = kind is not None and kind.startswith("rules:")
     entries = list(transcript_entries(ctx))
-    if ctx["host_event"] and (tool in SHELL_TOOLS or tool in WRITE_TOOLS) and not is_loader:
+    if ctx["host_event"] and (tool in SHELL_TOOLS or tool in WRITE_TOOLS):
         collect_verification(ctx, state, entries)
-        required_entry = entry_check(ctx, state)
-        if required_entry:
-            return required_entry
+        if is_loader:
+            _, scope, paths = kind.split(":", 2)
+            missing = unread_rules(scope, ctx["command_cwd"], state)
+            if len(missing) > 1 and paths in missing[1:]:
+                return 2, "", f"[BLOCK RULES-ENTRY] 先读取 {entry_command(scope)} {missing[0]}"
+        else:
+            required_entry = entry_check(ctx, state)
+            if required_entry:
+                return required_entry
 
-    before_work = tool in WRITE_TOOLS or (tool in SHELL_TOOLS and not is_loader and (
-        not READ_COMMAND_RE.match(cmd.strip()) or SHELL_CONTROL_RE.search(cmd)
-    ))
-    progress = check_progress_language(ctx, state, progress_messages(ctx, entries), before_work=bool(before_work))
+    progress = check_progress_language(ctx, state, progress_messages(ctx, entries), before_work=bool(mutating_tool and not is_loader))
     if progress:
         return progress
     if not state["quiet_progress"] and not state["cancelled"] and overdue_progress(ctx, entries, state.get("progress_interval", PROGRESS_INTERVAL_SECONDS)):
@@ -656,48 +745,135 @@ def format_block(state: dict[str, Any], target: str, issues: list[tuple[str, str
     return 2, "", "\n".join(top_lines)
 
 
-def verification_kind(ctx: dict[str, Any]) -> str | None:
+def no_tests_executed(output: str) -> bool:
+    output = output.replace("\r\n", "\n")
+    if EMPTY_TEST_RE.search(output):
+        return True
+    ran = re.search(r"(?m)^Ran (\d+) tests?\b", output)
+    skipped = re.search(r"(?m)^OK \(skipped=(\d+)", output)
+    if ran and skipped and ran[1] == skipped[1]:
+        return True
+    if re.search(r"(?m)^# tests \d+$", output) and re.findall(r"(?m)^# pass (\d+)$", output) == ["0"]:
+        return True
+    rust = re.findall(r"(?m)^test result: ok\. (\d+) passed;", output)
+    if rust and all(count == "0" for count in rust):
+        return True
+    java = re.findall(r"Tests run: (\d+), Failures: \d+, Errors: \d+, Skipped: (\d+)", output)
+    if java and all(ran == skipped for ran, skipped in java):
+        return True
+    go = re.findall(r"(?m)^(?:ok|\?)\s+\S.*$", output)
+    if go and all(line.endswith("[no test files]") for line in go):
+        return True
+    return bool(
+        re.search(r"(?m)^[ =]*(?:\d+ (?:skipped|deselected|xfailed)(?:, )?)+ in [\d.]+s[ =]*$", output)
+        and not re.search(r"\b\d+ passed\b", output)
+    )
+
+
+def workspace_root(ctx: dict[str, Any], state: dict[str, Any]) -> Path:
+    workspace = state["workspace"]
+    return Path(workspace["root"] if workspace else ctx["cwd"]).resolve()
+
+
+def package_root(folder: Path, root: Path) -> Path | None:
+    for candidate in (folder, *folder.parents):
+        if not candidate.is_relative_to(root):
+            break
+        if (candidate / "package.json").is_file():
+            return candidate
+    return None
+
+
+def package_scripts(folder: Path) -> dict[str, Any]:
+    package = json.loads((folder / "package.json").read_text(encoding="utf-8-sig"))
+    scripts = package.get("scripts") if isinstance(package, dict) else None
+    return scripts if isinstance(scripts, dict) else {}
+
+
+def runs_package_script(folder: Path | None, name: str) -> bool:
+    if folder is None:
+        return False
+    try:
+        script = package_scripts(folder).get(name)
+    except (OSError, ValueError):
+        return False
+    return isinstance(script, str) and bool(script.strip()) and not NO_OP_SCRIPT_RE.fullmatch(script.strip())
+
+
+def verification_kind(ctx: dict[str, Any], state: dict[str, Any]) -> str | None:
     cmd = ctx["command"].strip()
     if SHELL_CONTROL_RE.search(cmd) or NON_VERIFY_ARGS_RE.search(cmd):
         return None
     loader = ENTRY_CMD_RE.fullmatch(cmd)
     if loader and (Path(ctx["command_cwd"]) / (loader[1] or loader[2])).resolve() == ENTRY_POINT:
-        return entry_kind(loader[3], ctx["command_cwd"])
+        paths = rule_selection(loader[3], ctx["command_cwd"], loader[4])
+        return "rules:" + loader[3] + ":" + ",".join(paths) if paths else None
+    cwd = Path(ctx["command_cwd"]).resolve()
+    selected = PACKAGE_DIR_RE.fullmatch(cmd)
+    if selected:
+        cwd = (cwd / (selected[2] or selected[3] or selected[4])).resolve()
+        if not (cwd / "package.json").is_file():
+            return None
+        cmd = f"{selected[1].split()[0]} {selected[5]}"
+    root = workspace_root(ctx, state)
+    if not cwd.is_relative_to(root):
+        return None
     check = TEST_CMD_RE.match(cmd)
     if not check:
         return "probe" if PROBE_CMD_RE.match(cmd) else None
-    cwd = Path(ctx["command_cwd"]).resolve()
     if cwd == SPEC_ROOT and SPEC_CHECK_RE.fullmatch(cmd):
         return "spec"
-    package = PACKAGE_CHECK_RE.match(cmd)
-    if package:
-        return f"{package[1].lower()}:{cwd}"
-    return "test" if TEST_RUNNER_RE.search(check[0]) else "check"
+    scope = package_root(cwd, root)
+    parts = check[0].split()
+    if parts[0].lower() in {"npm", "pnpm", "yarn"}:
+        script = parts[-1]
+        if not runs_package_script(scope, script):
+            return "no-check"
+        if script in ("build", "typecheck"):
+            return f"{script}:{scope}"
+    if not TEST_RUNNER_RE.search(check[0]):
+        return "check"
+    args = cmd[check.end():].strip()
+    focused_unittest = (
+        check[0].lower().endswith("unittest") and args
+        and args.split(maxsplit=1)[0] != "discover"
+        and any(not token.startswith("-") for token in args.split())
+    )
+    if focused_unittest or FOCUSED_TEST_ARGS_RE.search(args):
+        return "focused-test"
+    return f"test:{scope}" if scope else "test"
+
+
+def is_behavior_test(kind: str) -> bool:
+    return kind == "test" or kind.startswith("test:")
+
+
+def verification_key(ctx: dict[str, Any]) -> str:
+    return hashlib.sha256(f"{ctx['command_cwd']}\n{ctx['command'].strip()}".encode("utf-8")).hexdigest()
 
 
 def track_verification(ctx: dict[str, Any], state: dict[str, Any]) -> None:
-    kind = verification_kind(ctx)
+    kind = verification_kind(ctx, state)
     if not kind:
         return
-    key = hashlib.sha256(f"{ctx['command_cwd']}\n{ctx['command'].strip()}".encode("utf-8")).hexdigest()
+    key = verification_key(ctx)
     call_id = ctx["tool_use_id"]
     code = ctx["exit_code"]
     is_entry = kind.startswith("rules:")
     if is_entry and code == 0 and not complete_rule_output(kind, ctx["tool_output"]):
         code = None if ctx["turn_id"] and isinstance(call_id, str) else 1
     if code is None and isinstance(call_id, str) and ctx["turn_id"]:
-        state["pending_verification"][call_id] = [key, kind]
+        state["pending_verification"][call_id] = [key, kind, ctx["command"]]
     elif ctx["event"] != "PreToolUse":
         if isinstance(call_id, str):
             state["pending_verification"].pop(call_id, None)
-        state["verification"][key] = [kind, 1 if code == 0 and ctx["empty_test_run"] else code]
+        empty = kind == "no-check" or (is_behavior_test(kind) or kind == "focused-test") and ctx["empty_test_run"]
+        state["verification"][key] = [kind, 1 if code == 0 and empty else code]
         if code == 0 and is_entry:
             state["entry_times"][kind] = time.time()
 
 
 def handle_post_tool(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, str]:
-    if state["turn_id"] and ctx["turn_id"] != state["turn_id"]:
-        return 0, "", ""
     tool = ctx["tool_name"]
     cmd = ctx["command"].strip()
     if tool in SHELL_TOOLS:
@@ -745,68 +921,76 @@ def check_written_file(fp: str, state: dict[str, Any]) -> list[tuple[str, str]]:
 
 
 def collect_verification(ctx: dict[str, Any], state: dict[str, Any], entries) -> None:
+    if ctx["claude"]:
+        return
     pending = state["pending_verification"]
+    completed = {}
     for entry in entries:
         payload = entry["payload"]
-        if entry.get("type") == "response_item" and payload.get("type") == "function_call_output":
-            call_id = payload.get("call_id")
-            output = payload.get("output")
-            if not isinstance(call_id, str) or call_id not in pending or not isinstance(output, str):
-                continue
+        item = payload.get("item")
+        if (entry.get("type") == "event_msg" and payload.get("type") == "item_completed"
+                and payload.get("turn_id") == ctx["turn_id"] and isinstance(item, dict)
+                and item.get("type") == "CommandExecution" and isinstance(item.get("id"), str)):
+            completed[item["id"]] = item
+        if entry.get("type") != "response_item" or payload.get("type") != "function_call_output":
+            continue
+        call_id = payload.get("call_id")
+        output = payload.get("output")
+        if not isinstance(call_id, str) or call_id not in pending or not isinstance(output, str):
+            continue
+        item = completed.get(call_id, {})
+        code = item.get("exit_code")
+        if type(code) is not int:
             match = CODEX_EXIT_RE.match(output) or CODEX_SHELL_EXIT_RE.match(output)
             if not match:
                 continue
             code = int(match[1])
-        elif entry.get("type") == "event_msg" and payload.get("type") == "item_completed":
-            item = payload.get("item")
-            if not isinstance(item, dict) or item.get("type") != "CommandExecution" or payload.get("turn_id") != ctx["turn_id"]:
+        key, kind, *command = pending.pop(call_id)
+        raw_cwd = item.get("cwd")
+        if isinstance(raw_cwd, str) and raw_cwd.startswith("file://") and command:
+            native = {**ctx, "command_cwd": url2pathname(urlsplit(raw_cwd).path), "command": command[0]}
+            kind = verification_kind(native, state)
+            if not kind:
                 continue
-            call_id = item.get("id")
-            code = item.get("exit_code")
-            output = item.get("aggregated_output") or ""
-            if not isinstance(call_id, str) or call_id not in pending or type(code) is not int:
-                continue
-        else:
-            continue
-        key, kind = pending.pop(call_id)
+            key = verification_key(native)
         if code == 0 and kind.startswith("rules:") and not complete_rule_output(kind, output):
             code = 1
-        state["verification"][key] = [kind, 1 if code == 0 and EMPTY_TEST_RE.search(output) else code]
+        empty = kind == "no-check" or (is_behavior_test(kind) or kind == "focused-test") and no_tests_executed(output)
+        state["verification"][key] = [kind, 1 if code == 0 and empty else code]
         if code == 0 and kind.startswith("rules:"):
             state["entry_times"][kind] = transcript_time(entry)
 
 
 def required_checks(ctx: dict[str, Any], state: dict[str, Any]) -> dict[str, str]:
     required = {}
-    workspace = state["workspace"]
-    root = Path(workspace["root"] if workspace else ctx["cwd"]).resolve()
+    root = workspace_root(ctx, state)
     packages = set()
     for fp in state["dirty_files"]:
         if is_spec_file(fp):
             required["spec"] = "规范库全量门禁 python scripts/check-all.py"
         if not is_source(fp):
             continue
-        required["test"] = "本轮行为测试"
-        for folder in Path(fp).parents:
-            if not folder.is_relative_to(root):
-                break
-            if (folder / "package.json").is_file():
-                packages.add(folder)
-                break
+        scope = package_root(Path(fp).parent, root)
+        if scope:
+            packages.add(scope)
+            required[f"test:{scope}"] = f"{scope.name} 的行为测试"
+        else:
+            required["test"] = "本轮行为测试"
     for folder in sorted(packages):
         try:
-            package = json.loads((folder / "package.json").read_text(encoding="utf-8-sig"))
+            scripts = package_scripts(folder)
         except (OSError, ValueError):
             required[f"manifest:{folder}"] = f"{folder.name} 的有效 package.json"
             continue
-        scripts = package.get("scripts", {}) if isinstance(package, dict) else {}
         for kind in ("build", "typecheck"):
-            if isinstance(scripts, dict) and scripts.get(kind):
+            if scripts.get(kind):
                 required[f"{kind}:{folder}"] = f"{folder.name} 的 {kind} 脚本"
     return required
 
 
 def recent_final_reply(ctx: dict[str, Any], entries: list[dict[str, Any]]) -> str:
+    if ctx["claude"]:
+        return ""
     active = False
     message = ""
     for entry in entries:
@@ -857,7 +1041,7 @@ def handle_stop(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, s
         return progress
     evidence = [row for row in state["verification"].values() if not row[0].startswith("rules:")]
     checks = [code for kind, code in evidence if kind != "probe"]
-    tests = [code for kind, code in evidence if kind in ("test", "spec")]
+    tests = [code for kind, code in evidence if is_behavior_test(kind) or kind == "spec"]
     checks_verified = bool(checks) and all(code == 0 for code in checks)
     tests_verified = bool(tests) and all(code == 0 for code in tests)
     verification_failed = any(code not in (None, 0) for _, code in evidence)
@@ -866,6 +1050,8 @@ def handle_stop(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, s
     passed = {kind for kind, code in evidence if code == 0}
     if "spec" in passed:
         passed.add("test")
+        if Path(ctx["cwd"]).resolve() == SPEC_ROOT:
+            passed.update(kind for kind in required if is_behavior_test(kind))
     missing = [label for kind, label in required.items() if kind not in passed]
     if dirty and (missing or not checks_verified) and not (unverified or state["cancelled"] or sins.has_permission_handoff(reply)):
         need = "、".join(missing) if missing else "通过的验证记录"
@@ -906,7 +1092,7 @@ def handle_stop(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, s
             return format_block(state, "reply", [(
                 "COM-019", "[BLOCK COM-019] 请先说结论，仅保留用户需要的结果、影响和操作",
             )])
-    if checks_verified and not missing:
+    if checks_verified and not missing and not state["cancelled"]:
         state["dirty_files"] = []
     state["writing_files"] = {}
     ss.clear_retries_for_file(state, "edit")
@@ -920,6 +1106,11 @@ def dispatch(raw: dict[str, Any], cli_event: str | None = None) -> tuple[int, st
     sid = ctx["session_id"]
     with ss.session_lock(sid):
         state = ss.load_state(sid)
+        if state["turn_id"] and ctx["turn_id"] != state["turn_id"]:
+            if ctx["event"] in ("PostToolUse", "PostToolUseFailure", "Stop", "TaskCompleted"):
+                return 0, "", ""
+            if ctx["event"] == "PreToolUse":
+                return 2, "", "[BLOCK] 会话已换轮，请在当前轮执行"
         result = handle_event(ctx, state)
         if ctx["event"] == "Stop":
             state["last_stop_reason"] = result[2]
@@ -944,9 +1135,9 @@ def handle_event(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, 
 
 
 def main() -> int:
-    if len(sys.argv) == 3 and sys.argv[1] == "--load-rules":
+    if len(sys.argv) in (3, 4) and sys.argv[1] == "--load-rules":
         sys.stdout.reconfigure(encoding="utf-8")
-        paths = rule_paths(sys.argv[2], os.getcwd())
+        paths = rule_selection(sys.argv[2], os.getcwd(), sys.argv[3] if len(sys.argv) == 4 else None)
         if not paths:
             return 1
         for relative in paths:
