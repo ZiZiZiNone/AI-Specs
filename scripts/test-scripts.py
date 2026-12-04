@@ -2,6 +2,7 @@
 """规范门禁脚本自身的单元测试套件（零外部依赖 unittest）。"""
 import importlib.util
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -20,6 +21,30 @@ def load_mod(name: str, filename: str):
 citations = load_mod("check_citations", "check-citations.py")
 import_path = load_mod("check_import_path", "check-import-path.py")
 security = load_mod("check_security_hygiene", "check-security-hygiene.py")
+
+
+class ReferenceGatesTest(unittest.TestCase):
+    def run_scoped_check(self, *stacks):
+        with tempfile.TemporaryDirectory() as empty_path:
+            command = [sys.executable, str(SCRIPTS_DIR / "check-all.py")]
+            for stack in stacks:
+                command.extend(("--stack", stack))
+            return subprocess.run(
+                command, env={**os.environ, "PATH": empty_path, "PYTHONIOENCODING": "utf-8"},
+                capture_output=True, encoding="utf-8", check=False,
+            )
+
+    def test_required_php_blocks_even_if_python_passes(self):
+        result = self.run_scoped_check("php", "python")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("[BLOCKED] php", result.stdout)
+        self.assertIn("[PASS] Python", result.stdout)
+
+    def test_python_only_does_not_require_or_run_php(self):
+        result = self.run_scoped_check("python")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("[PASS] Python", result.stdout)
+        self.assertNotIn("php", result.stdout.lower())
 
 
 class GovernanceScriptsTest(unittest.TestCase):
@@ -148,6 +173,6 @@ class GovernanceScriptsTest(unittest.TestCase):
         self.assertEqual(r4_ok, [])
 
 if __name__ == "__main__":
-    suite = unittest.defaultTestLoader.loadTestsFromTestCase(GovernanceScriptsTest)
+    suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     sys.exit(0 if result.wasSuccessful() else 1)

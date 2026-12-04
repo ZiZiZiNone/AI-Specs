@@ -29,6 +29,8 @@
 
 ## 安装与运行
 
-改动本规范库后，在库根运行 `python3 scripts/check-all.py`。要求无失败、无警告；不要把因缺工具而未运行的检查算成通过。
+改动本规范库后，在库根运行 `python3 scripts/check-all.py`。缺少任一工具或检查失败，命令都会报错。提交前也要处理警告。
+
+只想验证某个参考工程？加 `--stack`，例如 `python3 scripts/check-all.py --stack php`。这不会运行全库检查，也不能替代业务项目自己的测试。
 
 [完整工作流与 CI 配置](INTEGRATION.md) · [Hooks 配置](hooks/README.md) · [报告规范问题](REPORTING.md)
