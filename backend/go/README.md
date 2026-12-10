@@ -10,7 +10,7 @@
 - 阅读顺序：本文件→`backend/go/structure.md`→`backend/go/error-handling.md`→`backend/go/testing.md`→按需读其余；可运行切片见 `backend/go/test/`。
 - 涉及 GoFrame 时再进入 `backend/go/goframe/`，二级目录只读差异点。
 - 通用结论缺失时回退 `common/`，不自创跨语言规则。
-- 所有 logic 必须满足可脱离宿主单测，否则视为未就绪，见 `backend/README.md`「分层原则（PHP / Go 共用）」：「逻辑单元必须可脱离宿主单测（不起 HTTP 服务）」。
+- 业务逻辑必须能用单元测试验证，不需要启动 HTTP 服务或连接真实数据库。见[后端规则：逻辑脱离宿主可测](../rules/core-principles.md#be-102-逻辑脱离宿主可测-must)。
 - 新依赖、配置项、并发原语必须指明直接消费者，否则不引入，见 `common/protocol/task-boundary.md`「消费者判据（四问）」。
 
 ## 框架差异
