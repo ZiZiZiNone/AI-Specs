@@ -8,10 +8,14 @@
 - `pageSize > 100` 截断为 `100` + 白名单排序 + `OrderController::list()` / `OrderService::list()` 全链路打通
 - 领域异常统一携带业务错误码与安全上下文；测试脚本无 `global` 变量
 
-## 运行验证命令
+## 验证参考工程
+
+准备 Python 3 和 PHP 8.2 或更新版本。不用安装 Composer 依赖，也不用启动服务或数据库。
+
+在 AI-Specs 根目录（有 `scripts/` 的那一层）运行：
 
 ```bash
-cd backend/php/test
-find src test -name '*.php' -print0 | xargs -0 -n1 php -l
-php test/run.php
+python3 scripts/check-all.py --stack php
 ```
+
+看到 `1/1` 通过且命令成功退出，表示参考工程的 PHP 语法检查和单元测试都通过。缺少 PHP 或任何一项检查失败，命令都会报错。这不会检查你的业务项目。
