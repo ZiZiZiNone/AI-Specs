@@ -618,6 +618,31 @@ def watch_workspace(ctx: dict[str, Any], state: dict[str, Any]) -> None:
     state["workspace"] = {"root": root, "base": base, "cwd": ctx["cwd"], "seen": seen}
 
 
+def drop_removed_php_scratch(state: dict[str, Any], workspace: dict[str, Any], current: dict[str, str]) -> None:
+    if workspace["base"] is None:
+        return
+    scope = Path(workspace["cwd"]).resolve()
+    root = Path(workspace["root"])
+    missing = {}
+    for fp in state["dirty_files"]:
+        path = Path(fp)
+        if path.suffix == ".php" and fp not in current and path.is_relative_to(scope):
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                missing[fp] = path.relative_to(root).as_posix()
+            except OSError:
+                continue
+    if not missing:
+        return
+    try:
+        indexed = worktree.git(str(root), "--literal-pathspecs", "ls-files", "--cached", "-z", "--", *missing.values())
+    except (OSError, subprocess.SubprocessError):
+        return
+    kept = {os.fsdecode(item) for item in indexed.split(b"\0")}
+    state["dirty_files"] = [fp for fp in state["dirty_files"] if fp not in missing or missing[fp] in kept]
+
+
 def sync_workspace(state: dict[str, Any]) -> list[tuple[str, str]]:
     workspace = state["workspace"]
     if workspace is None:
@@ -634,6 +659,7 @@ def sync_workspace(state: dict[str, Any]) -> list[tuple[str, str]]:
     issues = []
     for fp in changes:
         issues.extend(check_written_file(fp, state))
+    drop_removed_php_scratch(state, workspace, current)
     return issues
 
 

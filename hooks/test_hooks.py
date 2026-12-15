@@ -714,6 +714,42 @@ class HooksAdapterTest(unittest.TestCase):
                 self.assertIn(label, blocked)
             self.assertEqual(check(("node --test", "tsc -p tsconfig.build.json", "tsc --noEmit")), (0, "", ""))
 
+    def test_php_scope_ignores_removed_scratch_file_but_not_project_deletion(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ctx = {"session_id": self.sid, "cwd": tmp}
+            tracked = root / "existing.php"
+            tracked.write_text("<?php\n", encoding="utf-8")
+            for args in (("init", "-q"), ("add", "existing.php"),
+                         ("-c", "user.name=Fixture", "-c", "user.email=qa@example.invalid",
+                          "commit", "-qm", "fixture")):
+                subprocess.run(["git", *args], cwd=tmp, check=True)
+
+            def event(e, tool, **fields):
+                return adapter.dispatch({**ctx, "tool_name": tool, **fields}, e)
+
+            self.assertEqual(event("PreToolUse", "Bash", tool_input={"command": "pwd"})[0], 0)
+            scratch = root / "scratch.php"
+            scratch.write_text("<?php\n", encoding="utf-8")
+            event("PostToolUse", "Write", file_path=str(scratch))
+            self.assertIn("PHP 行为测试", adapter.dispatch(ctx, "Stop")[2])
+            scratch.unlink()
+            event("PostToolUse", "Edit", file_path=str(scratch))
+            self.assertEqual(adapter.dispatch(ctx, "Stop"), (0, "", ""))
+
+            scratch.write_text("<?php\n", encoding="utf-8")
+            event("PostToolUse", "Write", file_path=str(scratch))
+            subprocess.run(["git", "add", "scratch.php"], cwd=tmp, check=True)
+            scratch.unlink()
+            event("PostToolUse", "Edit", file_path=str(scratch))
+            self.assertIn("PHP 行为测试", adapter.dispatch(ctx, "Stop")[2])
+            subprocess.run(["git", "reset", "-q", "HEAD", "--", "scratch.php"], cwd=tmp, check=True)
+            self.assertEqual(adapter.dispatch(ctx, "Stop"), (0, "", ""))
+
+            tracked.unlink()
+            event("PostToolUse", "Edit", file_path=str(tracked))
+            self.assertIn("PHP 行为测试", adapter.dispatch(ctx, "Stop")[2])
+
     def test_native_command_cwd_and_explicit_package_targets_are_scoped(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp) / "project"
