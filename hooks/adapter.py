@@ -565,7 +565,8 @@ def is_spec_file(path: str) -> bool:
 
 
 def is_watched_file(path: str) -> bool:
-    return is_source(path) or is_spec_file(path) or path.endswith(WRITING_EXTS)
+    return (is_source(path) or is_spec_file(path) or path.endswith(WRITING_EXTS)
+            or Path(path).name == engineering.CHECKS_DECLARATION)
 
 
 def watch_workspace(ctx: dict[str, Any], state: dict[str, Any]) -> None:
@@ -821,6 +822,24 @@ def php_suite_kind(cmd: str, cwd: Path, root: Path) -> str | None:
     return engineering.Project("php", cwd).receipt("test")
 
 
+def unittest_start(project: engineering.Project, state: dict[str, Any]) -> Path | None:
+    declaration = project.root / engineering.CHECKS_DECLARATION
+    workspace = state["workspace"]
+    try:
+        if declaration.is_symlink():
+            return None
+        current = declaration.read_bytes() if declaration.is_file() else None
+        original = (worktree.baseline_file(workspace["root"], workspace["base"], declaration)
+                    if workspace and workspace["base"] else None)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    if current != original:
+        return None
+    if original is None:
+        return project.root
+    return engineering.declared_unittest_start(project, original)
+
+
 def verification_kind(ctx: dict[str, Any], state: dict[str, Any]) -> str | None:
     cmd = ctx["command"].strip()
     if SHELL_CONTROL_RE.search(cmd) or NON_VERIFY_ARGS_RE.search(cmd):
@@ -873,7 +892,9 @@ def verification_kind(ctx: dict[str, Any], state: dict[str, Any]) -> str | None:
     project = engineering.project_for(name, cwd, root)
     if cwd != project.root:
         return "check"
-    if not engineering.whole_suite(project, " ".join(parts), args, tuple(state["dirty_files"])):
+    runner = " ".join(parts)
+    start = unittest_start(project, state) if runner.endswith(" -m unittest") else None
+    if not engineering.whole_suite(project, runner, args, tuple(state["dirty_files"]), unittest_start=start):
         return "focused-test"
     return project.receipt("test")
 
@@ -939,6 +960,8 @@ def invalidate_verification(state: dict[str, Any]) -> None:
 
 
 def check_written_file(fp: str, state: dict[str, Any]) -> list[tuple[str, str]]:
+    if Path(fp).name == engineering.CHECKS_DECLARATION:
+        invalidate_verification(state)
     genre = state["writing_files"].get(fp) or state.get("writing_genre")
     is_writing = bool(genre and fp.endswith(WRITING_EXTS))
     is_dev = is_source(fp) or is_spec_file(fp)
@@ -1016,6 +1039,8 @@ def required_checks(ctx: dict[str, Any], state: dict[str, Any]) -> dict[str, str
     for project in engineering.projects_for(root, paths):
         label = "当前项目" if project.root == root else project.root.relative_to(root).as_posix()
         required[project.receipt("test")] = f"{label} 的 {engineering.LABELS[project.language]} 行为测试"
+        if project.language == "python" and unittest_start(project, state) is None:
+            required[project.receipt("suite-declaration")] = f"{label} 已确认、未变更的 Python 测试入口声明"
         if project.language != "javascript" or not (project.root / "package.json").is_file():
             continue
         try:

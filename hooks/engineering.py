@@ -7,6 +7,7 @@ import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
+CHECKS_DECLARATION = ".ai-specs-checks.json"
 JS_PROJECT_MARKERS = ("package.json", "project.config.json")
 JS_CONFIG_MARKERS = ("tsconfig.json",)
 MARKERS = {
@@ -166,24 +167,48 @@ def suite_arguments(value: str) -> list[str] | None:
         return None
 
 
-def whole_discovery(args: list[str], project: Project) -> bool:
-    """Default unittest discovery, optionally naming the same root explicitly."""
+def declared_unittest_start(project: Project, value: bytes) -> Path | None:
+    try:
+        data = json.loads(value)
+        path = Path(data["unittest"]["start_directory"])
+        if path.is_absolute() or ".." in path.parts:
+            return None
+        resolved = (project.root / path).resolve()
+    except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
+        return None
+    if (resolved.is_relative_to(project.root) and resolved.is_dir()
+            and project_for("python", resolved, project.root) == project):
+        return resolved
+    return None
+
+
+def whole_discovery(args: list[str], project: Project, expected: Path | None) -> bool:
+    """Match the project's complete unittest entry, never a suite selected ad hoc."""
+    if expected is None:
+        return False
+    verbosity = {"-v", "--verbose", "-q", "--quiet", "-b", "--buffer"}
     if "discover" not in args:
-        return all(arg in {"-v", "--verbose", "-q", "--quiet", "-b", "--buffer"} for arg in args)
+        return expected == project.root and all(arg in verbosity for arg in args)
     index = args.index("discover")
     args = args[:index] + args[index + 1:]
+    start = project.root
     while args:
         arg = args.pop(0)
-        if arg in {"-v", "--verbose", "-q", "--quiet", "-b", "--buffer"}:
+        if arg in verbosity:
             continue
         option, equal, value = arg.partition("=")
         if option not in {"-s", "--start-directory", "-t", "--top-level-directory"}:
             return False
         if not equal:
             value = args.pop(0) if args else ""
-        if not value or (project.root / value).resolve() != project.root:
+        if not value:
             return False
-    return True
+        resolved = (project.root / value).resolve()
+        if option in {"-s", "--start-directory"}:
+            start = resolved
+        elif resolved != project.root:
+            return False
+    return start == expected
 
 
 def whole_go_suite(args: list[str], project: Project, changed_paths: tuple[str, ...]) -> bool:
@@ -211,12 +236,15 @@ def whole_go_suite(args: list[str], project: Project, changed_paths: tuple[str, 
     )
 
 
-def whole_suite(project: Project, runner: str, raw_args: str, changed_paths: tuple[str, ...]) -> bool:
+def whole_suite(
+    project: Project, runner: str, raw_args: str, changed_paths: tuple[str, ...],
+    *, unittest_start: Path | None,
+) -> bool:
     args = suite_arguments(raw_args)
     if args is None:
         return False
     if runner.casefold().endswith(" -m unittest"):
-        return whole_discovery(args, project)
+        return whole_discovery(args, project, unittest_start)
     if project.language == "go":
         return whole_go_suite(args, project, changed_paths)
     return True

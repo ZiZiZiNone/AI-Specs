@@ -730,6 +730,41 @@ class HooksAdapterTest(unittest.TestCase):
                     kind = adapter.verification_kind({**ctx, "command": command}, state)
                     self.assertEqual(kind, "focused-test")
 
+    def test_unittest_checks_match_the_unchanged_project_declaration(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = root / ".ai-specs-checks.json"
+            plan.write_text('{"unittest":{"start_directory":"tests"}}', encoding="utf-8")
+            (root / "tests").mkdir()
+            (root / "examples").mkdir()
+            (root / "pyproject.toml").write_text("[project]\nname = \"orders\"\n", encoding="utf-8")
+            for args in (("init", "-q"), ("add", "."), ("-c", "user.name=Fixture",
+                         "-c", "user.email=qa@example.invalid", "commit", "-qm", "setup")):
+                subprocess.run(["git", *args], cwd=root, check=True)
+
+            ctx = {"cwd": tmp, "session_id": self.sid}
+            adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {"command": "pwd"}}, "PreToolUse")
+            normalized = adapter.normalize_payload(ctx, "PostToolUse")
+            state = ss.load_state(self.sid)
+
+            def check(args):
+                return adapter.verification_kind({
+                    **normalized, "command": f"python3 -m unittest discover {args}".strip(),
+                }, state)
+
+            self.assertTrue(check("-s tests -v").startswith("test:python:"))
+            self.assertEqual(check("-s examples"), "focused-test")
+            self.assertEqual(check(""), "focused-test")
+            plan.write_text('{"unittest":{"start_directory":"examples"}}', encoding="utf-8")
+            state["dirty_files"] = [str(root / "orders.py")]
+            self.assertIn(
+                f"suite-declaration:python:{root.resolve()}", adapter.required_checks(normalized, state),
+            )
+            self.assertEqual(check("-s examples"), "focused-test")
+            self.assertEqual(check("-s tests"), "focused-test")
+            plan.unlink()
+            self.assertEqual(check(""), "focused-test")
+
     def test_php_syntax_receipts_require_each_changed_existing_path(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

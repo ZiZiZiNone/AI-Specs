@@ -31,6 +31,14 @@
 
 从项目根只跑示例或指定少数用例，不能证明整个变更已验收。Hook 能区分从项目根发现的完整 Python unittest 套件、Go 模块递归测试和已识别的局部运行。不支持的选择方式不能替代这两类完整证据；确需另一个测试入口时，交付说明实际跑了什么、哪些行为仍未验证。
 
+如果业务项目的完整 Python unittest 套件要用 `discover -s tests`，可由项目维护者在该 Python 项目根保存 `.ai-specs-checks.json`：
+
+```json
+{"unittest": {"start_directory": "tests"}}
+```
+
+把它随项目提交，再按原命令实跑。不需要此文件就不要添加。Hook 只接受与本轮开始时 Git 里的普通文件一致的声明，不执行文件里的内容，也不把本轮临时改出的目录当整套测试。没有匹配的记录就说未验证。声明不会替代实际测试或证明用例覆盖了用户要求。
+
 PHP 没有 Composer 或 PHPUnit 配置时，找最近的 `test/run.php` 或 `tests/run.php`；都没有就用工作区根。除了行为测试，Hook 还核对仍存在的改动 PHP 文件是否各跑过 `php -l`。批量、格式和静态检查等完整要求见 [PHP 测试规范](../backend/php/testing.md)，不能把 Hook 通过等同于全部验证通过。
 
 临时新建的 PHP 文件删掉后，如果 Git 能确认它不在改动或暂存中，就不会仅因它要求跑 PHP 测试。删除原本受 Git 跟踪的 PHP 文件仍是改动。
