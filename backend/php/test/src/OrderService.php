@@ -48,6 +48,9 @@ final class OrderService
      */
     public function list(ListOrdersQuery $query): array
     {
+        if (!in_array($query->sortOrder, ['asc', 'desc'], true)) {
+            throw new InvalidInputException('Unknown sort direction', ['field' => 'sortOrder']);
+        }
         $safePage = max(1, $query->page);
         $safePageSize = $query->pageSize <= 0 ? self::DEFAULT_PAGE_SIZE : min($query->pageSize, self::MAX_PAGE_SIZE);
         return $this->repo->list(new ListOrdersQuery(
