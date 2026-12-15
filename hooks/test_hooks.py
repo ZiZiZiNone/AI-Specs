@@ -67,6 +67,35 @@ class HooksAdapterTest(unittest.TestCase):
             (Path(tmp) / "package.json").write_text('{"name":"vue-react-next-express-training"}', encoding="utf-8")
             self.assertEqual(adapter.detect_stacks(tmp), [])
 
+    def test_php_target_without_composer_requires_only_applicable_entry_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "unrelated").mkdir()
+            (root / "unrelated" / "package.json").write_text('{"dependencies":{"vue":"3"}}', encoding="utf-8")
+            (root / "src").mkdir()
+            (root / "src" / "index.php").write_text("<?php\ndeclare(strict_types=1);\n", encoding="utf-8")
+            c = {"session_id": self.sid, "cwd": tmp}
+            cli = str(adapter.ENTRY_POINT)
+            def record(part=None):
+                args = ["--load-rules", "engineering"] + ([part] if part else [])
+                out = subprocess.run([sys.executable, cli, *args], cwd=tmp, capture_output=True,
+                                     check=True, encoding="utf-8").stdout
+                adapter.dispatch({**c, "tool_name": "Bash",
+                                  "tool_input": {"command": f'python "{cli}" ' + " ".join(args)},
+                                  "tool_response": {"exit_code": 0, "stdout": out}}, "PostToolUse")
+            def before(path):
+                return adapter.dispatch({**c, "hook_event_name": "PreToolUse", "tool_name": "Edit",
+                                         "tool_input": {"file_path": path}}, "PreToolUse")
+            record()
+            self.assertEqual(before("notes.txt")[0], 0)
+            for part in ("backend/README.md", "backend/php/README.md", "backend/php/style.md", "backend/php/testing.md"):
+                blocked = before("src/index.php")
+                self.assertIn("RULES-ENTRY", blocked[2])
+                self.assertIn(part, blocked[2])
+                self.assertNotIn("vue3", blocked[2])
+                record(part)
+            self.assertEqual(before("src/index.php"), (0, "", ""))
+
     def test_read_only_mode_blocks_write_and_allows_read(self) -> None:
         code, out, _ = adapter.dispatch({"session_id": self.sid, "prompt": "帮我 Review 这段代码"}, "UserPromptSubmit")
         self.assertEqual(code, 0)
