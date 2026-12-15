@@ -672,6 +672,28 @@ class HooksAdapterTest(unittest.TestCase):
             checked("store", "composer test", "OK (1 test, 1 assertion)")
             self.assertEqual(adapter.dispatch(ctx, "Stop"), (0, "", ""))
 
+    def test_standalone_php_runner_identifies_nested_project(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ctx = {"session_id": self.sid, "cwd": tmp}
+            for folder in (root / "orders", root / "catalog"):
+                (folder / "src").mkdir(parents=True)
+                (folder / "test").mkdir()
+                (folder / "test" / "run.php").write_text("<?php\n", encoding="utf-8")
+                (folder / "src" / "order.php").write_text("<?php\n", encoding="utf-8")
+            adapter.dispatch({**ctx, "tool_name": "Write",
+                              "tool_input": {"file_path": "orders/src/order.php"}}, "PostToolUse")
+
+            def checked(folder):
+                adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {
+                    "command": "php test/run.php", "workdir": str(root / folder),
+                }, "tool_response": {"exit_code": 0, "stdout": "PHP tests passed=1 failed=0"}}, "PostToolUse")
+
+            checked("catalog")
+            self.assertIn("orders 的 PHP 行为测试", adapter.dispatch(ctx, "Stop")[2])
+            checked("orders")
+            self.assertEqual(adapter.dispatch(ctx, "Stop"), (0, "", ""))
+
     def test_package_scripts_that_only_echo_cannot_pass(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             ctx = {"session_id": self.sid, "cwd": tmp}

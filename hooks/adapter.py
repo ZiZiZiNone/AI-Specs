@@ -110,6 +110,7 @@ PHP_TEST_RESULT_RE = re.compile(
     r"Tests:\s+(?:\d+ (?:skipped|incomplete|risky),\s+)*[1-9]\d* passed\b[^\r\n]*)\s*$"
 )
 PHP_MANIFESTS = ("composer.json", "phpunit.xml", "phpunit.xml.dist")
+PHP_STANDALONE_RUNNERS = ("test/run.php", "tests/run.php")
 FOCUSED_TEST_ARGS_RE = re.compile(
     r"(?:^|\s)(?:-k|-t|-run|--grep|--filter|--test-name-pattern|--testPathPattern[s]?|--tests)(?=\s|=|$)|::\w",
     re.I,
@@ -809,6 +810,19 @@ def package_root(folder: Path, root: Path) -> Path | None:
     return manifest_root(folder, root, ("package.json",))
 
 
+def php_project_root(folder: Path, root: Path) -> Path:
+    manifest = manifest_root(folder, root, PHP_MANIFESTS)
+    if manifest is not None:
+        return manifest
+    for candidate in (folder, *folder.parents):
+        if not candidate.is_relative_to(root):
+            break
+        if any((runner := candidate / name).is_file() and runner.resolve().is_relative_to(candidate)
+               for name in PHP_STANDALONE_RUNNERS):
+            return candidate
+    return root
+
+
 def package_scripts(folder: Path) -> dict[str, Any]:
     package = json.loads((folder / "package.json").read_text(encoding="utf-8-sig"))
     scripts = package.get("scripts") if isinstance(package, dict) else None
@@ -827,7 +841,7 @@ def runs_package_script(folder: Path | None, name: str) -> bool:
 
 def php_suite_kind(cmd: str, cwd: Path, root: Path) -> str | None:
     suite = PHP_SUITE_RE.fullmatch(cmd)
-    if not suite or (manifest_root(cwd, root, PHP_MANIFESTS) or root) != cwd:
+    if not suite or php_project_root(cwd, root) != cwd:
         return None
     if suite[1]:
         target = cwd / suite[1]
@@ -1024,7 +1038,7 @@ def required_checks(ctx: dict[str, Any], state: dict[str, Any]) -> dict[str, str
         if not is_source(fp):
             continue
         if Path(fp).suffix == ".php" or Path(fp).name == "composer.json":
-            folder = manifest_root(Path(fp).parent, root, PHP_MANIFESTS) or root
+            folder = php_project_root(Path(fp).parent, root)
             label = "当前项目" if folder == root else folder.relative_to(root).as_posix()
             required[f"test:php:{folder}"] = f"{label} 的 PHP 行为测试"
             continue
