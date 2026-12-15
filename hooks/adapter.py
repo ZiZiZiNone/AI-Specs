@@ -101,6 +101,15 @@ CODEX_EXIT_RE = re.compile(r"\AChunk ID: [^\r\n]+\r?\nWall time: [^\r\n]+\r?\nPr
 CODEX_SHELL_EXIT_RE = re.compile(r"\AExit code: (-?\d+)\r?\nWall time: [^\r\n]+\r?\n(?:Total output lines: \d+\r?\n)?Output:")
 EMPTY_TEST_RE = re.compile(r"^\s*(?:Ran 0 tests\b|(?:no tests (?:ran|collected|found)|collected 0 items)\b|# tests 0$)", re.I | re.M)
 TEST_RUNNER_RE = re.compile(r"(?:^|[\s/\\])(?:pytest|unittest|vitest|jest|test|--test|test_hooks\.py|test-scripts\.py)(?=[\s/\\]|$)", re.I)
+PHP_SUITE_RE = re.compile(
+    r"(?:(?:php\s+)?(?:vendor[/\\]bin[/\\])?(?:phpunit|pest)(?:\.bat)?|php\s+artisan\s+test|"
+    r"composer\s+(?:run(?:-script)?\s+)?test|php\s+(?:\.[/\\])?(tests?[/\\][\w.-]+\.php))", re.I,
+)
+PHP_TEST_RESULT_RE = re.compile(
+    r"(?m)^\s*(?:PHP tests passed=[1-9]\d* failed=0|OK \([1-9]\d* tests?, [1-9]\d* assertions?\)|"
+    r"Tests:\s+(?:\d+ (?:skipped|incomplete|risky),\s+)*[1-9]\d* passed\b[^\r\n]*)\s*$"
+)
+PHP_MANIFESTS = ("composer.json", "phpunit.xml", "phpunit.xml.dist")
 FOCUSED_TEST_ARGS_RE = re.compile(
     r"(?:^|\s)(?:-k|-t|-run|--grep|--filter|--test-name-pattern|--testPathPattern[s]?|--tests)(?=\s|=|$)|::\w",
     re.I,
@@ -287,9 +296,7 @@ def normalize_payload(raw: dict[str, Any], cli_event: str | None) -> dict[str, A
         "command": str(command),
         "exit_code": exit_code if type(exit_code) is int else None,
         "tool_output": output,
-        "empty_test_run": no_tests_executed(
-            output + ("\n" + str(response.get("stderr") or "") if isinstance(response, dict) else "")
-        ),
+        "verification_output": output + ("\n" + str(response.get("stderr") or "") if isinstance(response, dict) else ""),
         "assistant_reply": str(raw.get("last_assistant_message") or raw.get("assistant_message") or ""),
         "transcript_path": raw.get("transcript_path"),
         "turn_id": raw.get("turn_id") or raw.get("prompt_id"),
@@ -789,13 +796,17 @@ def workspace_root(ctx: dict[str, Any], state: dict[str, Any]) -> Path:
     return Path(workspace["root"] if workspace else ctx["cwd"]).resolve()
 
 
-def package_root(folder: Path, root: Path) -> Path | None:
+def manifest_root(folder: Path, root: Path, names: tuple[str, ...]) -> Path | None:
     for candidate in (folder, *folder.parents):
         if not candidate.is_relative_to(root):
             break
-        if (candidate / "package.json").is_file():
+        if any((candidate / name).is_file() for name in names):
             return candidate
     return None
+
+
+def package_root(folder: Path, root: Path) -> Path | None:
+    return manifest_root(folder, root, ("package.json",))
 
 
 def package_scripts(folder: Path) -> dict[str, Any]:
@@ -812,6 +823,24 @@ def runs_package_script(folder: Path | None, name: str) -> bool:
     except (OSError, ValueError):
         return False
     return isinstance(script, str) and bool(script.strip()) and not NO_OP_SCRIPT_RE.fullmatch(script.strip())
+
+
+def php_suite_kind(cmd: str, cwd: Path, root: Path) -> str | None:
+    suite = PHP_SUITE_RE.fullmatch(cmd)
+    if not suite or (manifest_root(cwd, root, PHP_MANIFESTS) or root) != cwd:
+        return None
+    if suite[1]:
+        target = cwd / suite[1]
+        if not target.is_file() or not target.resolve().is_relative_to(cwd):
+            return None
+    if cmd.lower().startswith("composer "):
+        try:
+            scripts = json.loads((cwd / "composer.json").read_text(encoding="utf-8-sig")).get("scripts")
+        except (OSError, ValueError, AttributeError):
+            return None
+        if not isinstance(scripts, dict) or not scripts.get("test"):
+            return None
+    return f"test:php:{cwd}"
 
 
 def verification_kind(ctx: dict[str, Any], state: dict[str, Any]) -> str | None:
@@ -832,11 +861,15 @@ def verification_kind(ctx: dict[str, Any], state: dict[str, Any]) -> str | None:
     root = workspace_root(ctx, state)
     if not cwd.is_relative_to(root):
         return None
+    if php_check := php_suite_kind(cmd, cwd, root):
+        return php_check
     check = TEST_CMD_RE.match(cmd)
     if not check:
         return "probe" if PROBE_CMD_RE.match(cmd) else None
     if cwd == SPEC_ROOT and SPEC_CHECK_RE.fullmatch(cmd):
         return "spec"
+    if check[0].lower().startswith("php "):
+        return "check"
     scope = package_root(cwd, root)
     parts = check[0].split()
     if parts[0].lower() in {"npm", "pnpm", "yarn"}:
@@ -862,6 +895,12 @@ def is_behavior_test(kind: str) -> bool:
     return kind == "test" or kind.startswith("test:")
 
 
+def invalid_verification(kind: str, output: str) -> bool:
+    if kind.startswith("test:php:") and not PHP_TEST_RESULT_RE.search(output):
+        return True
+    return kind == "no-check" or (is_behavior_test(kind) or kind == "focused-test") and no_tests_executed(output)
+
+
 def verification_key(ctx: dict[str, Any]) -> str:
     return hashlib.sha256(f"{ctx['command_cwd']}\n{ctx['command'].strip()}".encode("utf-8")).hexdigest()
 
@@ -881,7 +920,7 @@ def track_verification(ctx: dict[str, Any], state: dict[str, Any]) -> None:
     elif ctx["event"] != "PreToolUse":
         if isinstance(call_id, str):
             state["pending_verification"].pop(call_id, None)
-        empty = kind == "no-check" or (is_behavior_test(kind) or kind == "focused-test") and ctx["empty_test_run"]
+        empty = invalid_verification(kind, ctx["verification_output"])
         state["verification"][key] = [kind, 1 if code == 0 and empty else code]
         if code == 0 and is_entry:
             state["entry_times"][kind] = time.time()
@@ -969,7 +1008,7 @@ def collect_verification(ctx: dict[str, Any], state: dict[str, Any], entries) ->
             key = verification_key(native)
         if code == 0 and kind.startswith("rules:") and not complete_rule_output(kind, output):
             code = 1
-        empty = kind == "no-check" or (is_behavior_test(kind) or kind == "focused-test") and no_tests_executed(output)
+        empty = invalid_verification(kind, output)
         state["verification"][key] = [kind, 1 if code == 0 and empty else code]
         if code == 0 and kind.startswith("rules:"):
             state["entry_times"][kind] = transcript_time(entry)
@@ -983,6 +1022,11 @@ def required_checks(ctx: dict[str, Any], state: dict[str, Any]) -> dict[str, str
         if is_spec_file(fp):
             required["spec"] = "规范库全量门禁 python scripts/check-all.py"
         if not is_source(fp):
+            continue
+        if Path(fp).suffix == ".php" or Path(fp).name == "composer.json":
+            folder = manifest_root(Path(fp).parent, root, PHP_MANIFESTS) or root
+            label = "当前项目" if folder == root else folder.relative_to(root).as_posix()
+            required[f"test:php:{folder}"] = f"{label} 的 PHP 行为测试"
             continue
         scope = package_root(Path(fp).parent, root)
         if scope:
@@ -1092,7 +1136,7 @@ def handle_stop(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, s
             reply,
             detail_requested=detail_requested,
             verification_attempted=verification_failed,
-            tests_verified=tests_verified,
+            tests_verified=tests_verified and all(not is_behavior_test(kind) or kind in passed for kind in required),
             checks_verified=checks_verified and not missing,
             creative_reply=creative_reply,
         )
