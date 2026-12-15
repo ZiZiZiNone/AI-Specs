@@ -623,6 +623,55 @@ class HooksAdapterTest(unittest.TestCase):
             checked("pricing", "npm test", "# tests 2\n# pass 1\n# fail 0\n# skipped 1\n")
             self.assertEqual(adapter.dispatch(ctx, "Stop"), (0, "", ""))
 
+    def test_python_result_cannot_replace_php_suite(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ctx = {"session_id": self.sid, "cwd": tmp}
+            (root / "test").mkdir()
+            (root / "test" / "run.php").write_text("<?php\n", encoding="utf-8")
+            for name, source in (("order.php", "<?php\n"), ("test_order.py", "TOTAL = 3\n")):
+                (root / name).write_text(source, encoding="utf-8")
+                adapter.dispatch({**ctx, "tool_name": "Write",
+                                  "tool_input": {"file_path": name}}, "PostToolUse")
+
+            def checked(cmd, code=0, output=""):
+                adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {"command": cmd},
+                                  "tool_response": {"exit_code": code, "stdout": output}}, "PostToolUse")
+
+            checked("python -m unittest discover", output="Ran 1 test in 0.001s\nOK")
+            self.assertIn("PHP 行为测试", adapter.dispatch(ctx, "Stop")[2])
+            checked("php -l order.php", output="No syntax errors detected in order.php")
+            self.assertIn("PHP 行为测试", adapter.dispatch(ctx, "Stop")[2])
+            for code, output in ((127, ""), (0, "PHP tests passed=0 failed=0")):
+                checked("php test/run.php", code, output)
+                self.assertIn("PHP 行为测试", adapter.dispatch(ctx, "Stop")[2])
+            checked("php test/run.php", output="PHP tests passed=1 failed=0")
+            self.assertEqual(adapter.dispatch(ctx, "Stop"), (0, "", ""))
+
+    def test_php_test_evidence_uses_the_changed_project(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ctx = {"session_id": self.sid, "cwd": tmp}
+            for name in ("store", "neighbor"):
+                folder = root / name
+                folder.mkdir()
+                (folder / "composer.json").write_text('{"scripts":{"test":"phpunit"}}', encoding="utf-8")
+            (root / "store" / "order.php").write_text("<?php\n", encoding="utf-8")
+            adapter.dispatch({**ctx, "tool_name": "Write",
+                              "tool_input": {"file_path": "store/order.php"}}, "PostToolUse")
+
+            def checked(folder, command, output):
+                adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {
+                    "command": command, "workdir": str(root / folder),
+                }, "tool_response": {"exit_code": 0, "stdout": output}}, "PostToolUse")
+
+            checked("neighbor", "composer test", "OK (2 tests, 2 assertions)")
+            self.assertIn("store 的 PHP 行为测试", adapter.dispatch(ctx, "Stop")[2])
+            checked("store", "composer test", "Tests: 2 skipped")
+            self.assertIn("store 的 PHP 行为测试", adapter.dispatch(ctx, "Stop")[2])
+            checked("store", "composer test", "OK (1 test, 1 assertion)")
+            self.assertEqual(adapter.dispatch(ctx, "Stop"), (0, "", ""))
+
     def test_package_scripts_that_only_echo_cannot_pass(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             ctx = {"session_id": self.sid, "cwd": tmp}
