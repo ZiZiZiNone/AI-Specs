@@ -94,7 +94,24 @@ try {
 }
 $runner->assertTrue($caughtSort, 'unknown sortBy throws InvalidInputException(40001)');
 
-// 6. 嵌套事务拦截
+// 6. 省略方向时升序，显式降序反转；不支持的方向不能被当作升序
+$asc = $controller->list(['userId' => 'u1', 'pageSize' => 1]);
+$desc = $controller->list(['userId' => 'u1', 'pageSize' => 1, 'sortOrder' => 'desc']);
+$runner->assertTrue(
+    $asc['items'][0]->id === $o1->id && $desc['items'][0]->id === $o3->id
+        && $asc['page']['total'] === 2 && $desc['page']['total'] === 2,
+    'sort direction changes the first filtered order without changing the total',
+);
+
+$caughtDirection = false;
+try {
+    $controller->list(['userId' => 'u1', 'sortOrder' => 'descending']);
+} catch (InvalidInputException $e) {
+    $caughtDirection = ($e->errorCode === 40001);
+}
+$runner->assertTrue($caughtDirection, 'unknown sortOrder throws InvalidInputException(40001)');
+
+// 7. 嵌套事务拦截
 $caughtNested = false;
 try {
     $tx->run(static function () use ($tx): void {
