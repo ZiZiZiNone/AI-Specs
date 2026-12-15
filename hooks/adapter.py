@@ -341,9 +341,22 @@ def rule_paths(scope: str, cwd: str) -> tuple[str, ...]:
     )
 
 
+PHP_RULES = ("backend/README.md", "backend/php/README.md", "backend/php/style.md", "backend/php/testing.md")
+
+
+def path_rules(cwd: str, targets: tuple[str, ...]) -> tuple[str, ...]:
+    root = Path(cwd).resolve()
+    for name in targets:
+        target = (root / name).resolve()
+        if target.is_relative_to(root) and target.suffix.lower() == ".php":
+            return PHP_RULES
+    return ()
+
+
 def rule_selection(scope: str, cwd: str, part: str | None = None) -> tuple[str, ...]:
     paths = rule_paths(scope, cwd)
-    return paths if part is None else (part,) if part in paths else ()
+    allowed = paths + PHP_RULES if scope == "engineering" else paths
+    return paths if part is None else (part,) if part in allowed else ()
 
 
 def entry_command(scope: str) -> str:
@@ -360,15 +373,15 @@ def complete_rule_output(kind: str, output: str) -> bool:
     )
 
 
-def unread_rules(scope: str, cwd: str, state: dict[str, Any]) -> tuple[str, ...]:
+def unread_rules(scope: str, cwd: str, state: dict[str, Any], extra: tuple[str, ...] = ()) -> tuple[str, ...]:
     loaded = {
         path for kind, code in state["verification"].values()
         if code == 0 and kind.startswith(f"rules:{scope}:") for path in kind.split(":", 2)[2].split(",")
     }
-    return tuple(path for path in rule_paths(scope, cwd) if path not in loaded)
+    return tuple(path for path in dict.fromkeys(rule_paths(scope, cwd) + extra) if path not in loaded)
 
 
-def entry_check(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, str] | None:
+def entry_check(ctx: dict[str, Any], state: dict[str, Any], targets: tuple[str, ...] = ()) -> tuple[int, str, str] | None:
     if not ctx["host_event"] or state["cancelled"]:
         return None
     scopes = []
@@ -377,7 +390,8 @@ def entry_check(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, s
     if state.get("writing_genre"):
         scopes.append(state["writing_genre"])
     for scope in scopes:
-        missing = unread_rules(scope, ctx["cwd"], state)
+        extra = path_rules(ctx["cwd"], (*targets, *state["dirty_files"])) if scope == "engineering" else ()
+        missing = unread_rules(scope, ctx["cwd"], state, extra)
         if missing:
             cmd = entry_command(scope)
             if not ctx["claude"] and missing == rule_paths(scope, ctx["cwd"]):
@@ -653,7 +667,7 @@ def handle_pre_tool(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, st
             if len(missing) > 1 and paths in missing[1:]:
                 return 2, "", f"[BLOCK RULES-ENTRY] 先读取 {entry_command(scope)} {missing[0]}"
         else:
-            required_entry = entry_check(ctx, state)
+            required_entry = entry_check(ctx, state, tuple(paths) if tool in WRITE_TOOLS else ())
             if required_entry:
                 return required_entry
 
