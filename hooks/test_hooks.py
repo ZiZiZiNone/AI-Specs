@@ -623,6 +623,57 @@ class HooksAdapterTest(unittest.TestCase):
             checked("pricing", "npm test", "# tests 2\n# pass 1\n# fail 0\n# skipped 1\n")
             self.assertEqual(adapter.dispatch(ctx, "Stop"), (0, "", ""))
 
+    def test_mixed_projects_require_separate_language_receipts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ctx = {"session_id": self.sid, "cwd": tmp}
+            (root / "package.json").write_text('{"scripts":{"test":"node --test"}}', encoding="utf-8")
+            (root / "svc").mkdir()
+            (root / "svc" / "go.mod").write_text("module demo\n", encoding="utf-8")
+            for path, source in (("app.py", "VALUE = 1\n"), ("ui.js", "const value = 1;\n"),
+                                 ("svc/order.go", "package order\n")):
+                (root / path).write_text(source, encoding="utf-8")
+                adapter.dispatch({**ctx, "tool_name": "Write",
+                                  "tool_input": {"file_path": path}}, "PostToolUse")
+
+            def run(command, output, cwd=root):
+                adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {
+                    "command": command, "workdir": str(cwd),
+                }, "tool_response": {"exit_code": 0, "stdout": output}}, "PostToolUse")
+
+            run("npm test", "ℹ tests 0\nℹ pass 0")
+            self.assertIn("JS/TS 行为测试", adapter.dispatch(ctx, "Stop")[2])
+            run("npm test", "ℹ tests 1\nℹ pass 1")
+            self.assertIn("Python 行为测试", adapter.dispatch(ctx, "Stop")[2])
+            run("python -m unittest discover", "Ran 1 test in 0.001s\nOK")
+            self.assertIn("svc 的 Go 行为测试", adapter.dispatch(ctx, "Stop")[2])
+            run("go test ./...", "ok demo 0.001s\n", root / "svc")
+            self.assertEqual(adapter.dispatch(ctx, "Stop"), (0, "", ""))
+
+    def test_php_syntax_receipts_require_each_changed_existing_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ctx = {"session_id": self.sid, "cwd": tmp}
+            (root / "test").mkdir()
+            (root / "test" / "run.php").write_text("<?php\n", encoding="utf-8")
+            for path in ("one.php", "two with space.php"):
+                (root / path).write_text("<?php\n", encoding="utf-8")
+                adapter.dispatch({**ctx, "tool_name": "Write",
+                                  "tool_input": {"file_path": path}}, "PostToolUse")
+
+            def run(command, output, code=0):
+                adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {"command": command},
+                                  "tool_response": {"exit_code": code, "stdout": output}}, "PostToolUse")
+
+            run("php test/run.php", "PHP tests passed=1 failed=0")
+            self.assertIn("one.php 的 PHP 语法检查", adapter.dispatch(ctx, "Stop")[2])
+            run("php -l one.php", "No syntax errors detected in one.php")
+            self.assertIn("two with space.php 的 PHP 语法检查", adapter.dispatch(ctx, "Stop")[2])
+            run('php -l "two with space.php"', "Parse error", 255)
+            self.assertIn("two with space.php 的 PHP 语法检查", adapter.dispatch(ctx, "Stop")[2])
+            run('php -l "two with space.php"', "No syntax errors detected in two with space.php")
+            self.assertEqual(adapter.dispatch(ctx, "Stop"), (0, "", ""))
+
     def test_python_result_cannot_replace_php_suite(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -670,6 +721,7 @@ class HooksAdapterTest(unittest.TestCase):
             checked("store", "composer test", "Tests: 2 skipped")
             self.assertIn("store 的 PHP 行为测试", adapter.dispatch(ctx, "Stop")[2])
             checked("store", "composer test", "OK (1 test, 1 assertion)")
+            checked("store", "php -l order.php", "No syntax errors detected in order.php")
             self.assertEqual(adapter.dispatch(ctx, "Stop"), (0, "", ""))
 
     def test_standalone_php_runner_identifies_nested_project(self) -> None:
@@ -692,6 +744,9 @@ class HooksAdapterTest(unittest.TestCase):
             checked("catalog")
             self.assertIn("orders 的 PHP 行为测试", adapter.dispatch(ctx, "Stop")[2])
             checked("orders")
+            adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {
+                "command": "php -l src/order.php", "workdir": str(root / "orders"),
+            }, "tool_response": {"exit_code": 0, "stdout": "No syntax errors detected in src/order.php"}}, "PostToolUse")
             self.assertEqual(adapter.dispatch(ctx, "Stop"), (0, "", ""))
 
     def test_package_scripts_that_only_echo_cannot_pass(self) -> None:
@@ -766,7 +821,7 @@ class HooksAdapterTest(unittest.TestCase):
             outside = {**ctx, "command": f'npm --prefix "{other}" test'}
             targeted = {**ctx, "command": 'npm --prefix "package with spaces" test'}
             self.assertIsNone(adapter.verification_kind(outside, state))
-            self.assertEqual(adapter.verification_kind(targeted, state), f"test:{package}")
+            self.assertEqual(adapter.verification_kind(targeted, state), f"test:javascript:{package}")
             command = {**ctx, "tool_use_id": "run", "command": "npm test"}
             adapter.track_verification(command, state)
             completed = {"type": "event_msg", "payload": {"type": "item_completed", "turn_id": "current", "item": {
@@ -774,7 +829,7 @@ class HooksAdapterTest(unittest.TestCase):
             }}}
             result = {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "run", "output": "1 passed"}}
             adapter.collect_verification(ctx, state, [completed, result])
-            self.assertEqual(list(state["verification"].values()), [[f"test:{package}", 0]])
+            self.assertEqual(list(state["verification"].values()), [[f"test:javascript:{package}", 0]])
 
     def test_rule_receipt_uses_visible_output_instead_of_full_process_capture(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -819,6 +874,8 @@ class HooksAdapterTest(unittest.TestCase):
         cases = (
             ("====== 2 skipped, 1 deselected in 0.02s ======\r\n", "1 passed, 2 skipped in 0.01s"),
             ("# tests 1\r\n# pass 0\r\n# skipped 1\r\n", "# tests 2\n# pass 1\n# skipped 1"),
+            ("ℹ tests 0\nℹ pass 0\n", "ℹ tests 1\nℹ pass 1\n"),
+            ("ℹ tests 1\nℹ pass 0\nℹ skipped 1\n", "ℹ tests 2\nℹ pass 1\nℹ skipped 1\n"),
             ("test result: ok. 0 passed; 0 failed; 2 ignored;", "test result: ok. 1 passed; 0 failed; 2 ignored;"),
             ("Tests run: 3, Failures: 0, Errors: 0, Skipped: 3", "Tests run: 3, Failures: 0, Errors: 0, Skipped: 2"),
             ("? example/one [no test files]\n? example/two [no test files]", "? example/one [no test files]\nok example/two 0.005s"),
@@ -841,6 +898,12 @@ class HooksAdapterTest(unittest.TestCase):
                                      cwd=tmp, capture_output=True, encoding="utf-8", check=True).stdout
             adapter.dispatch({**ctx, "hook_event_name": "PostToolUse", "tool_name": "Bash",
                               "tool_input": {"command": loader}, "tool_response": {"exit_code": 0, "stdout": printed}})
+            for path in ("backend/README.md", "backend/python/README.md"):
+                observed = subprocess.run([sys.executable, adapter.ENTRY_POINT, "--load-rules", "engineering", path],
+                                          cwd=tmp, capture_output=True, encoding="utf-8", check=True).stdout
+                adapter.dispatch({**ctx, "hook_event_name": "PostToolUse", "tool_name": "Bash",
+                                  "tool_input": {"command": f"{loader} {path}"},
+                                  "tool_response": {"exit_code": 0, "stdout": observed}})
             self.assertEqual(adapter.dispatch({**ctx, "hook_event_name": "PreToolUse",
                                                "tool_name": "Write", "file_path": "subtotal.py"}), (0, "", ""))
 
@@ -1028,7 +1091,7 @@ class HooksAdapterTest(unittest.TestCase):
                 with self.subTest(command=command):
                     adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {"command": command},
                                       "exit_code": 0}, "PostToolUse")
-                    self.assertIn("本轮行为测试", adapter.dispatch(reply, "Stop")[2])
+                    self.assertIn("Python 行为测试", adapter.dispatch(reply, "Stop")[2])
             adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {"command": "python -m unittest discover"},
                               "exit_code": 0}, "PostToolUse")
             self.assertEqual(adapter.dispatch(reply, "Stop"), (0, "", ""))
@@ -1084,6 +1147,12 @@ class HooksAdapterTest(unittest.TestCase):
             self.assertIn("RULES-ENTRY", edit()[2])
             record("response_item", {"type": "function_call_output", "call_id": "load-call",
                                      "output": "Exit code: 0\nWall time: 0.1 seconds\nOutput:\n" + printed})
+            for path in ("backend/README.md", "backend/python/README.md"):
+                self.assertIn(path, edit()[2])
+                observed = subprocess.run([sys.executable, adapter.ENTRY_POINT, "--load-rules", "engineering", path],
+                                          cwd=tmp, capture_output=True, encoding="utf-8", check=True).stdout
+                event("PostToolUse", tool_name="Bash", tool_input={"command": f"{load} {path}"},
+                      tool_response={"exit_code": 0, "stdout": observed})
             self.assertIn("开工消息", edit()[2])
             progress("本轮实现脚本，以真实输入能导出结果为准。")
             self.assertEqual(edit(), (0, "", ""))
