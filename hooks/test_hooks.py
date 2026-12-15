@@ -880,10 +880,31 @@ class HooksAdapterTest(unittest.TestCase):
             self.assertEqual(adapter.dispatch(first, "Stop"), (0, "", ""))
             self.assertIn("FINAL-GATE", adapter.dispatch(second, "Stop")[2])
 
+    def test_reference_check_cannot_replace_project_behavior_tests(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "app.py").write_text("TOTAL = 3\n", encoding="utf-8")
+            ctx = {"session_id": self.sid, "cwd": tmp}
+            adapter.dispatch({**ctx, "tool_name": "Write", "file_path": "app.py"}, "PostToolUse")
+            reply = {**ctx, "last_assistant_message": "已更新业务代码。"}
+            reference = (adapter.SPEC_ROOT / "scripts/check-all.py").as_posix()
+            for command in (f"python {reference} --stack php", f"python {reference}"):
+                with self.subTest(command=command):
+                    adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {"command": command},
+                                      "exit_code": 0}, "PostToolUse")
+                    self.assertIn("本轮行为测试", adapter.dispatch(reply, "Stop")[2])
+            adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {"command": "python -m unittest discover"},
+                              "exit_code": 0}, "PostToolUse")
+            self.assertEqual(adapter.dispatch(reply, "Stop"), (0, "", ""))
+
     def test_spec_document_changes_require_spec_check(self) -> None:
         ctx = {"session_id": self.sid, "cwd": str(adapter.SPEC_ROOT)}
         adapter.dispatch({**ctx, "tool_name": "Write", "file_path": "README.md"}, "PostToolUse")
         reply = {**ctx, "last_assistant_message": "已更新接入说明。"}
+        self.assertIn("check-all.py", adapter.dispatch(reply, "Stop")[2])
+        adapter.dispatch({**ctx, "tool_name": "Bash",
+                          "tool_input": {"command": "python scripts/check-all.py --stack php"},
+                          "exit_code": 0}, "PostToolUse")
         self.assertIn("check-all.py", adapter.dispatch(reply, "Stop")[2])
         adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {"command": "python scripts/check-all.py"},
                           "exit_code": 0}, "PostToolUse")

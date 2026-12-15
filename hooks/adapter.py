@@ -100,7 +100,7 @@ SHELL_CONTROL_RE = re.compile(r"[;&|<>`$\r\n]")
 CODEX_EXIT_RE = re.compile(r"\AChunk ID: [^\r\n]+\r?\nWall time: [^\r\n]+\r?\nProcess exited with code (-?\d+)\b")
 CODEX_SHELL_EXIT_RE = re.compile(r"\AExit code: (-?\d+)\r?\nWall time: [^\r\n]+\r?\n(?:Total output lines: \d+\r?\n)?Output:")
 EMPTY_TEST_RE = re.compile(r"^\s*(?:Ran 0 tests\b|(?:no tests (?:ran|collected|found)|collected 0 items)\b|# tests 0$)", re.I | re.M)
-TEST_RUNNER_RE = re.compile(r"(?:^|[\s/\\])(?:pytest|unittest|vitest|jest|test|--test|check-all\.py|test_hooks\.py|test-scripts\.py)(?=[\s/\\]|$)", re.I)
+TEST_RUNNER_RE = re.compile(r"(?:^|[\s/\\])(?:pytest|unittest|vitest|jest|test|--test|test_hooks\.py|test-scripts\.py)(?=[\s/\\]|$)", re.I)
 FOCUSED_TEST_ARGS_RE = re.compile(
     r"(?:^|\s)(?:-k|-t|-run|--grep|--filter|--test-name-pattern|--testPathPattern[s]?|--tests)(?=\s|=|$)|::\w",
     re.I,
