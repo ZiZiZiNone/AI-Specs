@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shlex
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,10 +23,16 @@ SUFFIXES = {
                     ".html", ".css", ".wxml", ".wxss", ".wxs"), "javascript"),
 }
 PHP_RUNNERS = ("test/run.php", "tests/run.php")
+VUE = "frontend/frameworks/vue3"
+REACT = "frontend/frameworks/react"
+MINIPROGRAM = "frontend/frameworks/miniprogram"
+JS_FILE_ROUTES = {".vue": VUE, ".wxml": MINIPROGRAM, ".wxss": MINIPROGRAM, ".wxs": MINIPROGRAM}
+JSX_SOURCE_ROUTES = {"vue": VUE, "react": REACT}
+JSX_PRAGMA = re.compile(r"\A\s*/\*\*\s*@jsxImportSource[ \t]+(vue|react)\s*\*/")
 JS_ROUTES = (
-    ({"vue", "nuxt"}, "frontend/frameworks/vue3"),
-    ({"react", "next"}, "frontend/frameworks/react"),
-    ({"miniprogram-api-typings"}, "frontend/frameworks/miniprogram"),
+    ({"vue", "nuxt"}, VUE),
+    ({"react", "next"}, REACT),
+    ({"miniprogram-api-typings"}, MINIPROGRAM),
     ({"fastify", "@nestjs/core", "express"}, "backend/typescript"),
 )
 LABELS = {
@@ -59,9 +66,17 @@ class Project:
     def receipt(self, category: str) -> str:
         return f"{category}:{self.language}:{self.root}"
 
-    def routes(self) -> tuple[str, ...]:
+    def routes(self, paths: tuple[Path, ...] = ()) -> tuple[str, ...]:
         if self.language != "javascript":
             return (f"backend/{self.language}",)
+        evidence = tuple(file_route(path) for path in paths)
+        if evidence and all(evidence):
+            return tuple(dict.fromkeys(route for route in evidence if route))
+        # A package can host more than one framework. Without stronger evidence,
+        # keep the supported candidates instead of pretending one was identified.
+        return tuple(dict.fromkeys((*(route for route in evidence if route), *self.js_candidates())))
+
+    def js_candidates(self) -> tuple[str, ...]:
         package = self.root / "package.json"
         try:
             meta = json.loads(package.read_text(encoding="utf-8-sig"))
@@ -77,6 +92,21 @@ class Project:
         return tuple(route for keys, route in JS_ROUTES if keys & deps)
 
 
+def file_route(path: Path) -> str | None:
+    suffix = path.suffix.lower()
+    if known := JS_FILE_ROUTES.get(suffix):
+        return known
+    if suffix in {".jsx", ".tsx"}:
+        try:
+            with path.open(encoding="utf-8-sig") as file:
+                prefix = file.read(4096)
+        except (OSError, UnicodeError):
+            return None
+        if pragma := JSX_PRAGMA.match(prefix):
+            return JSX_SOURCE_ROUTES[pragma[1]]
+    return None
+
+
 def project_for(name: str, folder: Path, root: Path) -> Project:
     if name == "javascript":
         # Compiler configs often live inside one package, rather than owning a test suite.
@@ -88,13 +118,18 @@ def project_for(name: str, folder: Path, root: Path) -> Project:
     return Project(name, boundary or root)
 
 
-def projects_for(root: Path, paths: tuple[str, ...]) -> tuple[Project, ...]:
-    projects = {}
+def scope_for(root: Path, paths: tuple[str, ...]) -> dict[Project, tuple[Path, ...]]:
+    projects: dict[Project, list[Path]] = {}
     for value in paths:
         path = (root / value).resolve()
         if (name := language(path)) and path.is_relative_to(root):
-            projects[project_for(name, path.parent, root)] = None
-    return tuple(projects)
+            project = project_for(name, path.parent, root)
+            projects.setdefault(project, []).append(path)
+    return {project: tuple(files) for project, files in projects.items()}
+
+
+def projects_for(root: Path, paths: tuple[str, ...]) -> tuple[Project, ...]:
+    return tuple(scope_for(root, paths))
 
 
 def hinted_projects(folder: Path) -> tuple[Project, ...]:
@@ -102,11 +137,11 @@ def hinted_projects(folder: Path) -> tuple[Project, ...]:
                  if nearest(folder, folder, markers) is not None)
 
 
-def route_files(projects: tuple[Project, ...]) -> tuple[str, ...]:
-    stacks = tuple(dict.fromkeys(route for project in projects for route in project.routes()))
+def route_files(scope: dict[Project, tuple[Path, ...]]) -> tuple[str, ...]:
+    stacks = tuple(dict.fromkeys(route for project, paths in scope.items() for route in project.routes(paths)))
     roots = dict.fromkeys(stack.split("/", 1)[0] for stack in stacks)
     files = [*(f"{root}/README.md" for root in roots), *(f"{stack}/README.md" for stack in stacks)]
-    if any(project.language == "php" for project in projects):
+    if any(project.language == "php" for project in scope):
         files.extend(("backend/php/style.md", "backend/php/testing.md"))
     return tuple(dict.fromkeys(files))
 

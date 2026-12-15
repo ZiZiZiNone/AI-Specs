@@ -87,6 +87,40 @@ class HooksAdapterTest(unittest.TestCase):
             self.assertEqual(adapter.engineering.projects_for(root, targets)[0].root, src)
             self.assertNotIn("backend/typescript/README.md", adapter.rule_paths("engineering", tmp, targets))
 
+    def test_framework_routes_follow_file_evidence_in_a_mixed_package(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "package.json").write_text(
+                '{"dependencies":{"react":"19","vue":"3","express":"5"}}',
+                encoding="utf-8",
+            )
+            vue = "frontend/frameworks/vue3/README.md"
+            react = "frontend/frameworks/react/README.md"
+            mini = "frontend/frameworks/miniprogram/README.md"
+            backend = "backend/typescript/README.md"
+            for name, jsx_source in (("V.tsx", "vue"), ("R.tsx", "react")):
+                (root / name).write_text(
+                    f"/** @jsxImportSource {jsx_source} */\nexport const Order = () => <button>Order</button>;",
+                    encoding="utf-8",
+                )
+            cases = {
+                ("Order.vue",): {vue},
+                ("pages/order.wxml", "pages/order.wxss"): {mini},
+                ("V.tsx",): {vue},
+                ("R.tsx",): {react},
+                ("Order.vue", "R.tsx"): {vue, react},
+                ("Ambiguous.tsx",): {vue, react, backend},
+                ("Order.vue", "service.ts"): {vue, react, backend},
+            }
+            for paths, expected in cases.items():
+                with self.subTest(paths=paths):
+                    routes = set(adapter.rule_paths("engineering", tmp, paths))
+                    self.assertEqual(routes & {vue, react, mini, backend}, expected)
+            (root / "package.json").unlink()
+            routes = adapter.rule_paths("engineering", tmp, ("Order.vue",))
+            self.assertIn(vue, routes)
+            self.assertNotIn(react, routes)
+
     def test_php_target_without_composer_requires_only_applicable_entry_rules(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

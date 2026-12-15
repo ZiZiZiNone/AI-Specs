@@ -316,7 +316,8 @@ def detect_stacks(cwd: str) -> list[str]:
 def rule_paths(scope: str, cwd: str, targets: tuple[str, ...] | None = None) -> tuple[str, ...]:
     if scope == "engineering":
         root = Path(cwd).resolve()
-        projects = engineering.hinted_projects(root) if targets is None else engineering.projects_for(root, targets)
+        projects = ({project: () for project in engineering.hinted_projects(root)}
+                    if targets is None else engineering.scope_for(root, targets))
         return BASE_RULES + engineering.route_files(projects)
     return next(
         (("writing/rules/core.md", path) for genre, _, path in WRITING_ROUTES if genre == scope), ()
