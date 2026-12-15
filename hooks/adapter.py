@@ -861,12 +861,7 @@ def verification_kind(ctx: dict[str, Any], state: dict[str, Any]) -> str | None:
     if not TEST_RUNNER_RE.search(check[0]):
         return "check"
     args = cmd[check.end():].strip()
-    focused_unittest = (
-        check[0].lower().endswith("unittest") and args
-        and args.split(maxsplit=1)[0] != "discover"
-        and any(not token.startswith("-") for token in args.split())
-    )
-    if focused_unittest or FOCUSED_TEST_ARGS_RE.search(args):
+    if FOCUSED_TEST_ARGS_RE.search(args):
         return "focused-test"
     adapter = parts[0]
     name = next((name for name, runners in TEST_LANGUAGE.items() if adapter in runners), None)
@@ -875,7 +870,11 @@ def verification_kind(ctx: dict[str, Any], state: dict[str, Any]) -> str | None:
     if name is None:
         return "check"
     project = engineering.project_for(name, cwd, root)
-    return project.receipt("test") if cwd == project.root else "check"
+    if cwd != project.root:
+        return "check"
+    if not engineering.whole_suite(project, " ".join(parts), args, tuple(state["dirty_files"])):
+        return "focused-test"
+    return project.receipt("test")
 
 
 def is_behavior_test(kind: str) -> bool:

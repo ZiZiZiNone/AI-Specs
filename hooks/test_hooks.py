@@ -670,6 +670,32 @@ class HooksAdapterTest(unittest.TestCase):
             run("go test ./...", "ok demo 0.001s\n", root / "svc")
             self.assertEqual(adapter.dispatch(ctx, "Stop"), (0, "", ""))
 
+    def test_project_suite_scope_distinguishes_explicit_root_from_partial_checks(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="suite ") as tmp:
+            root = Path(tmp).resolve()
+            (root / "go.mod").touch()
+            ctx = adapter.normalize_payload({"cwd": tmp}, "PostToolUse")
+            state = ss.default_state()
+            state["dirty_files"] = [str(root / "internal" / "order.go")]
+            for command in (
+                "python3 -m unittest discover -v",
+                f'python3 -m unittest discover -s "{root.as_posix()}"',
+                "go test -race -v ./...",
+            ):
+                with self.subTest(command=command):
+                    kind = adapter.verification_kind({**ctx, "command": command}, state)
+                    self.assertTrue(kind.startswith("test:"), kind)
+            for command in (
+                "python3 -m unittest discover -s examples",
+                "python3 -m unittest discover -p test_smoke.py",
+                "go test ./examples/...",
+                "go test -short ./...",
+                "go test",
+            ):
+                with self.subTest(command=command):
+                    kind = adapter.verification_kind({**ctx, "command": command}, state)
+                    self.assertEqual(kind, "focused-test")
+
     def test_php_syntax_receipts_require_each_changed_existing_path(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

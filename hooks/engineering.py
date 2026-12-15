@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -116,3 +117,71 @@ def selectable_files() -> tuple[str, ...]:
               *(route for _, route in JS_ROUTES)]
     return (*roots, *(f"{stack}/README.md" for stack in stacks),
             "backend/php/style.md", "backend/php/testing.md")
+
+
+def suite_arguments(value: str) -> list[str] | None:
+    lexer = shlex.shlex(value, posix=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    # Preserve paths from Windows command lines; only ordinary quoted arguments are supported.
+    lexer.escape = ""
+    try:
+        return list(lexer)
+    except ValueError:
+        return None
+
+
+def whole_discovery(args: list[str], project: Project) -> bool:
+    """Default unittest discovery, optionally naming the same root explicitly."""
+    if "discover" not in args:
+        return all(arg in {"-v", "--verbose", "-q", "--quiet", "-b", "--buffer"} for arg in args)
+    index = args.index("discover")
+    args = args[:index] + args[index + 1:]
+    while args:
+        arg = args.pop(0)
+        if arg in {"-v", "--verbose", "-q", "--quiet", "-b", "--buffer"}:
+            continue
+        option, equal, value = arg.partition("=")
+        if option not in {"-s", "--start-directory", "-t", "--top-level-directory"}:
+            return False
+        if not equal:
+            value = args.pop(0) if args else ""
+        if not value or (project.root / value).resolve() != project.root:
+            return False
+    return True
+
+
+def whole_go_suite(args: list[str], project: Project, changed_paths: tuple[str, ...]) -> bool:
+    """A recursive run covers the module; a local run covers only its root package."""
+    selectors = []
+    for arg in args:
+        if arg in {"-v", "-race", "-cover"}:
+            continue
+        name, equal, value = arg.partition("=")
+        if equal and ((name == "-count" and value.isdecimal() and int(value) > 0) or (name == "-timeout" and value)):
+            continue
+        if arg.startswith("-"):
+            return False
+        selectors.append(arg)
+    if selectors == ["./..."]:
+        return True
+    if selectors not in ([], ["."]):
+        return False
+    return not any(
+        (path := (project.root / raw).resolve()).parent != project.root
+        and path.suffix == ".go"
+        and path.is_relative_to(project.root)
+        and project_for("go", path.parent, project.root) == project
+        for raw in changed_paths
+    )
+
+
+def whole_suite(project: Project, runner: str, raw_args: str, changed_paths: tuple[str, ...]) -> bool:
+    args = suite_arguments(raw_args)
+    if args is None:
+        return False
+    if runner.casefold().endswith(" -m unittest"):
+        return whole_discovery(args, project)
+    if project.language == "go":
+        return whole_go_suite(args, project, changed_paths)
+    return True

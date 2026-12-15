@@ -10,6 +10,8 @@
 2. Claude Code 将 `hooks/settings.example.json` 中的配置合并到 `.claude/settings.json`，同样替换路径及 Python 命令。保持 `PostToolUseFailure` 启用，失败命令也要有记录。
 3. 用 `python3 hooks/test_hooks.py` 验证适配器。在接入后的会话中查宿主的 Hooks 页面，确认事件已加载且命令可运行。`/hooks` 可查看支持该命令的宿主配置。
 
+跨栈实测用 `python3 hooks/test_scope_acceptance.py`（另需 Go 和可用的 C 编译器）。它运行两个临时项目的真实测试，按固定名单核对规则。此命令不启动 Codex 或 Claude，不能替代下面的原生回归。
+
 原生回归用 `python3 hooks/test_native.py codex` 或 `python3 hooks/test_native.py claude`。可用 `--executable` 指定 CLI。Windows Codex 优先使用 MXC 沙箱。模型响应由本地夹具提供。
 
 宿主接口见 [Codex Hooks](https://learn.chatgpt.com/docs/hooks) 与 [Claude Code Hooks](https://code.claude.com/docs/en/hooks)。其它宿主可以接自定义 JSON 适配层，确认事件和退出码契约后再声明覆盖。
@@ -24,6 +26,8 @@
 | 汇报 | 检查本轮变更后的退出码、虚假通过和汇报正文。常规汇报过长、堆技术细节会打回。明确要求的正式报告过写作检查 | 只检查宿主给出的回复。Stop 可要求重写，宿主管理已经展示的内容和重试上限 |
 
 改了源码，就从该语言的项目根目录运行检查。Hook 按变更路径和就近项目配置判断，不因为别处有配置就加载那里的规则。同一目录改了 Python 和 JavaScript，也要各跑一套。新需求会清空旧结果，相关改动后要重验。
+
+从项目根只跑示例或指定少数用例，不能证明整个变更已验收。Hook 能区分从项目根发现的完整 Python unittest 套件、Go 模块递归测试和已识别的局部运行。不支持的选择方式不能替代这两类完整证据；确需另一个测试入口时，交付说明实际跑了什么、哪些行为仍未验证。
 
 PHP 没有 Composer 或 PHPUnit 配置时，找最近的 `test/run.php` 或 `tests/run.php`；都没有就用工作区根。除了行为测试，Hook 还核对仍存在的改动 PHP 文件是否各跑过 `php -l`。批量、格式和静态检查等完整要求见 [PHP 测试规范](../backend/php/testing.md)，不能把 Hook 通过等同于全部验证通过。
 
