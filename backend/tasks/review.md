@@ -85,9 +85,8 @@
 - 架构：五分之几，契约：五分之几，可维护性：五分之几，安全与数据：五分之几，总分等于均值（保留一位小数）
 - 失分原因：无失分写无
 
-## Go / PHP 只读静态检查命令白名单（不改工作区文件）
+## 只读核验
 
-Review 处于只读授权面，允许运行以下**不产生源码修改与持久构建产物**的核验命令：
-- **Go**：`gofmt -l .`、`go vet ./...`、`golangci-lint run`、`govulncheck ./...`、`go test -race ./...`（注意：不写项目目录构建产物；如需验证编译可用 `go build -o /dev/null ./...`）
-- **PHP**：`find src tests -name '*.php' -print0 | xargs -0 -n1 php -l`、`vendor/bin/pint --test`、`vendor/bin/phpstan analyse`、`composer audit`、`php test/run.php`
-- **规范门禁**：`python3 <SPEC_ROOT>/scripts/check-security-hygiene.py <业务源码目录>`
+先确认项目用什么技术、规定了哪些检查、命令会不会写文件或连接外部系统。只运行当前项目对应的检查，不把别的语言或参考工程的命令当作本项目验证。
+
+若命令会生成报告或构建产物，在允许的隔离副本中运行，不改原工作区，不碰生产数据。记录运行的命令和结果；若缺工具或没跑成，写明原因，不标通过。

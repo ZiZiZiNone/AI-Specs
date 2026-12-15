@@ -15,7 +15,7 @@
 - Logic："业务规则、状态流转、副作用编排，可复用、可测试。"排序规则、行操作许可、可批量条件落在这里。
 - Service："唯一访问后端接口的入口，负责请求与数据转换。"表格永远不直连它。
 
-方向约束引自 frontend/rules/architecture.md："依赖只能向下：Page/Component→Hook→Logic→Service；禁止反向依赖。"同时"允许跨层直连（如 Page/Component 直接调 Logic，Hook 直接调 Service），同层组合（组件嵌套、Hook 组合）不受限，禁止任何向上/反向依赖。"表格作为同层可嵌套（如单元格内嵌基础控件），但不得反向调用上层。
+表格只接收数据、上报操作，不直接请求接口。调用方向以[前端架构规则](../rules/architecture.md#规则)为准。
 
 与 frontend/patterns/list-page.md 的分工一致：列表页的 Table 只负责渲染数据与事件回调，取数与状态归取数 Hook。
 
