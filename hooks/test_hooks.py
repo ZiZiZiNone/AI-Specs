@@ -765,6 +765,31 @@ class HooksAdapterTest(unittest.TestCase):
             plan.unlink()
             self.assertEqual(check(""), "focused-test")
 
+    def test_migration_scope_is_shared_by_routes_and_behavior_checks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "app").mkdir()
+            (root / "ui").mkdir()
+            (root / "app/pyproject.toml").touch()
+            (root / "ui/package.json").write_text('{"dependencies":{"vue":"3"}}', encoding="utf-8")
+            path = str(root / "app/001_quantity.sql")
+            ctx = adapter.normalize_payload({"cwd": tmp}, "Stop")
+            state = ss.default_state()
+            state["dirty_files"] = [path]
+            rules = adapter.rule_paths("engineering", tmp, (path,))
+            self.assertIn("backend/python/README.md", rules)
+            self.assertNotIn("frontend/frameworks/vue3/README.md", rules)
+            self.assertEqual(
+                set(adapter.required_checks(ctx, state)), {f"test:python:{root / 'app'}"},
+            )
+            (root / "app/go.mod").touch()
+            rules = adapter.rule_paths("engineering", tmp, (path,))
+            self.assertNotIn("backend/python/README.md", rules)
+            self.assertNotIn("backend/go/README.md", rules)
+            self.assertEqual(set(adapter.required_checks(ctx, state)), {"unclassified"})
+            state["dirty_files"] = [str(root / "ui/001_quantity.sql")]
+            self.assertEqual(set(adapter.required_checks(ctx, state)), {"unclassified"})
+
     def test_php_syntax_receipts_require_each_changed_existing_path(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

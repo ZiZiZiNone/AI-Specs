@@ -27,14 +27,18 @@ PHP_RUNNERS = ("test/run.php", "tests/run.php")
 VUE = "frontend/frameworks/vue3"
 REACT = "frontend/frameworks/react"
 MINIPROGRAM = "frontend/frameworks/miniprogram"
-JS_FILE_ROUTES = {".vue": VUE, ".wxml": MINIPROGRAM, ".wxss": MINIPROGRAM, ".wxs": MINIPROGRAM}
+TYPESCRIPT_BACKEND = "backend/typescript"
+JS_FILE_ROUTES = {
+    ".vue": VUE, ".wxml": MINIPROGRAM, ".wxss": MINIPROGRAM, ".wxs": MINIPROGRAM,
+    ".sql": TYPESCRIPT_BACKEND,
+}
 JSX_SOURCE_ROUTES = {"vue": VUE, "react": REACT}
 JSX_PRAGMA = re.compile(r"\A\s*/\*\*\s*@jsxImportSource[ \t]+(vue|react)\s*\*/")
 JS_ROUTES = (
     ({"vue", "nuxt"}, VUE),
     ({"react", "next"}, REACT),
     ({"miniprogram-api-typings"}, MINIPROGRAM),
-    ({"fastify", "@nestjs/core", "express"}, "backend/typescript"),
+    ({"fastify", "@nestjs/core", "express"}, TYPESCRIPT_BACKEND),
 )
 LABELS = {
     "php": "PHP", "python": "Python", "go": "Go", "java": "Java",
@@ -108,7 +112,7 @@ def file_route(path: Path) -> str | None:
     return None
 
 
-def project_for(name: str, folder: Path, root: Path) -> Project:
+def project_boundary(name: str, folder: Path, root: Path) -> Path | None:
     if name == "javascript":
         # Compiler configs often live inside one package, rather than owning a test suite.
         boundary = nearest(folder, root, JS_PROJECT_MARKERS) or nearest(folder, root, JS_CONFIG_MARKERS)
@@ -116,15 +120,44 @@ def project_for(name: str, folder: Path, root: Path) -> Project:
         boundary = nearest(folder, root, MARKERS[name])
     if boundary is None and name == "php":
         boundary = nearest(folder, root, PHP_RUNNERS)
-    return Project(name, boundary or root)
+    return boundary
+
+
+def project_for(name: str, folder: Path, root: Path) -> Project:
+    return Project(name, project_boundary(name, folder, root) or root)
+
+
+def migration_owner(folder: Path, root: Path) -> Project | None:
+    owners = []
+    for name in MARKERS:
+        boundary = project_boundary(name, folder, root)
+        if boundary is None:
+            continue
+        project = Project(name, boundary)
+        if name != "javascript" or TYPESCRIPT_BACKEND in project.js_candidates():
+            owners.append(project)
+    if not owners:
+        return None
+    depth = max(len(project.root.parts) for project in owners)
+    nearest_owners = [project for project in owners if len(project.root.parts) == depth]
+    return nearest_owners[0] if len(nearest_owners) == 1 else None
+
+
+def owner_for(path: Path, root: Path) -> Project | None:
+    if not path.is_relative_to(root):
+        return None
+    if name := language(path):
+        return project_for(name, path.parent, root)
+    if path.suffix.lower() == ".sql":
+        return migration_owner(path.parent, root)
+    return None
 
 
 def scope_for(root: Path, paths: tuple[str, ...]) -> dict[Project, tuple[Path, ...]]:
     projects: dict[Project, list[Path]] = {}
     for value in paths:
         path = (root / value).resolve()
-        if (name := language(path)) and path.is_relative_to(root):
-            project = project_for(name, path.parent, root)
+        if project := owner_for(path, root):
             projects.setdefault(project, []).append(path)
     return {project: tuple(files) for project, files in projects.items()}
 

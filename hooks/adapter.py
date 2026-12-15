@@ -1036,7 +1036,8 @@ def required_checks(ctx: dict[str, Any], state: dict[str, Any]) -> dict[str, str
         path = Path(fp)
         if path.is_relative_to(root) and path.suffix.lower() == ".php" and path.is_file():
             required[f"syntax:php:{path}"] = f"{path.relative_to(root).as_posix()} 的 PHP 语法检查"
-    for project in engineering.projects_for(root, paths):
+    scope = engineering.scope_for(root, paths)
+    for project in scope:
         label = "当前项目" if project.root == root else project.root.relative_to(root).as_posix()
         required[project.receipt("test")] = f"{label} 的 {engineering.LABELS[project.language]} 行为测试"
         if project.language == "python" and unittest_start(project, state) is None:
@@ -1051,7 +1052,8 @@ def required_checks(ctx: dict[str, Any], state: dict[str, Any]) -> dict[str, str
         for kind in ("build", "typecheck"):
             if scripts.get(kind):
                 required[project.receipt(kind)] = f"{label} 的 {kind} 脚本"
-    if any(is_source(fp) and not engineering.language(Path(fp)) for fp in paths):
+    owned = {path for files in scope.values() for path in files}
+    if any(is_source(fp) and not engineering.language(Path(fp)) and Path(fp).resolve() not in owned for fp in paths):
         required["unclassified"] = "未识别源码的项目、语言及对应检查"
     return required
 
