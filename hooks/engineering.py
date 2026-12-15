@@ -5,13 +5,15 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+JS_PROJECT_MARKERS = ("package.json", "project.config.json")
+JS_CONFIG_MARKERS = ("tsconfig.json",)
 MARKERS = {
     "go": ("go.mod",),
     "php": ("composer.json", "phpunit.xml", "phpunit.xml.dist"),
     "python": ("pyproject.toml", "requirements.txt", "setup.cfg", "setup.py"),
     "rust": ("Cargo.toml",),
     "java": ("pom.xml", "build.gradle", "build.gradle.kts"),
-    "javascript": ("package.json", "project.config.json", "tsconfig.json"),
+    "javascript": JS_PROJECT_MARKERS + JS_CONFIG_MARKERS,
 }
 SUFFIXES = {
     ".go": "go", ".php": "php", ".py": "python", ".rs": "rust", ".java": "java",
@@ -75,7 +77,11 @@ class Project:
 
 
 def project_for(name: str, folder: Path, root: Path) -> Project:
-    boundary = nearest(folder, root, MARKERS[name])
+    if name == "javascript":
+        # Compiler configs often live inside one package, rather than owning a test suite.
+        boundary = nearest(folder, root, JS_PROJECT_MARKERS) or nearest(folder, root, JS_CONFIG_MARKERS)
+    else:
+        boundary = nearest(folder, root, MARKERS[name])
     if boundary is None and name == "php":
         boundary = nearest(folder, root, PHP_RUNNERS)
     return Project(name, boundary or root)

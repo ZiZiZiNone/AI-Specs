@@ -67,6 +67,26 @@ class HooksAdapterTest(unittest.TestCase):
             (Path(tmp) / "package.json").write_text('{"name":"vue-react-next-express-training"}', encoding="utf-8")
             self.assertEqual(adapter.detect_stacks(tmp), [])
 
+    def test_js_compiler_config_does_not_hide_package_or_create_a_second_suite(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "src"
+            src.mkdir()
+            (src / "tsconfig.json").write_text("{}", encoding="utf-8")
+            targets = ("src/order.ts",)
+
+            self.assertEqual(adapter.engineering.projects_for(root, targets)[0].root, src)
+            (root / "package.json").write_text(
+                '{"dependencies":{"express":"5"},"scripts":{"test":"node --test"}}',
+                encoding="utf-8",
+            )
+            self.assertEqual(adapter.engineering.projects_for(root, targets)[0].root, root)
+            self.assertIn("backend/typescript/README.md", adapter.rule_paths("engineering", tmp, targets))
+
+            (src / "package.json").write_text('{"scripts":{"test":"node --test"}}', encoding="utf-8")
+            self.assertEqual(adapter.engineering.projects_for(root, targets)[0].root, src)
+            self.assertNotIn("backend/typescript/README.md", adapter.rule_paths("engineering", tmp, targets))
+
     def test_php_target_without_composer_requires_only_applicable_entry_rules(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
