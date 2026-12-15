@@ -200,6 +200,18 @@ def suite_arguments(value: str) -> list[str] | None:
         return None
 
 
+MAVEN_RUNNERS = {"mvn", "mvn.cmd", "./mvnw", ".\\mvnw", ".\\mvnw.cmd", "./mvnw.cmd"}
+MAVEN_PRESENTATION = {"-B", "--batch-mode", "-e", "--errors", "-ntp", "--no-transfer-progress"}
+
+
+def maven_test_scope(command: str) -> bool | None:
+    """None is not a Maven test, False is not proven project-wide."""
+    args = suite_arguments(command)
+    if not args or args[0] not in MAVEN_RUNNERS or "test" not in args[1:]:
+        return None
+    return [arg for arg in args[1:] if arg not in MAVEN_PRESENTATION] in (["test"], ["clean", "test"])
+
+
 def declared_unittest_start(project: Project, value: bytes) -> Path | None:
     try:
         data = json.loads(value)

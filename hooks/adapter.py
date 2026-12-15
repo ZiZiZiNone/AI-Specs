@@ -89,7 +89,7 @@ PYTHON_CMD = r"(?:python(?:3)?(?:\.exe)?|py(?:\s+-3)?)\s+(?:(?:-B|-X\s+utf8)\s+)
 TEST_CMD_RE = re.compile(
     rf"^(?:{PYTHON_CMD}(?:-m\s+(?:pytest|unittest|py_compile)|(?:[\w./\\-]+[/\\])?(?:check-all|check-writing|check-citations|check-spec-integrity|check-ai-sins|test-scripts|test_hooks)\.py)|"
     r"pytest|vitest|jest|tsc|eslint|mypy|ruff\s+check|go\s+(?:test|vet|build)|php\s+(?:-l|test[/\\]\S+)|"
-    r"node\s+--test|cargo\s+(?:test|check)|(?:mvn|gradle)\s+test|"
+    r"node\s+--test|cargo\s+(?:test|check)|gradle\s+test|"
     r"(?:npm|pnpm|yarn)\s+(?:test|run\s+(?:test|typecheck|lint|build))|(?:pnpm|yarn)\s+(?:typecheck|lint|build)|npm\s+run-script\s+(?:test|typecheck|lint|build))(?=\s|$)",
     re.I,
 )
@@ -110,7 +110,7 @@ PHP_TEST_RESULT_RE = re.compile(
     r"Tests:\s+(?:\d+ (?:skipped|incomplete|risky),\s+)*[1-9]\d* passed\b[^\r\n]*)\s*$"
 )
 TEST_LANGUAGE = {
-    "python": {"pytest"}, "go": {"go"}, "rust": {"cargo"}, "java": {"mvn", "gradle"},
+    "python": {"pytest"}, "go": {"go"}, "rust": {"cargo"}, "java": {"gradle"},
     "javascript": {"npm", "pnpm", "yarn", "node", "vitest", "jest"},
 }
 FOCUSED_TEST_ARGS_RE = re.compile(
@@ -864,6 +864,12 @@ def verification_kind(ctx: dict[str, Any], state: dict[str, Any]) -> str | None:
             return f"syntax:php:{target}"
     if php_check := php_suite_kind(cmd, cwd, root):
         return php_check
+    if (scope := engineering.maven_test_scope(cmd)) is not None:
+        if not scope:
+            return "focused-test"
+        if not (cwd / "pom.xml").is_file():
+            return "check"
+        return engineering.Project("java", cwd).receipt("test")
     check = TEST_CMD_RE.match(cmd)
     if not check:
         return "probe" if PROBE_CMD_RE.match(cmd) else None
@@ -903,7 +909,12 @@ def is_behavior_test(kind: str) -> bool:
     return kind.startswith("test:")
 
 
-def invalid_verification(kind: str, output: str) -> bool:
+def invalid_verification(kind: str, output: str, command: str = "") -> bool:
+    if kind.startswith("test:java:") and engineering.maven_test_scope(command):
+        clean = re.sub(r"\x1b\[[0-9;]*m", "", output)
+        rows = re.findall(r"(?m)^\[INFO\] Tests run: (\d+), Failures: (\d+), Errors: (\d+), Skipped: (\d+)\b", clean)
+        return not rows or not any(int(ran) > int(skipped) for ran, _, _, skipped in rows) or any(
+            int(failed) or int(errors) for _, failed, errors, _ in rows)
     if kind.startswith("test:php:") and not PHP_TEST_RESULT_RE.search(output):
         return True
     if kind.startswith("syntax:php:"):
@@ -930,7 +941,7 @@ def track_verification(ctx: dict[str, Any], state: dict[str, Any]) -> None:
     elif ctx["event"] != "PreToolUse":
         if isinstance(call_id, str):
             state["pending_verification"].pop(call_id, None)
-        empty = invalid_verification(kind, ctx["verification_output"])
+        empty = invalid_verification(kind, ctx["verification_output"], ctx["command"])
         state["verification"][key] = [kind, 1 if code == 0 and empty else code]
         if code == 0 and is_entry:
             state["entry_times"][kind] = time.time()
@@ -1020,7 +1031,7 @@ def collect_verification(ctx: dict[str, Any], state: dict[str, Any], entries) ->
             key = verification_key(native)
         if code == 0 and kind.startswith("rules:") and not complete_rule_output(kind, output):
             code = 1
-        empty = invalid_verification(kind, output)
+        empty = invalid_verification(kind, output, command[0] if command else "")
         state["verification"][key] = [kind, 1 if code == 0 and empty else code]
         if code == 0 and kind.startswith("rules:"):
             state["entry_times"][kind] = transcript_time(entry)

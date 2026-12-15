@@ -971,6 +971,29 @@ class HooksAdapterTest(unittest.TestCase):
             adapter.collect_verification(ctx, state, [completed, result])
             self.assertEqual(list(state["verification"].values()), [[f"test:javascript:{package}", 0]])
 
+    def test_maven_scope_and_observed_execution_are_separate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp).resolve()
+            (project / "pom.xml").write_text("<project/>", encoding="utf-8")
+            ctx = adapter.normalize_payload({"cwd": tmp, "session_id": self.sid}, "PostToolUse")
+            state = ss.default_state()
+            for cmd in ("mvn -B -ntp test", "mvn clean test", "./mvnw --batch-mode test"):
+                with self.subTest(cmd=cmd):
+                    self.assertEqual(adapter.verification_kind({**ctx, "command": cmd}, state), f"test:java:{project}")
+            for cmd in ("mvn test -Dtest=LabelTest", "mvn -pl labels test", "mvn test -DskipTests",
+                        "mvn -f another-pom.xml test", "mvn test -Ponly-labels"):
+                with self.subTest(cmd=cmd):
+                    self.assertEqual(adapter.verification_kind({**ctx, "command": cmd}, state), "focused-test")
+            kind = f"test:java:{project}"
+            for output, rejected in (
+                ("[INFO] BUILD SUCCESS", True),
+                ("[INFO] Tests run: 0, Failures: 0, Errors: 0, Skipped: 0", True),
+                ("[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 2", True),
+                ("[INFO] Tests run: 2, Failures: 1, Errors: 0, Skipped: 0", True),
+                ("\x1b[0m[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 1", False),
+            ):
+                self.assertEqual(adapter.invalid_verification(kind, output, "mvn test"), rejected)
+
     def test_rule_receipt_uses_visible_output_instead_of_full_process_capture(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             ctx = adapter.normalize_payload({"cwd": tmp, "turn_id": "current", "model": "fixture",
