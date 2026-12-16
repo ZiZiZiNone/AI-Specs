@@ -1,4 +1,4 @@
-"""Controlled VSTest check for an explicitly authorised, disposable project."""
+"""Controlled in-process MSTest check for an explicitly authorised, disposable project."""
 import argparse
 import hashlib
 import json
@@ -35,7 +35,7 @@ def fingerprint(root):
     return h.hexdigest()
 
 def inspect(dotnet, root, path):
-    props = 'TargetFramework,TargetFrameworks,IsTestProject,TestingPlatformDotnetTestSupport,RunSettingsFilePath,VSTestSetting,VSTestTestCaseFilter,VSTestNoBuild,VSTestListTests'
+    props = 'TargetFramework,TargetFrameworks,IsTestProject,EnableMSTestRunner,OutputType,TargetPath'
     return json.loads(call([dotnet,'msbuild',str(path),'-nologo','-p:Configuration=Debug',
                             f'-getProperty:{props}','-getItem:Compile,ProjectReference'],root))
 
@@ -66,11 +66,13 @@ def main():
     op,tp=o['Properties'],t['Properties']
     if op['TargetFramework'] != tp['TargetFramework'] or tp['TargetFramework']!='net10.0' or op['TargetFrameworks'] or tp['TargetFrameworks']:
         raise ValueError('only one matching net10.0 target supported')
-    bad=('RunSettingsFilePath','VSTestSetting','VSTestTestCaseFilter')
-    if any(tp[k] or op[k] for k in bad) or any(tp[k].lower()=='true' for k in ('TestingPlatformDotnetTestSupport','VSTestNoBuild','VSTestListTests')):
-        raise ValueError('unsupported VSTest settings or test engine')
-    if tp['IsTestProject'].lower()!='true' or op['IsTestProject'].lower()=='true':
-        raise ValueError('unsupported owner/test roles')
+    if (tp['EnableMSTestRunner'].lower() != 'true' or tp['OutputType'].lower() != 'exe'
+            or op['EnableMSTestRunner'].lower() == 'true' or op['IsTestProject'].lower() == 'true'):
+        raise ValueError('only the in-process MSTest application with a non-test owner is supported')
+    target = Path(tp['TargetPath'])
+    if (not target.is_absolute() or target.suffix.lower() != '.dll'
+            or target.resolve().parent != (suite.parent / 'bin' / 'Debug' / 'net10.0').resolve()):
+        raise ValueError('unsupported test assembly output path')
     if {Path(item['FullPath']).resolve() for item in t['Items']['ProjectReference']} != {owner}:
         raise ValueError('suite does not uniquely reference owner')
     owner_compile = {Path(item['FullPath']).resolve() for item in o['Items']['Compile']}
@@ -79,8 +81,10 @@ def main():
     if not changed_cs <= (owner_compile ^ suite_compile):
         raise ValueError('source has no unique evaluated Compile membership in owner/test pair')
     with tempfile.TemporaryDirectory(prefix='dotnet-receipt-') as evidence:
-        call([dotnet,'test',str(suite),'--configuration','Debug','--no-restore','--results-directory',evidence,
-              '--logger','trx;LogFileName=executed.trx'],root)
+        call([dotnet, 'build', str(suite), '--configuration', 'Debug', '--no-restore', '--no-incremental'], root)
+        assembly = scoped(root, target, '.dll')
+        call([dotnet, str(assembly), '--report-trx', '--report-trx-filename', 'executed.trx',
+              '--results-directory', evidence], root)
         report=ElementTree.parse(Path(evidence)/'executed.trx')
         rows=report.findall('.//{*}UnitTestResult')
         counts=report.find('.//{*}Counters')
