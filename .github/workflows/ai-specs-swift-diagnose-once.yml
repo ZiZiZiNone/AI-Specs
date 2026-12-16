@@ -1,0 +1,68 @@
+name: Swift package sandbox phase diagnostic
+on:
+  push:
+    branches: [verify/ai-specs-swift-native-ubuntu22-20261217]
+    paths: [.github/workflows/ai-specs-swift-diagnose-once.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 3504341d58599db472f76e95dc48d1c5b0d256f4
+          persist-credentials: false
+          path: spec source
+      - name: Install fixed Codex CLI and signed Swift 6.4.4
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/codex-cli" --no-audit --no-fund @openai/codex@0.172.0-alpha.2
+          "$RUNNER_TEMP/codex-cli/node_modules/.bin/codex" --version
+          cd "$RUNNER_TEMP"
+          install -d -m 700 "$RUNNER_TEMP/swift-keys"
+          export GNUPGHOME="$RUNNER_TEMP/swift-keys"
+          url=https://download.swift.org/swift-6.4.4-release/ubuntu2204/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-ubuntu22.04.tar.gz
+          curl -fsSL --compressed https://www.swift.org/keys/release-key-swift-6.x.asc -o key.asc
+          gpg --batch --import key.asc
+          curl -fsSL --retry 1 "$url.sig" -o swift.tar.gz.sig
+          curl -fsSL --retry 1 --max-time 180 "$url" -o swift.tar.gz
+          gpg --batch --status-fd 1 --verify swift.tar.gz.sig swift.tar.gz | tee checked-signature.log
+          grep -F '[GNUPG:] VALIDSIG 52BB7E3DE28A71BE22EC05FFEF80A866B47A981F ' checked-signature.log
+          mkdir swift-toolchain
+          tar -xzf swift.tar.gz --strip-components=1 -C swift-toolchain
+          rm swift.tar.gz
+          echo "$RUNNER_TEMP/swift-toolchain/usr/bin" >>"$GITHUB_PATH"
+      - name: Isolate compiler and SwiftPM phases in the standard sandbox
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib,sys
+          sys.path.insert(0,str(pathlib.Path("spec source/hooks").resolve()))
+          from test_swift_acceptance import FIXTURE
+          for path, value in FIXTURE.items():
+              target=pathlib.Path("swift diagnostic")/path
+              target.parent.mkdir(parents=True,exist_ok=True)
+              target.write_text(value)
+          PY
+          cd 'swift diagnostic/Sample'
+          mkdir -p .diagnostic/cache .diagnostic/config
+          export XDG_CACHE_HOME="$PWD/.diagnostic/cache" XDG_CONFIG_HOME="$PWD/.diagnostic/config"
+          export CLANG_MODULE_CACHE_PATH="$PWD/.diagnostic/cache/clang"
+          codex="$RUNNER_TEMP/codex-cli/node_modules/.bin/codex"
+          probe() {
+            label=$1
+            shift
+            echo "PROBE $label"
+            set +e
+            timeout 48s "$codex" sandbox --permission-profile :workspace -- "$@"
+            status=$?
+            set -e
+            echo "PROBE-EXIT $label $status"
+          }
+          probe compiler swiftc -swift-version 6 -typecheck Sources/Ownership/Ownership.swift
+          probe manifest swift package dump-package
+          probe default swift test --scratch-path .diagnostic/default-build --jobs 2 list
+          probe comparison swift test --build-system native --scratch-path .diagnostic/other-build --jobs 2 list
