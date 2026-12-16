@@ -1,0 +1,112 @@
+name: AI-Specs 20 one-time native Codex acceptance
+on:
+  push:
+    branches: [verify/ai-specs-20-native-20261216]
+    paths: [.github/workflows/ai-specs-20-native-once.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 2801a3f1bec1da094391857b9fe30ea836bf200a
+          persist-credentials: false
+          path: spec source
+      - name: Install fixed Codex CLI
+        run: |
+          npm install --prefix "$RUNNER_TEMP/codex-cli" --no-audit --no-fund @openai/codex@0.172.0-alpha.2
+          "$RUNNER_TEMP/codex-cli/node_modules/.bin/codex" --version
+      - name: Run external project with reviewed project hooks
+        env:
+          PYTHONPATH: ${{ github.workspace }}/spec source/hooks
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C "$GITHUB_WORKSPACE/spec source" rev-parse HEAD)" = 2801a3f1bec1da094391857b9fe30ea836bf200a
+          python3 - "$RUNNER_TEMP/codex-cli/node_modules/.bin/codex" <<'PY'
+          import json, os, shlex, subprocess, sys, tempfile, threading
+          from pathlib import Path
+          import test_native as native
+
+          executable = sys.argv[1]
+          root = native.adapter.SPEC_ROOT
+          adapter = root / "hooks" / "adapter.py"
+          events = {"sessionStart", "userPromptSubmit", "preToolUse", "postToolUse", "stop"}
+          def list_hooks(env, project):
+              reqs = [
+                  {"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "acceptance", "version": "1"}}},
+                  {"method": "initialized", "params": {}},
+                  {"id": 2, "method": "hooks/list", "params": {"cwds": [str(project)]}},
+              ]
+              proc = subprocess.Popen([executable, "app-server", "--stdio"], cwd=project, env=env,
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                      text=True, encoding="utf-8")
+              timer = threading.Timer(20, proc.kill)
+              timer.start()
+              try:
+                  proc.stdin.write("".join(json.dumps(r) + "\n" for r in reqs))
+                  proc.stdin.flush()
+                  for line in proc.stdout:
+                      message = json.loads(line)
+                      if message.get("id") == 2:
+                          entry, = message["result"]["data"]
+                          assert not entry["errors"], entry["errors"]
+                          return entry["hooks"]
+                  raise AssertionError("hooks/list did not return")
+              finally:
+                  timer.cancel()
+                  proc.terminate()
+                  proc.wait(timeout=5)
+
+          with tempfile.TemporaryDirectory(prefix="ai-specs native ", dir=Path.cwd()) as temp:
+              scratch = Path(temp)
+              project, profile = scratch / "example project", scratch / "profile"
+              native.prepare_project(project)
+              profile.mkdir()
+              (project / "AGENTS.md").write_text(f"这个项目使用 AI-Specs。开始前先读 {root}/README.md，并按它的加载策略选规则。\n规范中的文件路径从 {root} 算起，不是从业务项目算起。\n交付前实际运行当前任务要求的检查；没运行就明确说明，不能报通过。\n", encoding="utf-8")
+              cfg = json.loads((root / ".codex/hooks.json").read_text(encoding="utf-8"))
+              command = 'python3 "' + str(adapter) + '" --codex'
+              for groups in cfg["hooks"].values():
+                  for group in groups:
+                      for hook in group["hooks"]:
+                          hook["command"] = command
+              hookfile = project / ".codex/hooks.json"
+              hookfile.parent.mkdir()
+              hookfile.write_text(json.dumps(cfg), encoding="utf-8")
+              with native.ThreadingHTTPServer(("127.0.0.1", 0), native.FixtureProvider) as server:
+                  server.project, server.stage = project, 0
+                  env, _ = native.cli_config("codex", profile, project, f"http://127.0.0.1:{server.server_port}")
+                  env["TMPDIR"] = str(scratch)
+                  rows = list_hooks(env, project)
+                  assert len(rows) == 5 and {h["eventName"] for h in rows} == events, rows
+                  assert all(h["source"] == "project" and Path(h["sourcePath"]) == hookfile
+                             and h["command"] == command and h["trustStatus"] == "untrusted"
+                             and h["currentHash"].startswith("sha256:") for h in rows), rows
+                  with (profile / "config.toml").open("a", encoding="utf-8") as config:
+                      for h in rows:
+                          config.write("[hooks.state." + json.dumps(h["key"]) + "]\nenabled = true\ntrusted_hash = " + json.dumps(h["currentHash"]) + "\n")
+                  trusted = list_hooks(env, project)
+                  assert {h["key"]: h["currentHash"] for h in rows} == {h["key"]: h["currentHash"] for h in trusted}, trusted
+                  assert all(h["trustStatus"] == "trusted" and h["enabled"] for h in trusted), trusted
+                  print("Reviewed and trusted five exact project hook commands", flush=True)
+                  worker = threading.Thread(target=server.serve_forever, daemon=True)
+                  worker.start()
+                  plan, second = native.scenario(project), native.scenario(project, second=True)
+                  args = ["--json", "-m", "gpt-5", "-c", 'model_provider="fixture"', "-c",
+                          'approval_policy="never"', "-s", "workspace-write"]
+                  try:
+                      server.plan = iter(plan)
+                      session = native.run_cli(executable, ["exec", *args, "实现小计折扣功能，并运行行为测试。"], env, project, native.CONCISE)
+                      assert server.stage == len(plan), server.stage
+                      server.plan = iter(second)
+                      native.run_cli(executable, ["exec", "resume", session, *args, "第二轮需求：把折扣改成六折，并重新验收。"], env, project, native.SECOND)
+                      assert server.stage == len(plan) + len(second), server.stage
+                      assert "return value * 0.6" in (project / "app.py").read_text(encoding="utf-8")
+                      print("PASS: native Stop rejected early completion and accepted verified completion in both turns; exact project hook, no capture wrapper.")
+                  finally:
+                      server.shutdown()
+                      worker.join()
+          PY
