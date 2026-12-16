@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import adapter
 import kotlin_verify
+import swift_verify
 import session_state as ss
 
 
@@ -31,6 +32,25 @@ class HooksAdapterTest(unittest.TestCase):
         p = ss.state_file_path(self.sid)
         if p.exists():
             p.unlink()
+
+    def test_swift_package_scope_requires_a_direct_test_target(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Package.swift").touch()
+            routes = adapter.engineering.route_files(adapter.engineering.scope_for(root, ("Sources/A.swift",)))
+            self.assertEqual(routes, ("backend/README.md", "backend/swift/README.md"))
+            self.assertFalse(adapter.is_source("Package.swift"))
+            targets = [
+                {"name": "A", "c99name": "A", "path": "Sources", "sources": ["A.swift"], "type": "library"},
+                {"name": "TestA", "c99name": "TestA", "path": "Tests", "sources": ["TestA.swift"],
+                 "type": "test", "target_dependencies": ["A"]},
+            ]
+            swift_verify.scope(root, [root / "Sources/A.swift"], targets, {"TestA.behavior()"})
+            with self.assertRaisesRegex(ValueError, "directly depends"):
+                swift_verify.scope(root, [root / "Sources/A.swift"],
+                                   [targets[0], targets[1] | {"target_dependencies": []}], {"TestA.behavior()"})
+            with self.assertRaisesRegex(ValueError, "each SwiftPM test target"):
+                swift_verify.scope(root, [root / "Sources/A.swift"], targets, {"Other.behavior()"})
 
     def test_c_and_cpp_routes_and_receipts_stay_separate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
