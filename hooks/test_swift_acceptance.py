@@ -89,7 +89,9 @@ def acceptance(root):
         good = tests.read_text()
         for bad, expected in (
             (good.replace("@Test func structuredChild", "@Test(.disabled()) func structuredChild"),
-             "incomplete, skipped, or failing"),
+             "Swift Testing recorded an issue or skipped a test"),
+            (good.replace("#expect(cancelled)", 'withKnownIssue("fixture issue") { #expect(!cancelled) }'),
+             "Swift Testing recorded an issue or skipped a test"),
             ("import Testing\n", "expected complete, unambiguous and nonempty"),
         ):
             tests.write_text(bad)
