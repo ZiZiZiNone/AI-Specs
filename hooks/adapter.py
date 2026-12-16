@@ -25,6 +25,7 @@ from urllib.request import url2pathname
 
 import dotnet_verify
 import kotlin_verify
+import ruby_verify
 from verification_inputs import fingerprint
 import engineering
 import session_state as ss
@@ -909,7 +910,7 @@ def dotnet_verification_kind(args, root: Path, state: dict[str, Any]) -> str | N
     return kind if paths and set(passed_sources) == paths else None
 
 
-SCOPED_RUNNERS = {"cpp_verify.py": "cpp", "c_verify.py": "c", "kotlin_verify.py": "kotlin", "swift_verify.py": "swift"}
+SCOPED_RUNNERS = {"cpp_verify.py": "cpp", "c_verify.py": "c", "kotlin_verify.py": "kotlin", "swift_verify.py": "swift", "ruby_verify.py": "ruby"}
 
 
 def scoped_arguments(command):
@@ -926,13 +927,14 @@ def scoped_requirement(root, project, state):
     if engineering.project_boundary(project.language, project.root, root) != project.root:
         return None
     try:
-        if project.language == "kotlin":
-            path = project.root / kotlin_verify.DECLARATION
+        if project.language in {"kotlin", "ruby"}:
+            runner = kotlin_verify if project.language == "kotlin" else ruby_verify
+            path = project.root / runner.DECLARATION
             ws = state["workspace"]
             if path.is_symlink() or not path.is_file() or not ws or not ws["base"]:
                 return None
             initial = worktree.baseline_file(ws["root"], ws["base"], path)
-            if initial != path.read_bytes() or json.loads(initial) != kotlin_verify.PROFILE:
+            if initial != path.read_bytes() or json.loads(initial) != runner.PROFILE:
                 return None
         return f"test:{project.language}:{project.root}@{fingerprint(root)}"
     except (OSError, ValueError, subprocess.SubprocessError):
@@ -1027,7 +1029,7 @@ def is_behavior_test(kind: str) -> bool:
 
 
 def invalid_verification(kind: str, output: str, command: str = "") -> bool:
-    if kind.startswith(("test:cpp:", "test:c:", "test:kotlin:", "test:swift:")):
+    if kind.startswith(("test:cpp:", "test:c:", "test:kotlin:", "test:swift:", "test:ruby:")):
         args = scoped_arguments(command)
         if not args or kind.split(":")[1] != args[0]:
             return True
@@ -1203,9 +1205,10 @@ def required_checks(ctx: dict[str, Any], state: dict[str, Any]) -> dict[str, str
         if project.language in SCOPED_RUNNERS.values():
             kind = scoped_requirement(root, project, state)
             runtime = {"c": "CMake / CTest", "cpp": "CMake / CTest",
-                       "kotlin": "Kotlin/JVM 直接 JUnit", "swift": "SwiftPM / Swift Testing"}[project.language]
+                       "kotlin": "Kotlin/JVM 直接 JUnit", "swift": "SwiftPM / Swift Testing", "ruby": "Ruby / Minitest"}[project.language]
+            action = "完整测试" if project.language == "ruby" else "构建和完整测试"
             required[kind or project.receipt("scope")] = (
-                f"{label} 的全新 {runtime} 构建和完整测试" if kind else
+                f"{label} 的全新 {runtime} {action}" if kind else
                 f"{label} 的 {runtime} 项目归属和可验证的 Git 工作区")
             continue
         if project.language == "dotnet":
@@ -1297,7 +1300,7 @@ def handle_stop(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, s
     if "spec" in passed and Path(ctx["cwd"]).resolve() == SPEC_ROOT:
         # The repository-wide gate does not run the scoped .NET, C++, or Kotlin verifier.
         passed.update(kind for kind in required if
-                      (is_behavior_test(kind) and not kind.startswith(("test:dotnet:", "test:cpp:", "test:c:", "test:kotlin:", "test:swift:")))
+                      (is_behavior_test(kind) and not kind.startswith(("test:dotnet:", "test:cpp:", "test:c:", "test:kotlin:", "test:swift:", "test:ruby:")))
                       or kind.startswith("syntax:php:"))
     missing = [label for kind, label in required.items() if kind not in passed]
     if dirty and (missing or not checks_verified) and not (unverified or state["cancelled"] or sins.has_permission_handoff(reply)):
