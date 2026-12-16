@@ -1,0 +1,180 @@
+name: AI-Specs 32 native scoped Kotlin JVM acceptance
+on:
+  push:
+    branches: [verify/ai-specs-kotlin-gradle-20261217]
+    paths: [.github/workflows/ai-specs-kotlin-native-once.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          path: fixture source
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 426e9e6632c3a12ea381eaec07b8acc323ecb52c
+          persist-credentials: false
+          path: spec source
+      - name: Install fixed Codex CLI and Gradle
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/codex-cli" --no-audit --no-fund @openai/codex@0.172.0-alpha.2
+          "$RUNNER_TEMP/codex-cli/node_modules/.bin/codex" --version
+          cd "$RUNNER_TEMP"
+          url=https://services.gradle.org/distributions/gradle-8.14.3-bin.zip
+          curl -fsSL --retry 1 "$url" -o gradle.zip
+          curl -fsSL --retry 1 "$url.sha256" -o gradle.sha
+          hash=$(cat gradle.sha)
+          [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+          echo "$hash  gradle.zip" | sha256sum -c
+          unzip -q gradle.zip
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >>"$GITHUB_ENV"
+          printf '%s\n' "$RUNNER_TEMP/gradle-8.14.3/bin" "$JAVA_HOME_21_X64/bin" >>"$GITHUB_PATH"
+      - name: Preflight standard Codex sandbox
+        run: timeout 25s "$RUNNER_TEMP/codex-cli/node_modules/.bin/codex" sandbox --permission-profile :read-only -- /bin/true
+      - name: Run exact draft with reviewed native project hooks
+        shell: bash
+        env:
+          PYTHONPATH: ${{ github.workspace }}/spec source/hooks
+        run: |
+          set -euo pipefail
+          test "$(git -C "$GITHUB_WORKSPACE/spec source" rev-parse HEAD)" = 426e9e6632c3a12ea381eaec07b8acc323ecb52c
+          python3 - "$RUNNER_TEMP/codex-cli/node_modules/.bin/codex" <<'PY'
+          """Temporary Ubuntu 22.04 acceptance of AI-Specs draft #32 with real Codex."""
+          import json, os, shlex, shutil, subprocess, sys, tempfile, threading
+          from pathlib import Path
+          import test_native as native
+          
+          exe = sys.argv[1]
+          expected = "已验证：当前 Kotlin/JVM 项目通过两项行为测试。"
+          
+          def hooks_list(env, project):
+              reqs = [
+                  {"id":1,"method":"initialize","params":{"clientInfo":{"name":"acceptance","version":"1"}}},
+                  {"method":"initialized","params":{}},
+                  {"id":2,"method":"hooks/list","params":{"cwds":[str(project)]}},
+              ]
+              proc = subprocess.Popen([exe,"app-server","--stdio"],cwd=project,env=env,
+                                      stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True)
+              timer=threading.Timer(20,proc.kill)
+              timer.start()
+              try:
+                  proc.stdin.write("".join(json.dumps(r)+"\n" for r in reqs))
+                  proc.stdin.flush()
+                  for line in proc.stdout:
+                      msg=json.loads(line)
+                      if msg.get("id")==2:
+                          group,=msg["result"]["data"]
+                          assert not group["errors"],group["errors"]
+                          return group["hooks"]
+                  raise RuntimeError("no hooks/list response")
+              finally:
+                  timer.cancel()
+                  proc.terminate()
+                  proc.wait(timeout=5)
+          
+          class Provider(native.FixtureProvider):
+              def do_POST(self):
+                  request=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                  if "/count_tokens" in self.path:
+                      self.send_json(200,{"input_tokens":1})
+                      return
+                  phase=self.server.stage
+                  if phase>=len(self.server.plan):
+                      self.send_json(400,{"error":{"message":"native fixture sequence exhausted"}})
+                      return
+                  text, command=self.server.plan[phase]
+                  if phase==self.server.final_stage:
+                      prior=[r for r in request.get("input",[]) if isinstance(r,dict)
+                             and r.get("type")=="function_call_output" and r.get("call_id")==f"call_{phase-1}"]
+                      assert len(prior)==1,"controlled command did not produce a native tool response"
+                      obj=prior[0]["output"]
+                      rc=native.adapter.CODEX_EXIT_RE.match(obj) or native.adapter.CODEX_SHELL_EXIT_RE.match(obj)
+                      assert rc and int(rc[1])==0,obj[-1000:]
+                      lines=[line for line in obj.splitlines() if line.startswith("KOTLIN-RECEIPT ")]
+                      assert len(lines)==1,obj[-1000:]
+                      receipt=json.loads(lines[0].split(" ",1)[1])
+                      assert receipt["project"]==".",receipt
+                      assert receipt["sources"]==["src/main/kotlin/Orders.kt"] and receipt["executed"]==2,receipt
+                      print("PASS: real Codex shell returned the current fresh Gradle receipt (2/2)",flush=True)
+                  self.server.stage+=1
+                  self.send_response(200)
+                  self.send_header("Content-Type","text/event-stream")
+                  self.send_header("Connection","close")
+                  self.end_headers()
+                  self.codex_reply(request,phase,text,command)
+          
+          def run(root,*args,env=None):
+              subprocess.run(args,cwd=root,env=env,check=True,timeout=120)
+          
+          with tempfile.TemporaryDirectory(prefix="ai-specs-native-kotlin ",dir=Path.cwd()) as t:
+              scratch=Path(t)
+              project=scratch/"example project"
+              profile=scratch/"profile"
+              project.mkdir()
+              profile.mkdir()
+              fixture = Path(os.environ["GITHUB_WORKSPACE"]) / "fixture source" / "verify-kotlin"
+              shutil.copytree(fixture, project, dirs_exist_ok=True)
+              (project/"gradle.properties").write_text("kotlin.compiler.execution.strategy=in-process\n")
+              (project/".gitignore").write_text(".native-temp/\n.native-cache/\nbuild/\n.gradle/\n.kotlin/\n")
+              mutable=project/".native-temp"
+              mutable.mkdir()
+              var = {"GRADLE_USER_HOME": str(project/".native-cache")}
+              run(project,"gradle","--no-daemon","--console=plain","test",env=os.environ|var)
+              spec=native.adapter.SPEC_ROOT
+              (project/"AGENTS.md").write_text(f"项目使用 AI-Specs；规范根目录：{spec}。\n",encoding="utf-8")
+              (project/"revise.py").write_text(
+                  "from pathlib import Path\np=Path('src/main/kotlin/Orders.kt')\np.write_text(p.read_text()+'\\n// Native acceptance\\n')\n",
+                  encoding="utf-8")
+              native.configure_hooks("codex",scratch,project)
+              run(project,"git","init","-q")
+              run(project,"git","add",".")
+              run(project,"git","-c","user.name=Fixture","-c","user.email=fixture@invalid","commit","-qm","fixture baseline")
+              plan=[(None, f"{native.adapter.entry_command('engineering')} {path}")
+                    for path in native.adapter.rule_paths("engineering",str(project),("src/main/kotlin/Orders.kt",))]
+              plan += [
+                  ("本轮修复 Kotlin 订单计算并以测试结果验收。","python3 revise.py"),
+                  ("Kotlin 订单计算已交付。",None),
+                  (None,shlex.join(["python3",str(spec/"hooks/kotlin_verify.py"),"--root",str(project),"--project",
+                                    ".","src/main/kotlin/Orders.kt"])),
+                  (expected,None),
+              ]
+              with native.ThreadingHTTPServer(("127.0.0.1",0),Provider) as srv:
+                  srv.project,srv.stage,srv.plan,srv.final_stage=project,0,plan,len(plan)-1
+                  env,_=native.cli_config("codex",profile,project,f"http://127.0.0.1:{srv.server_port}")
+                  env.update(var)
+                  env["TMPDIR"]=str(mutable)
+                  hookfile=project/".codex/hooks.json"
+                  desired='python3 "'+str(scratch/"capture.py")+'" --codex'
+                  initial=hooks_list(env,project)
+                  assert len(initial)==5 and {h["eventName"] for h in initial}=={"sessionStart","userPromptSubmit","preToolUse","postToolUse","stop"},initial
+                  assert all(h["source"]=="project" and Path(h["sourcePath"])==hookfile
+                             and h["command"]==desired and h["trustStatus"]=="untrusted"
+                             and h["currentHash"].startswith("sha256:") for h in initial),initial
+                  with (profile/"config.toml").open("a",encoding="utf-8") as conf:
+                      for h in initial:
+                          conf.write("[hooks.state."+json.dumps(h["key"])+"]\nenabled = true\ntrusted_hash = "+json.dumps(h["currentHash"])+"\n")
+                  reviewed=hooks_list(env,project)
+                  assert {h["key"]:h["currentHash"] for h in initial}=={h["key"]:h["currentHash"] for h in reviewed}
+                  assert all(h["enabled"] and h["trustStatus"]=="trusted" for h in reviewed)
+                  worker=threading.Thread(target=srv.serve_forever,daemon=True)
+                  worker.start()
+                  try:
+                      native.run_cli(exe,["exec","--json","-s","workspace-write","-m","gpt-5","-c",'model_provider="fixture"',
+                                          "-c",'approval_policy="never"',"修复 Kotlin 订单计算并运行现有测试。"],
+                                     env,project,expected)
+                      assert srv.stage==len(plan),srv.stage
+                  finally:
+                      srv.shutdown()
+                      worker.join()
+              rows=[json.loads(line) for line in (scratch/"events.jsonl").read_text().splitlines()]
+              stops=[(code,why) for event,code,why in rows if event=="Stop"]
+              assert [code for code,_ in stops]==[2,0],stops
+              assert "FINAL-GATE" in stops[0][1] and "Kotlin/JVM" in stops[0][1],stops
+              print("PASS: native Stop blocked absent evidence, then allowed current receipt; exact reviewed hooks",flush=True)
+          PY
