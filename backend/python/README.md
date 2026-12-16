@@ -4,6 +4,8 @@
 
 承接 `backend/rules/core-principles.md`（`BE-101` 至 `BE-108`），适用于 FastAPI / Django / 数据与 AI 服务后端。
 
+只在修改近似数值汇总时，参考 [浮点求和验收](../patterns/floating-point-sum.md)。
+
 ## 目录索引
 - `backend/python/structure.md`：分层目录与 `Protocol` 依赖倒置
 - `backend/python/style.md`：类型注解（mypy strict）、Ruff 风格与 `dataclass(frozen=True)`
