@@ -94,6 +94,9 @@ def acceptance(root):
         for content, expected in (
             (valid_test.replace("@Test fun canceledLoadNeverWrites", "@org.junit.Ignore @Test fun canceledLoadNeverWrites"),
              "JUNIT-EVIDENCE 1 1 0 expected=2"),
+            (valid_test.replace("val started = CompletableDeferred<Unit>()",
+                                "org.junit.Assume.assumeTrue(false)\n        val started = CompletableDeferred<Unit>()"),
+             "JUNIT-EVIDENCE 2 0 0 expected=2 assumptions=1"),
             ("class NoTests\n", "no JUnit tests found"),
         ):
             test.write_text(content)

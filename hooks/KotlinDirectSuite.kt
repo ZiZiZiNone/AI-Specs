@@ -22,8 +22,8 @@ fun main(args: Array<String>) {
     }
     val expected = candidates.sumOf { c -> c.methods.count { it.getAnnotation(Test::class.java) != null } }
     val actual = JUnitCore.runClasses(*candidates.toTypedArray())
-    println("JUNIT-EVIDENCE ${actual.runCount} ${actual.ignoreCount} ${actual.failureCount} expected=$expected")
-    if (!actual.wasSuccessful() || actual.runCount != expected || actual.ignoreCount != 0) {
+    println("JUNIT-EVIDENCE ${actual.runCount} ${actual.ignoreCount} ${actual.failureCount} expected=$expected assumptions=${actual.assumptionFailureCount}")
+    if (!actual.wasSuccessful() || actual.runCount != expected || actual.ignoreCount != 0 || actual.assumptionFailureCount != 0) {
         actual.failures.forEach(System.err::println)
         kotlin.system.exitProcess(1)
     }
