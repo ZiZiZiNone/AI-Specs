@@ -3,7 +3,13 @@
 路径基准：本文所有裸路径相对规范库根 `<SPEC_ROOT>` 解析。见 `<SPEC_ROOT>/README.md`「路径基准」。
 
 ## 规则
-- 严禁在异步任务中调用阻塞 I/O 或 CPU 密集计算（改用 `tokio::task::spawn_blocking`）；**严禁持有 `std::sync::MutexGuard` 跨越 `.await` 点**；使用 `CancellationToken` 实现优雅停机。
+- 异步任务优先用异步 I/O。只能调用同步库时，用 `tokio::task::spawn_blocking` 把阻塞工作移出异步执行器，并限制同时执行的数量。CPU 密集批处理也要限制并行度；不要把阻塞线程池当成无界的计算队列。
+- **严禁持有 `std::sync::MutexGuard` 跨越 `.await` 点**；先复制本次需要的数据或缩小锁的作用域，再等待 I/O。
+- 优雅停机先通知运行中的任务，再等关键资源清理。项目使用 `CancellationToken` 时，任务要主动监听信号。对已经开始的 `spawn_blocking`，取消等待、超时或调用 `JoinHandle::abort()` 都不能保证停止底层工作；让它检查协作退出信号，或使用同步驱动自身的超时。不能中止时，明确工作仍在进行，不把调用方返回当作已停。
+
+## 取消验收
+
+在任务已经开始后发出取消请求。分别确认等待方看到的结果、底层工作是否结束，以及资源是否释放。对已开始的阻塞工作，验证协作停止后确实返回，不能只断言已调用 `abort()`。见 [Tokio 阻塞任务说明](https://docs.rs/tokio/1.43.0/tokio/task/fn.spawn_blocking.html)。
 
 ## 检查清单
 - [ ] 生产路径零 `.unwrap()` / `.expect()`，零 `unsafe`
