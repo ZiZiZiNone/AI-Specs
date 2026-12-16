@@ -52,6 +52,26 @@ def executed(xml):
     return set(names)
 
 
+def check_events(path):
+    if not path.is_file():
+        raise ValueError("Swift Testing did not produce a fresh event stream")
+    kinds = []
+    for line in path.read_text().splitlines():
+        record = json.loads(line)
+        if record.get("version") != 0:
+            raise ValueError("unsupported Swift Testing event stream version")
+        if record["kind"] != "event":
+            continue
+        payload = record["payload"]
+        kind = payload["kind"]
+        if kind in {"issueRecorded", "testSkipped"} or payload.get("issue") is not None or any(
+                m.get("symbol") == "passWithKnownIssue" for m in payload.get("messages", [])):
+            raise ValueError("Swift Testing recorded an issue or skipped a test")
+        kinds.append(kind)
+    if kinds.count("runStarted") != 1 or kinds.count("runEnded") != 1:
+        raise ValueError("Swift Testing event stream is incomplete")
+
+
 def scope(root, changed, targets, tests):
     by_module = {item["c99name"] for item in targets if item["type"] == "test"}
     executed_modules = {name.split(".", 1)[0] for name in tests}
@@ -78,7 +98,10 @@ def verify(root, changed, out):
     base = [swift, "test", "--scratch-path", str(out / "build"), "--jobs", "2"]
     listed = command([*base, "list"], root, env).splitlines()
     planned = {line.strip() for line in listed if line.strip()}
-    command([*base, "--xunit-output", str(out / "full.xml")], root, env)
+    events = out / "current.events"
+    command([*base, "--event-stream-output-path", str(events), "--event-stream-version", "0",
+             "--xunit-output", str(out / "full.xml")], root, env)
+    check_events(events)
     actual = executed(out / "full-swift-testing.xml")
     if actual != planned or (out / "full.xml").exists():
         raise ValueError("discovery and executed suites differ, or XCTest is present")

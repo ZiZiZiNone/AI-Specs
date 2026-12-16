@@ -20,4 +20,4 @@
 python3 /path/to/spec/hooks/swift_verify.py --root "$PWD" --project Ownership Ownership/Sources/Ownership/Ownership.swift
 ```
 
-门禁从当前源码新建构建目录；比较发现的用例和实际执行结果。过期结果、筛选、零用例、跳过、缺工具或项目范围不符都不能通过。
+门禁从当前源码新建构建目录；比较发现的用例和实际执行结果。过期结果、筛选、零用例、跳过、已知问题、缺工具或项目范围不符都不能通过。
