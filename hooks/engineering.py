@@ -20,7 +20,7 @@ MARKERS = {
 }
 JS_SCRIPT_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".vue")
 SUFFIXES = {
-    ".go": "go", ".php": "php", ".py": "python", ".rs": "rust", ".java": "java",
+    ".go": "go", ".php": "php", ".py": "python", ".rs": "rust", ".java": "java", ".cs": "dotnet", ".csproj": "dotnet",
     **dict.fromkeys((*JS_SCRIPT_SUFFIXES, ".html", ".css", ".wxml", ".wxss", ".wxs"), "javascript"),
 }
 PHP_RUNNERS = ("test/run.php", "tests/run.php")
@@ -42,7 +42,7 @@ JS_ROUTES = (
 )
 LABELS = {
     "php": "PHP", "python": "Python", "go": "Go", "java": "Java",
-    "rust": "Rust", "javascript": "JS/TS",
+    "rust": "Rust", "javascript": "JS/TS", "dotnet": "C#/.NET",
 }
 
 
@@ -143,10 +143,30 @@ def migration_owner(folder: Path, root: Path) -> Project | None:
     return nearest_owners[0] if len(nearest_owners) == 1 else None
 
 
+def dotnet_project(path: Path, root: Path) -> Project:
+    """Passive candidate only. Compile membership is checked by the verifier."""
+    if path.suffix.casefold() == ".csproj" and path.is_file():
+        return Project("dotnet", path)
+    if path.is_file():
+        for folder in (path.parent, *path.parent.parents):
+            if not folder.is_relative_to(root):
+                break
+            try:
+                candidates = [p for p in folder.iterdir()
+                              if p.suffix.casefold() == ".csproj" and p.is_file() and not p.is_symlink()]
+            except OSError:
+                return Project("dotnet", root)
+            if candidates:
+                return Project("dotnet", candidates[0] if len(candidates) == 1 else root)
+    return Project("dotnet", root)
+
+
 def owner_for(path: Path, root: Path) -> Project | None:
     if not path.is_relative_to(root):
         return None
     if name := language(path):
+        if name == "dotnet":
+            return dotnet_project(path, root)
         return project_for(name, path.parent, root)
     if path.suffix.lower() == ".sql":
         return migration_owner(path.parent, root)
@@ -168,7 +188,10 @@ def projects_for(root: Path, paths: tuple[str, ...]) -> tuple[Project, ...]:
 
 def hinted_projects(folder: Path) -> tuple[Project, ...]:
     return tuple(Project(name, folder) for name, markers in MARKERS.items()
-                 if nearest(folder, folder, markers) is not None)
+                 if nearest(folder, folder, markers) is not None) + tuple(
+                     project for f in sorted(folder.glob("*.csproj"))
+                     if f.is_file() and not f.is_symlink()
+                     for project in (Project("dotnet", f),))
 
 
 def route_files(scope: dict[Project, tuple[Path, ...]]) -> tuple[str, ...]:
@@ -182,7 +205,7 @@ def route_files(scope: dict[Project, tuple[Path, ...]]) -> tuple[str, ...]:
 
 def selectable_files() -> tuple[str, ...]:
     roots = ("backend/README.md", "frontend/README.md")
-    stacks = [*(f"backend/{name}" for name in MARKERS if name != "javascript"),
+    stacks = ["backend/dotnet", *(f"backend/{name}" for name in MARKERS if name != "javascript"),
               *(route for _, route in JS_ROUTES)]
     return (*roots, *(f"{stack}/README.md" for stack in stacks),
             "backend/php/style.md", "backend/php/testing.md")

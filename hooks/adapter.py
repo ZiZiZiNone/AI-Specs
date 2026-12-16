@@ -23,6 +23,7 @@ from typing import Any
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
+import dotnet_verify
 import engineering
 import session_state as ss
 import worktree
@@ -841,6 +842,71 @@ def unittest_start(project: engineering.Project, state: dict[str, Any]) -> Path 
     return engineering.declared_unittest_start(project, original)
 
 
+def dotnet_arguments(command: str) -> tuple[Path, str, str, tuple[str, ...]] | None:
+    a = engineering.suite_arguments(command)
+    if (not a or len(a) < 9 or a[0] not in {"python3", "python"}
+            or not Path(a[1]).is_absolute() or Path(a[1]).resolve() != HOOKS_DIR / "dotnet_verify.py"
+            or a[2:7:2] != ["--root", "--owner", "--suite"]):
+        return None
+    if not Path(a[3]).is_absolute() or any(Path(v).is_absolute() or v.startswith("-") for v in (a[5], a[7], *a[8:])):
+        return None
+    return Path(a[3]).resolve(), a[5], a[7], tuple(a[8:])
+
+
+def dotnet_requirement(root: Path, project: Path, state: dict[str, Any]) -> tuple[Path, Path, str] | None:
+    ws = state["workspace"]
+    declaration = root / engineering.CHECKS_DECLARATION
+    try:
+        if project.suffix.lower() != ".csproj" or declaration.is_symlink() or not ws or not ws["base"]:
+            return None
+        prior = worktree.baseline_file(ws["root"], ws["base"], declaration)
+        if prior is None or declaration.read_bytes() != prior:
+            return None
+        pairs = json.loads(prior)["dotnet"]
+        if not isinstance(pairs, dict):
+            return None
+        selected = []
+        for owner, suite in pairs.items():
+            if not isinstance(suite, str) or Path(owner).is_absolute() or Path(suite).is_absolute():
+                return None
+            o = (root / owner).resolve()
+            t = (root / suite).resolve()
+            if project not in (o, t):
+                continue
+            if o == t:
+                return None
+            selected.append((dotnet_verify.scoped(root, owner, ".csproj"),
+                             dotnet_verify.scoped(root, suite, ".csproj")))
+        if len(selected) != 1:
+            return None
+        owner, suite = selected[0]
+        # Each member must be uniquely paired, not just the changed project.
+        if sum((root / k).resolve() in (owner, suite) or (root / v).resolve() in (owner, suite)
+               for k, v in pairs.items()) != 1:
+            return None
+        digest = dotnet_verify.fingerprint(root)
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+        return None
+    return owner, suite, f"test:dotnet:{owner}@{digest}"
+
+
+def dotnet_verification_kind(args, root: Path, state: dict[str, Any]) -> str | None:
+    arg_root, owner, suite, passed_sources = args
+    if arg_root != root:
+        return None
+    owner_path = (root / owner).resolve()
+    required = dotnet_requirement(root, owner_path, state)
+    if not required:
+        return None
+    o, t, kind = required
+    if owner != o.relative_to(root).as_posix() or suite != t.relative_to(root).as_posix():
+        return None
+    scope = engineering.scope_for(root, tuple(state["dirty_files"]))
+    paths = {p.relative_to(root).as_posix() for project in (o, t)
+             for p in scope.get(engineering.Project("dotnet", project), ())}
+    return kind if paths and set(passed_sources) == paths else None
+
+
 def verification_kind(ctx: dict[str, Any], state: dict[str, Any]) -> str | None:
     cmd = ctx["command"].strip()
     if SHELL_CONTROL_RE.search(cmd) or NON_VERIFY_ARGS_RE.search(cmd):
@@ -857,6 +923,8 @@ def verification_kind(ctx: dict[str, Any], state: dict[str, Any]) -> str | None:
             return None
         cmd = f"{selected[1].split()[0]} {selected[5]}"
     root = workspace_root(ctx, state)
+    if (args := dotnet_arguments(cmd)) is not None:
+        return dotnet_verification_kind(args, root, state) if cwd == root else None
     if not cwd.is_relative_to(root):
         return None
     if lint := PHP_LINT_RE.fullmatch(cmd):
@@ -911,6 +979,20 @@ def is_behavior_test(kind: str) -> bool:
 
 
 def invalid_verification(kind: str, output: str, command: str = "") -> bool:
+    if kind.startswith("test:dotnet:"):
+        args = dotnet_arguments(command)
+        records = re.findall(r"(?m)^DOTNET-RECEIPT (\{[^\r\n]*\})\r?$", output)
+        if not args or len(records) != 1:
+            return True
+        _, owner, suite, sources = args
+        try:
+            r = json.loads(records[0])
+            executed = r.get("executed")
+            return not (type(executed) is int and executed > 0 and r.get("owner") == owner
+                        and r.get("suite") == suite and r.get("sources") == sorted(set(sources))
+                        and r.get("fingerprint") == kind.rsplit("@", 1)[1])
+        except (ValueError, AttributeError):
+            return True
     if kind.startswith("test:java:") and engineering.maven_test_scope(command):
         clean = re.sub(r"\x1b\[[0-9;]*m", "", output)
         rows = re.findall(r"(?m)^\[INFO\] Tests run: (\d+), Failures: (\d+), Errors: (\d+), Skipped: (\d+)\b", clean)
@@ -1054,6 +1136,13 @@ def required_checks(ctx: dict[str, Any], state: dict[str, Any]) -> dict[str, str
     scope = engineering.scope_for(root, paths)
     for project in scope:
         label = "当前项目" if project.root == root else project.root.relative_to(root).as_posix()
+        if project.language == "dotnet":
+            check = dotnet_requirement(root, project.root, state)
+            if check is None:
+                required[project.receipt("scope")] = f"{label} 的 .NET 项目归属、已提交测试项目声明和有效工作区"
+            else:
+                required[check[2]] = f"{check[0].relative_to(root).as_posix()} ↔ {check[1].relative_to(root).as_posix()} 的 .NET 有效范围测试"
+            continue
         required[project.receipt("test")] = f"{label} 的 {engineering.LABELS[project.language]} 行为测试"
         if project.language == "python" and unittest_start(project, state) is None:
             required[project.receipt("suite-declaration")] = f"{label} 已确认、未变更的 Python 测试入口声明"
@@ -1134,7 +1223,10 @@ def handle_stop(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, s
     required = required_checks(ctx, state) if dirty and not state["cancelled"] else {}
     passed = {kind for kind, code in evidence if code == 0}
     if "spec" in passed and Path(ctx["cwd"]).resolve() == SPEC_ROOT:
-        passed.update(kind for kind in required if is_behavior_test(kind) or kind.startswith("syntax:php:"))
+        # The repository-wide gate does not install/run the .NET fixture.
+        passed.update(kind for kind in required if
+                      (is_behavior_test(kind) and not kind.startswith("test:dotnet:"))
+                      or kind.startswith("syntax:php:"))
     missing = [label for kind, label in required.items() if kind not in passed]
     if dirty and (missing or not checks_verified) and not (unverified or state["cancelled"] or sins.has_permission_handoff(reply)):
         need = "、".join(missing) if missing else "通过的验证记录"
