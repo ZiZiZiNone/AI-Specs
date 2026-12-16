@@ -7,7 +7,7 @@
 1. **所有 goroutine 必须有明确退出条件**：启动 goroutine 前必须确定其退出信号（`ctx.Done()` 或关闭 channel），严禁“发后即忘（fire-and-forget）”导致 goroutine 泄漏。
 2. **并发编排优先 `errgroup.WithContext`**：多路并发查询/聚合使用 `errgroup`，并通过 `g.SetLimit(n)` 限制最大并发度，防止瞬时扇出打垮下游。
 3. **显式超时与上下文传递**：`context.Context` 永远作为函数第一参数（不存入 struct），跨层与跨 I/O 完整透传；进入长耗时操作前检查 `ctx.Err()`。
-4. **共享可变状态防护**：共享 Map/缓存必须使用 `sync.RWMutex` / `sync.Mutex` 或 `singleflight.Group` 保护；锁临界区内严禁执行网络或磁盘 I/O。
+4. **共享状态和同键去重是两件事**：跨 goroutine 读写普通 map 时，用同一把锁保护所有读写，或让一个 goroutine 独占它。默认用 `sync.Mutex`；只有同负载实测表明读锁并行有收益，再用 `sync.RWMutex`。保护 map 的锁内不执行网络或磁盘 I/O。若只需合并进行中的同键加载，可在锁外用 `singleflight.Group`（见 [Go API](https://pkg.go.dev/golang.org/x/sync/singleflight)）；不同键仍可同时执行，完成后它不缓存结果，不能替代 map 的锁。
 5. **跨请求数据竞争防护**：进程内锁不能替代数据库并发控制；多实例并发写同一业务记录必须遵循 `backend/patterns/concurrency-locking.md`（行锁/原子更新/乐观锁）。
 6. **竞态检测必过**：核心并发包提交前必须通过 `go test -race ./...`。
 
@@ -15,4 +15,4 @@
 
 - [ ] 每个新启 goroutine 均有可验证的退出路径，无泄漏风险
 - [ ] 并发扇出有上限（`SetLimit` / Worker Pool），无无界开协程
-- [ ] 所有 I/O 与锁操作不混用，核心测试通过 `go test -race ./...`
+- [ ] 共享 map 用同键和不同键并发读写验证结果，并通过 `go test -race ./...`；如用了同键去重，另验重叠请求只加载一次、完成后的新请求仍能加载
