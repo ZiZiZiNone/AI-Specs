@@ -67,6 +67,31 @@ class HooksAdapterTest(unittest.TestCase):
             (Path(tmp) / "package.json").write_text('{"name":"vue-react-next-express-training"}', encoding="utf-8")
             self.assertEqual(adapter.detect_stacks(tmp), [])
 
+    def test_dotnet_routing_matches_changed_csharp_not_unrelated_python(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "App.csproj").touch()
+            (root / "Order.cs").touch()
+            self.assertIn("backend/dotnet/README.md", adapter.rule_paths("engineering", tmp, ("Order.cs",)))
+            self.assertNotIn("backend/dotnet/README.md", adapter.rule_paths("engineering", tmp, ("worker.py",)))
+            self.assertEqual(adapter.engineering.projects_for(root, ("Order.cs",))[0].root, root / "App.csproj")
+            (root / "Second.csproj").touch()
+            self.assertEqual(adapter.engineering.projects_for(root, ("Order.cs",))[0].root, root)
+
+    def test_dotnet_receipt_requires_visible_matching_nonempty_evidence(self) -> None:
+        entry = adapter.HOOKS_DIR / "dotnet_verify.py"
+        cmd = f'python3 "{entry}" --root "/workspace" --owner "A.csproj" --suite "A.Tests.csproj" "Order.cs"'
+        kind = "test:dotnet:/workspace/A.csproj@fingerprint"
+        data = dict(owner="A.csproj", suite="A.Tests.csproj", sources=["Order.cs"],
+                    fingerprint="fingerprint", executed=2)
+        encode = lambda value: "DOTNET-RECEIPT " + json.dumps(value)
+        self.assertFalse(adapter.invalid_verification(kind, encode(data), cmd))
+        for overwrite in (dict(executed=0), dict(fingerprint="old"), dict(sources=["Elsewhere.cs"]),
+                          dict(suite="Other.Tests.csproj")):
+            self.assertTrue(adapter.invalid_verification(kind, encode(data | overwrite), cmd))
+        self.assertTrue(adapter.invalid_verification(kind, "Passed: 2", cmd))
+        self.assertIsNone(adapter.dotnet_arguments(cmd.replace("--owner", "--filter")))
+
     def test_js_compiler_config_does_not_hide_package_or_create_a_second_suite(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
