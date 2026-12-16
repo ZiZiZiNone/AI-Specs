@@ -196,6 +196,6 @@ jobs:
               rows=[json.loads(line) for line in (scratch/"events.jsonl").read_text().splitlines()]
               stops=[(code,why) for event,code,why in rows if event=="Stop"]
               assert [code for code,_ in stops]==[2,0],stops
-              assert "FINAL-GATE" in stops[0][1] and "Ruby/Minitest" in stops[0][1],stops
+              assert "FINAL-GATE" in stops[0][1] and "Ruby / Minitest 完整测试" in stops[0][1],stops
               print("PASS: native Stop blocked absent evidence, then allowed current receipt; exact reviewed hooks",flush=True)
           PY
