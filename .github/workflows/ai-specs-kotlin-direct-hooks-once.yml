@@ -84,6 +84,28 @@ jobs:
                   proc.wait(timeout=5)
           
           class Provider(native.FixtureProvider):
+              def codex_reply(self, request, stage, text, command):
+                  response = {"id": f"resp_{stage}", "model": request["model"], "status": "completed",
+                              "output": [], "usage": {"input_tokens": 10, "output_tokens": 4, "total_tokens": 14}}
+                  items = []
+                  if text:
+                      phase = "commentary" if command else "final_answer"
+                      items.append({"id": f"msg_{stage}", "type": "message", "role": "assistant", "phase": phase,
+                                    "status": "completed", "content": [{"type": "output_text", "text": text, "annotations": []}]})
+                  if command:
+                      tool = next(item for item in request["tools"] if item.get("name") in ("exec_command", "shell_command"))
+                      fields = tool["parameters"]["properties"]
+                      args = {"cmd" if "cmd" in fields else "command": command, "workdir": str(self.server.project)}
+                      if "yield_time_ms" in fields:
+                          args["yield_time_ms"] = 30000
+                      items.append({"id": f"fc_{stage}", "call_id": f"call_{stage}", "type": "function_call",
+                                    "name": tool["name"], "arguments": json.dumps(args), "status": "completed"})
+                  self.event("response.created", response={**response, "status": "in_progress"})
+                  for index, item in enumerate(items):
+                      self.event("response.output_item.added", output_index=index, item=item)
+                      self.event("response.output_item.done", output_index=index, item=item)
+                  self.event("response.completed", response=response)
+
               def do_POST(self):
                   request=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                   if "/count_tokens" in self.path:
