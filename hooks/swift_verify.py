@@ -95,7 +95,8 @@ def verify(root, changed, out):
     env = os.environ | {"XDG_CACHE_HOME": str(out / "cache"), "XDG_CONFIG_HOME": str(out / "config"),
                         "CLANG_MODULE_CACHE_PATH": str(out / "cache" / "clang")}
     targets = graph(swift, root, env)
-    base = [swift, "test", "--scratch-path", str(out / "build"), "--jobs", "2"]
+    # Version-pinned SwiftPM compatibility path; do not disable sandboxing or retry failed suites.
+    base = [swift, "test", "--build-system", "native", "--scratch-path", str(out / "build"), "--jobs", "2"]
     listed = command([*base, "list"], root, env).splitlines()
     planned = {line.strip() for line in listed if line.strip()}
     events = out / "current.events"
