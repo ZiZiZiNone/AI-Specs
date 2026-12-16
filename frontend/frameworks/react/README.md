@@ -8,7 +8,7 @@
 - `frontend/frameworks/react/component.md`：Server/Client 组件边界、受控组件与 `FE-102` 解耦
 - `frontend/frameworks/react/hooks.md`：自定义 Hook、`useEffect` 清理 `AbortController` 与防闭包过期
 - `frontend/frameworks/react/state.md`：URL 单一数据源、TanStack Query 与 Zustand 归属边界
-- `frontend/frameworks/react/router.md`：路由鉴权单飞守卫与错误边界（ErrorBoundary）
+- `frontend/frameworks/react/router.md`：路由加载、不可用提示和渲染错误恢复
 - `frontend/frameworks/react/testing.md`：纯逻辑单测与 Testing Library 行为测试
 - `frontend/frameworks/react/nextjs/README.md`：Next.js App Router / Server Actions 安全与缓存约束
 - `frontend/frameworks/react/test/`：零依赖可运行参考切片（`tsc --noEmit` + `check-import-path.py` + `node --test`）
