@@ -37,6 +37,7 @@
 | C++（CMake / CTest 窄范围） | [C++](cpp/README.md) | 不适用 | [构建与行为验收](cpp/README.md#怎样确认) |
 | C（CMake / CTest 窄范围） | [C](c/README.md) | 不适用 | [行为验收](c/README.md#怎样确认) |
 | Kotlin/JVM（直接 JUnit 4 窄范围） | [Kotlin/JVM](kotlin/README.md) | 不适用 | [行为验收](kotlin/README.md#怎样确认) |
+| Dart（Linux 独立 VM 套件） | [Dart](dart/README.md) | 不适用 | [行为验收](dart/README.md#怎样确认) |
 | Ruby（Linux 独立 Minitest 窄范围） | [Ruby](ruby/README.md) | 不适用 | [行为验收](ruby/README.md#怎样确认) |
 | Swift（Linux SwiftPM / Swift Testing 窄范围） | [Swift](swift/README.md) | 不适用 | [行为验收](swift/README.md#怎样确认) |
 
