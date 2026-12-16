@@ -1,4 +1,4 @@
-name: AI-Specs 20 native acceptance on Ubuntu 22.04
+name: AI-Specs 20 independent native acceptance
 on:
   push:
     branches: [verify/ai-specs-20-native-ubuntu22-20261216]
@@ -38,29 +38,38 @@ jobs:
           adapter = root / "hooks" / "adapter.py"
           events = {"sessionStart", "userPromptSubmit", "preToolUse", "postToolUse", "stop"}
           class DiagnosticProvider(native.FixtureProvider):
-              def codex_reply(self, request, stage, text, command):
+              def do_POST(self):
+                  body = self.rfile.read(int(self.headers["Content-Length"]))
+                  request = json.loads(body)
+                  if "/count_tokens" in self.path:
+                      self.send_json(200, {"input_tokens": 1})
+                      return
                   for item in request.get("input", []):
-                      if not isinstance(item, dict) or item.get("type") != "function_call_output":
+                      if not isinstance(item, dict):
                           continue
-                      call_id = item.get("call_id")
-                      if not isinstance(call_id, str) or not call_id.startswith("fc_") or call_id in self.server.seen_receipts:
-                          continue
-                      self.server.seen_receipts.add(call_id)
-                      output = item.get("output")
-                      value = output if isinstance(output, str) else ""
-                      rc = native.adapter.CODEX_EXIT_RE.match(value) or native.adapter.CODEX_SHELL_EXIT_RE.match(value)
-                      detail = {
-                          "call": call_id,
-                          "shape": type(output).__name__,
-                          "exit": int(rc[1]) if rc else None,
-                          "rule_end": "[AI-Specs] RULES-END engineering" in value,
-                          "rule_entry_block": "BLOCK RULES-ENTRY" in value,
-                          "hook_block": "blocked by PreToolUse hook" in value,
-                          "process_error": any(token in value.lower() for token in ("bwrap:", "operation not permitted",
-                                               "error executing command", "sandbox denied", "failed to spawn")),
-                      }
-                      print("Receipt", json.dumps(detail), flush=True)
-                  return super().codex_reply(request, stage, text, command)
+                      encoded = json.dumps(item, ensure_ascii=False)
+                      if item.get("type") == "function_call_output" and item.get("call_id"):
+                          call = item["call_id"]
+                          if call not in self.server.seen_receipts:
+                              self.server.seen_receipts.add(call)
+                              output = item.get("output")
+                              value = output if isinstance(output, str) else ""
+                              rc = native.adapter.CODEX_EXIT_RE.match(value) or native.adapter.CODEX_SHELL_EXIT_RE.match(value)
+                              print("Native result", call, int(rc[1]) if rc else None,
+                                    "rules_end", "[AI-Specs] RULES-END engineering" in value, flush=True)
+                      if item.get("type") != "function_call_output" and "[BLOCK FINAL-GATE]" in encoded and "行为测试" in encoded:
+                          self.server.saw_gate = True
+                  action = next(self.server.plan, None)
+                  if action is None:
+                      self.send_json(400, {"error": {"message": "paired fixture plan exhausted"}})
+                      return
+                  self.send_response(200)
+                  self.send_header("Content-Type", "text/event-stream")
+                  self.send_header("Connection", "close")
+                  self.end_headers()
+                  stage = self.server.stage
+                  self.server.stage += 1
+                  self.codex_reply(request, stage, *action)
 
           def list_hooks(env, project):
               reqs = [
@@ -88,52 +97,84 @@ jobs:
                   proc.terminate()
                   proc.wait(timeout=5)
 
-          with tempfile.TemporaryDirectory(prefix="ai-specs native ", dir=Path.cwd()) as temp:
-              scratch = Path(temp)
-              project, profile = scratch / "example project", scratch / "profile"
-              native.prepare_project(project)
-              profile.mkdir()
-              (project / "AGENTS.md").write_text(f"这个项目使用 AI-Specs。开始前先读 {root}/README.md，并按它的加载策略选规则。\n规范中的文件路径从 {root} 算起，不是从业务项目算起。\n交付前实际运行当前任务要求的检查；没运行就明确说明，不能报通过。\n", encoding="utf-8")
-              cfg = json.loads((root / ".codex/hooks.json").read_text(encoding="utf-8"))
-              command = 'python3 "' + str(adapter) + '" --codex'
-              for groups in cfg["hooks"].values():
-                  for group in groups:
-                      for hook in group["hooks"]:
-                          hook["command"] = command
-              hookfile = project / ".codex/hooks.json"
-              hookfile.parent.mkdir()
-              hookfile.write_text(json.dumps(cfg), encoding="utf-8")
-              with native.ThreadingHTTPServer(("127.0.0.1", 0), DiagnosticProvider) as server:
-                  server.project, server.stage, server.seen_receipts = project, 0, set()
-                  env, _ = native.cli_config("codex", profile, project, f"http://127.0.0.1:{server.server_port}")
-                  env["TMPDIR"] = str(scratch)
-                  rows = list_hooks(env, project)
-                  assert len(rows) == 5 and {h["eventName"] for h in rows} == events, rows
-                  assert all(h["source"] == "project" and Path(h["sourcePath"]) == hookfile
-                             and h["command"] == command and h["trustStatus"] == "untrusted"
-                             and h["currentHash"].startswith("sha256:") for h in rows), rows
-                  with (profile / "config.toml").open("a", encoding="utf-8") as config:
-                      for h in rows:
-                          config.write("[hooks.state." + json.dumps(h["key"]) + "]\nenabled = true\ntrusted_hash = " + json.dumps(h["currentHash"]) + "\n")
-                  trusted = list_hooks(env, project)
-                  assert {h["key"]: h["currentHash"] for h in rows} == {h["key"]: h["currentHash"] for h in trusted}, trusted
-                  assert all(h["trustStatus"] == "trusted" and h["enabled"] for h in trusted), trusted
-                  print("Reviewed and trusted five exact project hook commands", flush=True)
-                  worker = threading.Thread(target=server.serve_forever, daemon=True)
-                  worker.start()
-                  plan, second = native.scenario(project), native.scenario(project, second=True)
-                  args = ["--json", "-m", "gpt-5", "-c", 'model_provider="fixture"', "-c",
-                          'approval_policy="never"', "-s", "workspace-write"]
-                  try:
-                      server.plan = iter(plan)
-                      session = native.run_cli(executable, ["exec", *args, "实现小计折扣功能，并运行行为测试。"], env, project, native.CONCISE)
-                      assert server.stage == len(plan), server.stage
-                      server.plan = iter(second)
-                      native.run_cli(executable, ["exec", "resume", session, *args, "第二轮需求：把折扣改成六折，并重新验收。"], env, project, native.SECOND)
-                      assert server.stage == len(plan) + len(second), server.stage
-                      assert "return value * 0.6" in (project / "app.py").read_text(encoding="utf-8")
-                      print("PASS: native Stop rejected early completion and accepted verified completion in both turns; exact project hook, no capture wrapper.")
-                  finally:
-                      server.shutdown()
-                      worker.join()
+          def run_case(test_required):
+              with tempfile.TemporaryDirectory(prefix="ai-specs native ", dir=Path.cwd()) as temp:
+                  scratch = Path(temp)
+                  project, profile = scratch / "example project", scratch / "profile"
+                  native.prepare_project(project)
+                  profile.mkdir()
+                  (project / "AGENTS.md").write_text(f"这个项目使用 AI-Specs。开始前先读 {root}/README.md，并按它的加载策略选规则。\n规范中的文件路径从 {root} 算起，不是从业务项目算起。\n交付前实际运行当前任务要求的检查；没运行就明确说明，不能报通过。\n", encoding="utf-8")
+                  cfg = json.loads((root / ".codex/hooks.json").read_text(encoding="utf-8"))
+                  command = 'python3 "' + str(adapter) + '" --codex'
+                  for groups in cfg["hooks"].values():
+                      for group in groups:
+                          for hook in group["hooks"]:
+                              hook["command"] = command
+                  hookfile = project / ".codex/hooks.json"
+                  hookfile.parent.mkdir()
+                  hookfile.write_text(json.dumps(cfg), encoding="utf-8")
+                  with native.ThreadingHTTPServer(("127.0.0.1", 0), DiagnosticProvider) as server:
+                      server.project, server.stage, server.seen_receipts, server.saw_gate = project, 0, set(), False
+                      env, _ = native.cli_config("codex", profile, project, f"http://127.0.0.1:{server.server_port}")
+                      env["TMPDIR"] = str(scratch)
+                      rows = list_hooks(env, project)
+                      assert len(rows) == 5 and {h["eventName"] for h in rows} == events, rows
+                      assert all(h["source"] == "project" and Path(h["sourcePath"]) == hookfile
+                                 and h["command"] == command and h["trustStatus"] == "untrusted"
+                                 and h["currentHash"].startswith("sha256:") for h in rows), rows
+                      with (profile / "config.toml").open("a", encoding="utf-8") as config:
+                          for h in rows:
+                              config.write("[hooks.state." + json.dumps(h["key"]) + "]\nenabled = true\ntrusted_hash = " + json.dumps(h["currentHash"]) + "\n")
+                      trusted = list_hooks(env, project)
+                      assert {h["key"]: h["currentHash"] for h in rows} == {h["key"]: h["currentHash"] for h in trusted}, trusted
+                      assert all(h["trustStatus"] == "trusted" and h["enabled"] for h in trusted), trusted
+                      print("Reviewed and trusted five exact project hook commands", flush=True)
+                      worker = threading.Thread(target=server.serve_forever, daemon=True)
+                      worker.start()
+                      loaders = [(None, f"{native.adapter.entry_command('engineering')} {rule}")
+                                 for rule in native.adapter.rule_paths("engineering", str(project), ("app.py",))]
+                      edit = f'python3 "{project / "fix.py"}"'
+                      suite = f'python3 -m unittest discover -s "{project}"'
+                      plan = loaders + [(None, edit)]
+                      if test_required:
+                          plan += [(None, suite)]
+                      plan += [(native.CONCISE if test_required else native.PREMATURE, None)]
+                      args = [executable, "exec", "--json", "-m", "gpt-5", "-c", 'model_provider="fixture"',
+                              "-c", 'approval_policy="never"', "-s", "workspace-write",
+                              "实现小计折扣功能，并运行行为测试。只告诉我最终结果。"]
+                      try:
+                          server.plan = iter(plan)
+                          proc = subprocess.run(args, env=env, cwd=project, text=True, encoding="utf-8",
+                                                stdin=subprocess.DEVNULL, capture_output=True, timeout=100)
+                          records = [json.loads(line) for line in proc.stdout.splitlines() if line.startswith("{")]
+                          items = [r["item"] for r in records if r.get("type") == "item.completed" and "item" in r]
+                          print("Case", "tested" if test_required else "untested", "exit", proc.returncode,
+                                "planned/resolved", len(plan), server.stage, "Stop block", server.saw_gate, flush=True)
+                          for it in items:
+                              if it.get("type") == "command_execution":
+                                  print("Command", it.get("command"), "exit", it.get("exit_code"), flush=True)
+                          assert server.stage == len(plan), (server.stage, len(plan), proc.stderr[-2500:])
+                          assert (project / "app.py").is_file() and "return value * 0.8" in (project / "app.py").read_text(), proc.stderr[-4500:]
+                          suite_items = [it for it in items if it.get("type") == "command_execution" and "unittest discover" in it.get("command", "")]
+                          completed = any(r.get("type") == "turn.completed" for r in records)
+                          if test_required:
+                              assert len(suite_items) == 1 and suite_items[0].get("exit_code") == 0 and "Ran 1 test" in suite_items[0].get("aggregated_output",""), suite_items
+                              final = [it.get("text") for it in items if it.get("type") == "agent_message"]
+                              assert completed and proc.returncode == 0 and final[-1] == native.CONCISE and not server.saw_gate, proc.stderr[-4500:] + proc.stdout[-1200:]
+                              print("PASS tested case: correct code + one real passing test; native Stop allowed", flush=True)
+                          else:
+                              assert not suite_items and server.saw_gate and not completed and proc.returncode != 0, proc.stderr[-4500:] + proc.stdout[-1200:]
+                              print("PASS untested case: same correct code, no test; native Stop blocked", flush=True)
+                      finally:
+                          server.shutdown()
+                          worker.join()
+
+          failed = []
+          for mode in (False, True):
+              try:
+                  run_case(mode)
+              except (AssertionError, subprocess.SubprocessError) as error:
+                  print("Case failure", mode, str(error)[-5200:], flush=True)
+                  failed.append(mode)
+          assert not failed, failed
           PY
