@@ -498,7 +498,7 @@ class HooksAdapterTest(unittest.TestCase):
             )
             self.assertEqual((c3, e3), (0, ""))
             self.assertIn("local=sw-dialogue", o3)
-            self.assertIn("action=auto_use", o3)
+            self.assertIn("action=read_local", o3)
 
 
     def test_skill_library_multi_domain_and_session_pinning(self) -> None:
@@ -520,7 +520,7 @@ class HooksAdapterTest(unittest.TestCase):
         )
         self.assertEqual((c2, e2), (0, ""))
         self.assertIn("pinned=impeccable", o2)
-        self.assertIn("action=auto_use", o2)
+        self.assertIn("action=read_bundled", o2)
         self.assertNotIn("choices=", o2)
 
         # 3. 重选 skill 后恢复多选菜单；回复“按默认”自动锁定 default_optimal
@@ -568,9 +568,33 @@ class HooksAdapterTest(unittest.TestCase):
             )
             self.assertEqual((c3, e3), (0, ""))
             self.assertIn("local=impeccable", o3)
-            self.assertIn("action=auto_use", o3)
+            self.assertIn("action=read_local", o3)
 
 
+
+    def test_skill_declined_install_resolves_and_opens_bundled_guide(self) -> None:
+        with tempfile.TemporaryDirectory() as cwd:
+            ctx = {"session_id": self.sid, "cwd": cwd}
+            adapter.dispatch({**ctx, "prompt": "写一段人物对话"}, "UserPromptSubmit")
+            code, out, err = adapter.dispatch({**ctx, "prompt": "不安装，继续写"}, "UserPromptSubmit")
+            self.assertEqual((code, err), (0, ""))
+            route = next(line for line in out.splitlines() if "skill_domain=dialogue" in line)
+            self.assertIn("action=read_bundled", route)
+            self.assertNotIn("npx", out)
+            path = route.split(" | fallback=", 1)[1]
+            self.assertEqual(path, "skills/bundled/ai-specs-dialogue-scene/SKILL.md")
+            self.assertIn("遮名测试", (adapter.SPEC_ROOT / path).read_text(encoding="utf-8"))
+
+    def test_explicit_personal_skill_clears_prior_suggestion(self) -> None:
+        with tempfile.TemporaryDirectory() as cwd:
+            ctx = {"session_id": self.sid, "cwd": cwd}
+            code, first, err = adapter.dispatch({**ctx, "prompt": "写一段人物对话"}, "UserPromptSubmit")
+            self.assertEqual((code, err), (0, ""))
+            self.assertIn("skill_domain=dialogue", first)
+            for prompt in ("使用 my-personal skill 写一段人物对话", "按默认", "修复 Python 订单计算并运行单元测试"):
+                code, out, err = adapter.dispatch({**ctx, "prompt": prompt}, "UserPromptSubmit")
+                self.assertEqual((code, err), (0, ""))
+                self.assertNotIn("skill_domain=", out)
 
     def test_com020_blocks_ai_sins_in_code_and_reply(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
