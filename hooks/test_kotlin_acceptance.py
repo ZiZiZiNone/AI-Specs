@@ -3,6 +3,7 @@ from pathlib import Path
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -42,7 +43,8 @@ def acceptance(root):
             tool_input = {"command": command, "workdir": str(root)}
             before = hook("PreToolUse", tool_name="Bash", tool_input=tool_input)
             assert before.returncode == 0, (before.stdout, before.stderr)
-            r = subprocess.run(args, cwd=root, env=environment or env, text=True, capture_output=True)
+            r = subprocess.run([sys.executable, *args[1:]], cwd=root, env=environment or env,
+                               text=True, capture_output=True)
             h = hook("PostToolUse", tool_name="Bash", tool_input=tool_input,
                      tool_response={"exit_code": r.returncode, "stdout": r.stdout + r.stderr})
             assert h.returncode == 0, (h.stdout, h.stderr)
@@ -65,7 +67,11 @@ def acceptance(root):
         file.write_text(body + "\n// changed source\n")
         hook("PostToolUse", tool_name="Write", tool_input={"file_path": source})
         stop("missing tests", 2)
-        r = record(cmd, env | {"PATH": "/usr/bin:/bin"})
+        no_compiler = Path(state) / "no compiler"
+        no_compiler.mkdir()
+        for name in ("git", "java"):
+            (no_compiler / name).symlink_to(shutil.which(name))
+        r = record(cmd, env | {"PATH": str(no_compiler)})
         assert r.returncode and "kotlinc or java is missing" in r.stderr, r.stderr
         stop("missing tool", 2)
         original = declaration.read_text()
