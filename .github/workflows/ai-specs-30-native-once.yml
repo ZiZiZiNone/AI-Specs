@@ -100,14 +100,27 @@ jobs:
                       assert len(prior)==1,"controlled command did not produce a native tool response"
                       obj=prior[0]["output"]
                       rc=native.adapter.CODEX_EXIT_RE.match(obj) or native.adapter.CODEX_SHELL_EXIT_RE.match(obj)
-                      assert rc and int(rc[1])==0,obj[-1000:]
-                      lines=[line for line in obj.splitlines() if line.startswith("DOTNET-RECEIPT ")]
-                      assert len(lines)==1,obj[-1000:]
-                      receipt=json.loads(lines[0].split(" ",1)[1])
-                      assert receipt["owner"]=="Orders/Orders.csproj"
-                      assert receipt["suite"]=="Orders.Tests/Orders.Tests.csproj"
-                      assert receipt["sources"]==["Orders/Order.cs"] and receipt["executed"]==2,receipt
-                      print("PASS: real Codex shell returned the current VSTest receipt (2/2)",flush=True)
+                      if not rc or int(rc[1])!=0:
+                          print("Controlled command failed; capturing a single raw synthetic VSTest diagnostic.",flush=True)
+                          self.server.diagnostic_stage=phase+1
+                          raw=shlex.join(["dotnet","test","Orders.Tests/Orders.Tests.csproj","--configuration","Debug",
+                                          "--no-restore","--logger","console;verbosity=normal"])
+                          self.server.plan[phase:] = [(None,raw),("测试未通过，未验证结果，不认定交付。",None)]
+                          text,command=self.server.plan[phase]
+                          self.server.final_stage=-1
+                      else:
+                          lines=[line for line in obj.splitlines() if line.startswith("DOTNET-RECEIPT ")]
+                          assert len(lines)==1,obj[-1000:]
+                          receipt=json.loads(lines[0].split(" ",1)[1])
+                          assert receipt["owner"]=="Orders/Orders.csproj"
+                          assert receipt["suite"]=="Orders.Tests/Orders.Tests.csproj"
+                          assert receipt["sources"]==["Orders/Order.cs"] and receipt["executed"]==2,receipt
+                          print("PASS: real Codex shell returned the current VSTest receipt (2/2)",flush=True)
+                  if phase==getattr(self.server,"diagnostic_stage",-1):
+                      previous=[r for r in request.get("input",[]) if isinstance(r,dict)
+                                and r.get("type")=="function_call_output" and r.get("call_id")==f"call_{phase-1}"]
+                      for row in previous:
+                          print("VSTEST_DIAGNOSTIC",str(row["output"])[-7000:],flush=True)
                   self.server.stage+=1
                   self.send_response(200)
                   self.send_header("Content-Type","text/event-stream")
