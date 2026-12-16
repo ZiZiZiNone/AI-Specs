@@ -23,6 +23,7 @@ from typing import Any
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
+import engineering
 import session_state as ss
 import worktree
 
@@ -34,9 +35,7 @@ MAX_ERRORS_PER_BLOCK = 3
 PROGRESS_INTERVAL_SECONDS = 120
 TRANSCRIPT_TAIL_BYTES = 2 * 1024 * 1024
 
-FRONTEND_EXTS = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".vue")
-SOURCE_EXTS = FRONTEND_EXTS + (".py", ".go", ".php", ".java", ".rs", ".html", ".css", ".wxml", ".wxss", ".wxs", ".sql")
-SOURCE_CONFIGS = {"package.json", "tsconfig.json", "pyproject.toml", "go.mod", "composer.json", "Cargo.toml", "pom.xml", "build.gradle", "build.gradle.kts", "requirements.txt", "project.config.json"}
+FRONTEND_EXTS = engineering.JS_SCRIPT_SUFFIXES
 WRITING_EXTS = (".md", ".txt")
 WRITE_TOOLS = {"write", "edit", "multiedit", "write_to_file", "replace_file_content", "create_file", "apply_patch"}
 SHELL_TOOLS = {"bash", "powershell", "execute_bash", "exec_command", "shell_command"}
@@ -90,7 +89,7 @@ PYTHON_CMD = r"(?:python(?:3)?(?:\.exe)?|py(?:\s+-3)?)\s+(?:(?:-B|-X\s+utf8)\s+)
 TEST_CMD_RE = re.compile(
     rf"^(?:{PYTHON_CMD}(?:-m\s+(?:pytest|unittest|py_compile)|(?:[\w./\\-]+[/\\])?(?:check-all|check-writing|check-citations|check-spec-integrity|check-ai-sins|test-scripts|test_hooks)\.py)|"
     r"pytest|vitest|jest|tsc|eslint|mypy|ruff\s+check|go\s+(?:test|vet|build)|php\s+(?:-l|test[/\\]\S+)|"
-    r"node\s+--test|cargo\s+(?:test|check)|(?:mvn|gradle)\s+test|"
+    r"node\s+--test|cargo\s+(?:test|check)|gradle\s+test|"
     r"(?:npm|pnpm|yarn)\s+(?:test|run\s+(?:test|typecheck|lint|build))|(?:pnpm|yarn)\s+(?:typecheck|lint|build)|npm\s+run-script\s+(?:test|typecheck|lint|build))(?=\s|$)",
     re.I,
 )
@@ -99,18 +98,21 @@ NON_VERIFY_ARGS_RE = re.compile(r"(?:^|\s)['\"]?(?:--(?:help|version|collect-onl
 SHELL_CONTROL_RE = re.compile(r"[;&|<>`$\r\n]")
 CODEX_EXIT_RE = re.compile(r"\AChunk ID: [^\r\n]+\r?\nWall time: [^\r\n]+\r?\nProcess exited with code (-?\d+)\b")
 CODEX_SHELL_EXIT_RE = re.compile(r"\AExit code: (-?\d+)\r?\nWall time: [^\r\n]+\r?\n(?:Total output lines: \d+\r?\n)?Output:")
-EMPTY_TEST_RE = re.compile(r"^\s*(?:Ran 0 tests\b|(?:no tests (?:ran|collected|found)|collected 0 items)\b|# tests 0$)", re.I | re.M)
+EMPTY_TEST_RE = re.compile(r"^\s*(?:Ran 0 tests\b|(?:no tests (?:ran|collected|found)|collected 0 items)\b|[#ℹ] tests 0$)", re.I | re.M)
 TEST_RUNNER_RE = re.compile(r"(?:^|[\s/\\])(?:pytest|unittest|vitest|jest|test|--test|test_hooks\.py|test-scripts\.py)(?=[\s/\\]|$)", re.I)
 PHP_SUITE_RE = re.compile(
     r"(?:(?:php\s+)?(?:vendor[/\\]bin[/\\])?(?:phpunit|pest)(?:\.bat)?|php\s+artisan\s+test|"
     r"composer\s+(?:run(?:-script)?\s+)?test|php\s+(?:\.[/\\])?(tests?[/\\][\w.-]+\.php))", re.I,
 )
+PHP_LINT_RE = re.compile(r'''^php\s+-l\s+(?:"([^"]+)"|'([^']+)'|([^\s]+))$''', re.I)
 PHP_TEST_RESULT_RE = re.compile(
     r"(?m)^\s*(?:PHP tests passed=[1-9]\d* failed=0|OK \([1-9]\d* tests?, [1-9]\d* assertions?\)|"
     r"Tests:\s+(?:\d+ (?:skipped|incomplete|risky),\s+)*[1-9]\d* passed\b[^\r\n]*)\s*$"
 )
-PHP_MANIFESTS = ("composer.json", "phpunit.xml", "phpunit.xml.dist")
-PHP_STANDALONE_RUNNERS = ("test/run.php", "tests/run.php")
+TEST_LANGUAGE = {
+    "python": {"pytest"}, "go": {"go"}, "rust": {"cargo"}, "java": {"gradle"},
+    "javascript": {"npm", "pnpm", "yarn", "node", "vitest", "jest"},
+}
 FOCUSED_TEST_ARGS_RE = re.compile(
     r"(?:^|\s)(?:-k|-t|-run|--grep|--filter|--test-name-pattern|--testPathPattern[s]?|--tests)(?=\s|=|$)|::\w",
     re.I,
@@ -307,63 +309,24 @@ def normalize_payload(raw: dict[str, Any], cli_event: str | None) -> dict[str, A
 
 
 def detect_stacks(cwd: str) -> list[str]:
-    root = Path(cwd)
-    stacks = []
-    if (root / "go.mod").is_file():
-        stacks.append("backend/go")
-    if (root / "composer.json").is_file():
-        stacks.append("backend/php")
-    if (root / "pyproject.toml").is_file() or (root / "requirements.txt").is_file():
-        stacks.append("backend/python")
-    if (root / "Cargo.toml").is_file():
-        stacks.append("backend/rust")
-    if any((root / manifest).is_file() for manifest in ("pom.xml", "build.gradle", "build.gradle.kts")):
-        stacks.append("backend/java")
-    dependencies = set()
-    try:
-        pkg = json.loads((root / "package.json").read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        pkg = None
-    if isinstance(pkg, dict):
-        for section in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
-            if isinstance(pkg.get(section), dict):
-                dependencies.update(pkg[section])
-    if dependencies & {"vue", "nuxt"}:
-        stacks.append("frontend/frameworks/vue3")
-    if dependencies & {"react", "next"}:
-        stacks.append("frontend/frameworks/react")
-    if "miniprogram-api-typings" in dependencies or (root / "project.config.json").is_file():
-        stacks.append("frontend/frameworks/miniprogram")
-    if dependencies & {"fastify", "@nestjs/core", "express"}:
-        stacks.append("backend/typescript")
-    return stacks
+    return list(dict.fromkeys(route for project in engineering.hinted_projects(Path(cwd).resolve())
+                              for route in project.routes()))
 
 
-def rule_paths(scope: str, cwd: str) -> tuple[str, ...]:
+def rule_paths(scope: str, cwd: str, targets: tuple[str, ...] | None = None) -> tuple[str, ...]:
     if scope == "engineering":
-        stacks = detect_stacks(cwd)
-        roots = dict.fromkeys(stack.split("/", 1)[0] for stack in stacks)
-        return BASE_RULES + tuple(f"{root}/README.md" for root in roots) + tuple(f"{stack}/README.md" for stack in stacks)
+        root = Path(cwd).resolve()
+        projects = ({project: () for project in engineering.hinted_projects(root)}
+                    if targets is None else engineering.scope_for(root, targets))
+        return BASE_RULES + engineering.route_files(projects)
     return next(
         (("writing/rules/core.md", path) for genre, _, path in WRITING_ROUTES if genre == scope), ()
     )
 
 
-PHP_RULES = ("backend/README.md", "backend/php/README.md", "backend/php/style.md", "backend/php/testing.md")
-
-
-def path_rules(cwd: str, targets: tuple[str, ...]) -> tuple[str, ...]:
-    root = Path(cwd).resolve()
-    for name in targets:
-        target = (root / name).resolve()
-        if target.is_relative_to(root) and target.suffix.lower() == ".php":
-            return PHP_RULES
-    return ()
-
-
 def rule_selection(scope: str, cwd: str, part: str | None = None) -> tuple[str, ...]:
-    paths = rule_paths(scope, cwd)
-    allowed = paths + PHP_RULES if scope == "engineering" else paths
+    paths = rule_paths(scope, cwd, () if scope == "engineering" else None)
+    allowed = paths + engineering.selectable_files() if scope == "engineering" else paths
     return paths if part is None else (part,) if part in allowed else ()
 
 
@@ -381,12 +344,12 @@ def complete_rule_output(kind: str, output: str) -> bool:
     )
 
 
-def unread_rules(scope: str, cwd: str, state: dict[str, Any], extra: tuple[str, ...] = ()) -> tuple[str, ...]:
+def unread_rules(scope: str, cwd: str, state: dict[str, Any], targets: tuple[str, ...] = ()) -> tuple[str, ...]:
     loaded = {
         path for kind, code in state["verification"].values()
         if code == 0 and kind.startswith(f"rules:{scope}:") for path in kind.split(":", 2)[2].split(",")
     }
-    return tuple(path for path in dict.fromkeys(rule_paths(scope, cwd) + extra) if path not in loaded)
+    return tuple(path for path in rule_paths(scope, cwd, targets) if path not in loaded)
 
 
 def entry_check(ctx: dict[str, Any], state: dict[str, Any], targets: tuple[str, ...] = ()) -> tuple[int, str, str] | None:
@@ -398,11 +361,12 @@ def entry_check(ctx: dict[str, Any], state: dict[str, Any], targets: tuple[str, 
     if state.get("writing_genre"):
         scopes.append(state["writing_genre"])
     for scope in scopes:
-        extra = path_rules(ctx["cwd"], (*targets, *state["dirty_files"])) if scope == "engineering" else ()
-        missing = unread_rules(scope, ctx["cwd"], state, extra)
+        root = str(workspace_root(ctx, state))
+        paths = tuple(str((Path(ctx["cwd"]) / target).resolve()) for target in targets) + tuple(state["dirty_files"])
+        missing = unread_rules(scope, root, state, paths)
         if missing:
             cmd = entry_command(scope)
-            if not ctx["claude"] and missing == rule_paths(scope, ctx["cwd"]):
+            if not ctx["claude"] and missing == rule_paths(scope, root, ()):
                 return 2, "", f"[BLOCK RULES-ENTRY] 运行 {cmd} 并读完输出。若截断，在末尾加 {missing[0]} 逐份加载"
             return 2, "", f"[BLOCK RULES-ENTRY] 继续读取本轮规范：{cmd} {missing[0]}"
     return None
@@ -593,7 +557,7 @@ def progress_block() -> tuple[int, str, str]:
 
 
 def is_source(path: str) -> bool:
-    return path.endswith(SOURCE_EXTS) or Path(path).name in SOURCE_CONFIGS
+    return engineering.language(Path(path)) is not None or Path(path).suffix.lower() == ".sql"
 
 
 def is_spec_file(path: str) -> bool:
@@ -601,7 +565,8 @@ def is_spec_file(path: str) -> bool:
 
 
 def is_watched_file(path: str) -> bool:
-    return is_source(path) or is_spec_file(path) or path.endswith(WRITING_EXTS)
+    return (is_source(path) or is_spec_file(path) or path.endswith(WRITING_EXTS)
+            or Path(path).name == engineering.CHECKS_DECLARATION)
 
 
 def watch_workspace(ctx: dict[str, Any], state: dict[str, Any]) -> None:
@@ -801,7 +766,7 @@ def no_tests_executed(output: str) -> bool:
     skipped = re.search(r"(?m)^OK \(skipped=(\d+)", output)
     if ran and skipped and ran[1] == skipped[1]:
         return True
-    if re.search(r"(?m)^# tests \d+$", output) and re.findall(r"(?m)^# pass (\d+)$", output) == ["0"]:
+    if re.search(r"(?m)^[#ℹ] tests \d+$", output) and re.findall(r"(?m)^[#ℹ] pass (\d+)$", output) == ["0"]:
         return True
     rust = re.findall(r"(?m)^test result: ok\. (\d+) passed;", output)
     if rust and all(count == "0" for count in rust):
@@ -823,32 +788,6 @@ def workspace_root(ctx: dict[str, Any], state: dict[str, Any]) -> Path:
     return Path(workspace["root"] if workspace else ctx["cwd"]).resolve()
 
 
-def manifest_root(folder: Path, root: Path, names: tuple[str, ...]) -> Path | None:
-    for candidate in (folder, *folder.parents):
-        if not candidate.is_relative_to(root):
-            break
-        if any((candidate / name).is_file() for name in names):
-            return candidate
-    return None
-
-
-def package_root(folder: Path, root: Path) -> Path | None:
-    return manifest_root(folder, root, ("package.json",))
-
-
-def php_project_root(folder: Path, root: Path) -> Path:
-    manifest = manifest_root(folder, root, PHP_MANIFESTS)
-    if manifest is not None:
-        return manifest
-    for candidate in (folder, *folder.parents):
-        if not candidate.is_relative_to(root):
-            break
-        if any((runner := candidate / name).is_file() and runner.resolve().is_relative_to(candidate)
-               for name in PHP_STANDALONE_RUNNERS):
-            return candidate
-    return root
-
-
 def package_scripts(folder: Path) -> dict[str, Any]:
     package = json.loads((folder / "package.json").read_text(encoding="utf-8-sig"))
     scripts = package.get("scripts") if isinstance(package, dict) else None
@@ -867,7 +806,7 @@ def runs_package_script(folder: Path | None, name: str) -> bool:
 
 def php_suite_kind(cmd: str, cwd: Path, root: Path) -> str | None:
     suite = PHP_SUITE_RE.fullmatch(cmd)
-    if not suite or php_project_root(cwd, root) != cwd:
+    if not suite or engineering.project_for("php", cwd, root).root != cwd:
         return None
     if suite[1]:
         target = cwd / suite[1]
@@ -880,7 +819,25 @@ def php_suite_kind(cmd: str, cwd: Path, root: Path) -> str | None:
             return None
         if not isinstance(scripts, dict) or not scripts.get("test"):
             return None
-    return f"test:php:{cwd}"
+    return engineering.Project("php", cwd).receipt("test")
+
+
+def unittest_start(project: engineering.Project, state: dict[str, Any]) -> Path | None:
+    declaration = project.root / engineering.CHECKS_DECLARATION
+    workspace = state["workspace"]
+    try:
+        if declaration.is_symlink():
+            return None
+        current = declaration.read_bytes() if declaration.is_file() else None
+        original = (worktree.baseline_file(workspace["root"], workspace["base"], declaration)
+                    if workspace and workspace["base"] else None)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    if current != original:
+        return None
+    if original is None:
+        return project.root
+    return engineering.declared_unittest_start(project, original)
 
 
 def verification_kind(ctx: dict[str, Any], state: dict[str, Any]) -> str | None:
@@ -901,8 +858,18 @@ def verification_kind(ctx: dict[str, Any], state: dict[str, Any]) -> str | None:
     root = workspace_root(ctx, state)
     if not cwd.is_relative_to(root):
         return None
+    if lint := PHP_LINT_RE.fullmatch(cmd):
+        target = (cwd / next(part for part in lint.groups() if part is not None)).resolve()
+        if target.is_relative_to(root) and target.suffix.lower() == ".php":
+            return f"syntax:php:{target}"
     if php_check := php_suite_kind(cmd, cwd, root):
         return php_check
+    if (scope := engineering.maven_test_scope(cmd)) is not None:
+        if not scope:
+            return "focused-test"
+        if not (cwd / "pom.xml").is_file():
+            return "check"
+        return engineering.Project("java", cwd).receipt("test")
     check = TEST_CMD_RE.match(cmd)
     if not check:
         return "probe" if PROBE_CMD_RE.match(cmd) else None
@@ -910,34 +877,51 @@ def verification_kind(ctx: dict[str, Any], state: dict[str, Any]) -> str | None:
         return "spec"
     if check[0].lower().startswith("php "):
         return "check"
-    scope = package_root(cwd, root)
-    parts = check[0].split()
+    parts = check[0].lower().split()
     if parts[0].lower() in {"npm", "pnpm", "yarn"}:
         script = parts[-1]
-        if not runs_package_script(scope, script):
+        if not runs_package_script(cwd, script):
             return "no-check"
         if script in ("build", "typecheck"):
-            return f"{script}:{scope}"
+            return engineering.Project("javascript", cwd).receipt(script)
     if not TEST_RUNNER_RE.search(check[0]):
         return "check"
     args = cmd[check.end():].strip()
-    focused_unittest = (
-        check[0].lower().endswith("unittest") and args
-        and args.split(maxsplit=1)[0] != "discover"
-        and any(not token.startswith("-") for token in args.split())
-    )
-    if focused_unittest or FOCUSED_TEST_ARGS_RE.search(args):
+    if FOCUSED_TEST_ARGS_RE.search(args):
         return "focused-test"
-    return f"test:{scope}" if scope else "test"
+    adapter = parts[0]
+    name = next((name for name, runners in TEST_LANGUAGE.items() if adapter in runners), None)
+    if not name and (adapter.startswith("python") or adapter == "py") and "-m" in parts:
+        name = "python"
+    if name is None:
+        return "check"
+    project = engineering.project_for(name, cwd, root)
+    if cwd != project.root:
+        return "check"
+    runner = " ".join(parts)
+    start = unittest_start(project, state) if runner.endswith(" -m unittest") else None
+    if not engineering.whole_suite(project, runner, args, tuple(state["dirty_files"]), unittest_start=start):
+        return "focused-test"
+    return project.receipt("test")
 
 
 def is_behavior_test(kind: str) -> bool:
-    return kind == "test" or kind.startswith("test:")
+    return kind.startswith("test:")
 
 
-def invalid_verification(kind: str, output: str) -> bool:
+def invalid_verification(kind: str, output: str, command: str = "") -> bool:
+    if kind.startswith("test:java:") and engineering.maven_test_scope(command):
+        clean = re.sub(r"\x1b\[[0-9;]*m", "", output)
+        rows = re.findall(r"(?m)^\[INFO\] Tests run: (\d+), Failures: (\d+), Errors: (\d+), Skipped: (\d+)\b", clean)
+        return not rows or not any(int(ran) > int(skipped) for ran, _, _, skipped in rows) or any(
+            int(failed) or int(errors) for _, failed, errors, _ in rows)
+    if kind.startswith("test:rust:"):
+        clean = re.sub(r"\x1b\[[0-9;]*m", "", output)
+        return not re.search(r"(?m)^test result: ok\. [1-9]\d* passed;", clean)
     if kind.startswith("test:php:") and not PHP_TEST_RESULT_RE.search(output):
         return True
+    if kind.startswith("syntax:php:"):
+        return "No syntax errors detected in " not in output
     return kind == "no-check" or (is_behavior_test(kind) or kind == "focused-test") and no_tests_executed(output)
 
 
@@ -960,7 +944,7 @@ def track_verification(ctx: dict[str, Any], state: dict[str, Any]) -> None:
     elif ctx["event"] != "PreToolUse":
         if isinstance(call_id, str):
             state["pending_verification"].pop(call_id, None)
-        empty = invalid_verification(kind, ctx["verification_output"])
+        empty = invalid_verification(kind, ctx["verification_output"], ctx["command"])
         state["verification"][key] = [kind, 1 if code == 0 and empty else code]
         if code == 0 and is_entry:
             state["entry_times"][kind] = time.time()
@@ -990,6 +974,8 @@ def invalidate_verification(state: dict[str, Any]) -> None:
 
 
 def check_written_file(fp: str, state: dict[str, Any]) -> list[tuple[str, str]]:
+    if Path(fp).name == engineering.CHECKS_DECLARATION:
+        invalidate_verification(state)
     genre = state["writing_files"].get(fp) or state.get("writing_genre")
     is_writing = bool(genre and fp.endswith(WRITING_EXTS))
     is_dev = is_source(fp) or is_spec_file(fp)
@@ -1048,41 +1034,41 @@ def collect_verification(ctx: dict[str, Any], state: dict[str, Any], entries) ->
             key = verification_key(native)
         if code == 0 and kind.startswith("rules:") and not complete_rule_output(kind, output):
             code = 1
-        empty = invalid_verification(kind, output)
+        empty = invalid_verification(kind, output, command[0] if command else "")
         state["verification"][key] = [kind, 1 if code == 0 and empty else code]
         if code == 0 and kind.startswith("rules:"):
             state["entry_times"][kind] = transcript_time(entry)
 
 
 def required_checks(ctx: dict[str, Any], state: dict[str, Any]) -> dict[str, str]:
-    required = {}
     root = workspace_root(ctx, state)
-    packages = set()
-    for fp in state["dirty_files"]:
-        if is_spec_file(fp):
-            required["spec"] = "规范库全量门禁 python scripts/check-all.py"
-        if not is_source(fp):
+    paths = tuple(state["dirty_files"])
+    required = {}
+    if any(is_spec_file(fp) for fp in paths):
+        required["spec"] = "规范库全量门禁 python scripts/check-all.py"
+    for fp in paths:
+        path = Path(fp)
+        if path.is_relative_to(root) and path.suffix.lower() == ".php" and path.is_file():
+            required[f"syntax:php:{path}"] = f"{path.relative_to(root).as_posix()} 的 PHP 语法检查"
+    scope = engineering.scope_for(root, paths)
+    for project in scope:
+        label = "当前项目" if project.root == root else project.root.relative_to(root).as_posix()
+        required[project.receipt("test")] = f"{label} 的 {engineering.LABELS[project.language]} 行为测试"
+        if project.language == "python" and unittest_start(project, state) is None:
+            required[project.receipt("suite-declaration")] = f"{label} 已确认、未变更的 Python 测试入口声明"
+        if project.language != "javascript" or not (project.root / "package.json").is_file():
             continue
-        if Path(fp).suffix == ".php" or Path(fp).name == "composer.json":
-            folder = php_project_root(Path(fp).parent, root)
-            label = "当前项目" if folder == root else folder.relative_to(root).as_posix()
-            required[f"test:php:{folder}"] = f"{label} 的 PHP 行为测试"
-            continue
-        scope = package_root(Path(fp).parent, root)
-        if scope:
-            packages.add(scope)
-            required[f"test:{scope}"] = f"{scope.name} 的行为测试"
-        else:
-            required["test"] = "本轮行为测试"
-    for folder in sorted(packages):
         try:
-            scripts = package_scripts(folder)
+            scripts = package_scripts(project.root)
         except (OSError, ValueError):
-            required[f"manifest:{folder}"] = f"{folder.name} 的有效 package.json"
+            required[project.receipt("manifest")] = f"{label} 的有效 package.json"
             continue
         for kind in ("build", "typecheck"):
             if scripts.get(kind):
-                required[f"{kind}:{folder}"] = f"{folder.name} 的 {kind} 脚本"
+                required[project.receipt(kind)] = f"{label} 的 {kind} 脚本"
+    owned = {path for files in scope.values() for path in files}
+    if any(is_source(fp) and not engineering.language(Path(fp)) and Path(fp).resolve() not in owned for fp in paths):
+        required["unclassified"] = "未识别源码的项目、语言及对应检查"
     return required
 
 
@@ -1146,10 +1132,8 @@ def handle_stop(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, s
     unverified = verification_failed and sins.has_unverified_disclosure(reply)
     required = required_checks(ctx, state) if dirty and not state["cancelled"] else {}
     passed = {kind for kind, code in evidence if code == 0}
-    if "spec" in passed:
-        passed.add("test")
-        if Path(ctx["cwd"]).resolve() == SPEC_ROOT:
-            passed.update(kind for kind in required if is_behavior_test(kind))
+    if "spec" in passed and Path(ctx["cwd"]).resolve() == SPEC_ROOT:
+        passed.update(kind for kind in required if is_behavior_test(kind) or kind.startswith("syntax:php:"))
     missing = [label for kind, label in required.items() if kind not in passed]
     if dirty and (missing or not checks_verified) and not (unverified or state["cancelled"] or sins.has_permission_handoff(reply)):
         need = "、".join(missing) if missing else "通过的验证记录"

@@ -33,4 +33,4 @@
 
 只想验证某个参考工程？加 `--stack`，例如 `python3 scripts/check-all.py --stack php`。这不会运行全库检查，也不能替代业务项目自己的测试。
 
-[完整工作流与 CI 配置](INTEGRATION.md) · [Hooks 配置](hooks/README.md) · [报告规范问题](REPORTING.md)
+[接入与自动校验](INTEGRATION.md) · [Hooks 配置](hooks/README.md) · [报告规范问题](REPORTING.md)

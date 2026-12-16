@@ -144,11 +144,11 @@ def scenario(project, second=False):
     if second:
         revise = f'{python} "{(project / "revise.py").as_posix()}"'
         return [
-            (None, revise), *((None, f"{loader} {path}") for path in adapter.rule_paths("engineering", str(project))),
+            (None, revise), *((None, f"{loader} {path}") for path in adapter.rule_paths("engineering", str(project), ("app.py",))),
             ("本轮改成六折，验收以小计十元应付六元为准。", revise),
             (PREMATURE, None), (None, suite), (SECOND, None),
         ]
-    first, *rest = adapter.rule_paths("engineering", str(project))
+    first, *rest = adapter.rule_paths("engineering", str(project), ("app.py",))
     return [
         (None, edit), (None, f"{loader} {rest[0]}"), (None, f"{loader} {first}"), (None, edit),
         *((None, f"{loader} {path}") for path in rest),

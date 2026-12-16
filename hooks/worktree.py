@@ -40,3 +40,15 @@ def snapshot(root: str, base: str | None, cwd: str, applies: Callable[[str], boo
     untracked = git(root, "ls-files", "--others", "--exclude-standard", "-z", "--", scope)
     paths = (str(Path(root) / os.fsdecode(item)) for item in set((tracked + untracked).split(b"\0")) if item)
     return {path: file_sha256(path) for path in paths if applies(path)}
+
+
+def baseline_file(root: str, base: str, file: Path) -> bytes | None:
+    """Read a regular file from the fixed working baseline, not the index or current HEAD."""
+    path = file.relative_to(Path(root).resolve()).as_posix()
+    entry = git(root, "--literal-pathspecs", "ls-tree", "-z", base, "--", path)
+    if not entry:
+        return None
+    mode, _, blob = entry.split(b"\t", 1)[0].split(b" ")
+    if mode not in (b"100644", b"100755"):
+        raise ValueError("Expected a regular file in the test plan")
+    return git(root, "cat-file", "blob", blob.decode("ascii"))

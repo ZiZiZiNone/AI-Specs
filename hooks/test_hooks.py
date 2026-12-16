@@ -67,6 +67,77 @@ class HooksAdapterTest(unittest.TestCase):
             (Path(tmp) / "package.json").write_text('{"name":"vue-react-next-express-training"}', encoding="utf-8")
             self.assertEqual(adapter.detect_stacks(tmp), [])
 
+    def test_js_compiler_config_does_not_hide_package_or_create_a_second_suite(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "src"
+            src.mkdir()
+            (src / "tsconfig.json").write_text("{}", encoding="utf-8")
+            targets = ("src/order.ts",)
+
+            self.assertEqual(adapter.engineering.projects_for(root, targets)[0].root, src)
+            (root / "package.json").write_text(
+                '{"dependencies":{"express":"5"},"scripts":{"test":"node --test"}}',
+                encoding="utf-8",
+            )
+            self.assertEqual(adapter.engineering.projects_for(root, targets)[0].root, root)
+            self.assertIn("backend/typescript/README.md", adapter.rule_paths("engineering", tmp, targets))
+
+            (src / "package.json").write_text('{"scripts":{"test":"node --test"}}', encoding="utf-8")
+            self.assertEqual(adapter.engineering.projects_for(root, targets)[0].root, src)
+            self.assertNotIn("backend/typescript/README.md", adapter.rule_paths("engineering", tmp, targets))
+
+    def test_commonjs_and_esm_share_required_js_test_evidence(self) -> None:
+        for suffix in (".cjs", ".mjs"):
+            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp)
+                (project / "package.json").write_text('{"scripts":{"test":"node --test"}}', encoding="utf-8")
+                source = project / ("order" + suffix)
+                source.write_text("function valid(qty) { return qty > 0; }\n", encoding="utf-8")
+                ctx = {"cwd": tmp, "session_id": self.sid + suffix}
+                self.addCleanup(ss.state_file_path(ctx["session_id"]).unlink, missing_ok=True)
+                adapter.dispatch({**ctx, "tool_name": "Write", "tool_input": {"file_path": str(source)}}, "PostToolUse")
+                initial = adapter.dispatch(ctx, "Stop")
+                self.assertEqual(initial[0], 2)
+                self.assertIn("JS/TS", initial[2])
+                adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {"command": "node --test"},
+                                  "tool_response": {"exit_code": 0, "stdout": "# tests 1\n# pass 1\n"}}, "PostToolUse")
+                self.assertEqual(adapter.dispatch(ctx, "Stop"), (0, "", ""))
+
+    def test_framework_routes_follow_file_evidence_in_a_mixed_package(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "package.json").write_text(
+                '{"dependencies":{"react":"19","vue":"3","express":"5"}}',
+                encoding="utf-8",
+            )
+            vue = "frontend/frameworks/vue3/README.md"
+            react = "frontend/frameworks/react/README.md"
+            mini = "frontend/frameworks/miniprogram/README.md"
+            backend = "backend/typescript/README.md"
+            for name, jsx_source in (("V.tsx", "vue"), ("R.tsx", "react")):
+                (root / name).write_text(
+                    f"/** @jsxImportSource {jsx_source} */\nexport const Order = () => <button>Order</button>;",
+                    encoding="utf-8",
+                )
+            cases = {
+                ("Order.vue",): {vue},
+                ("pages/order.wxml", "pages/order.wxss"): {mini},
+                ("V.tsx",): {vue},
+                ("R.tsx",): {react},
+                ("Order.vue", "R.tsx"): {vue, react},
+                ("Ambiguous.tsx",): {vue, react, backend},
+                ("Order.vue", "service.ts"): {vue, react, backend},
+            }
+            for paths, expected in cases.items():
+                with self.subTest(paths=paths):
+                    routes = set(adapter.rule_paths("engineering", tmp, paths))
+                    self.assertEqual(routes & {vue, react, mini, backend}, expected)
+            (root / "package.json").unlink()
+            routes = adapter.rule_paths("engineering", tmp, ("Order.vue",))
+            self.assertIn(vue, routes)
+            self.assertNotIn(react, routes)
+
     def test_php_target_without_composer_requires_only_applicable_entry_rules(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -623,6 +694,143 @@ class HooksAdapterTest(unittest.TestCase):
             checked("pricing", "npm test", "# tests 2\n# pass 1\n# fail 0\n# skipped 1\n")
             self.assertEqual(adapter.dispatch(ctx, "Stop"), (0, "", ""))
 
+    def test_mixed_projects_require_separate_language_receipts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ctx = {"session_id": self.sid, "cwd": tmp}
+            (root / "package.json").write_text('{"scripts":{"test":"node --test"}}', encoding="utf-8")
+            (root / "svc").mkdir()
+            (root / "svc" / "go.mod").write_text("module demo\n", encoding="utf-8")
+            for path, source in (("app.py", "VALUE = 1\n"), ("ui.js", "const value = 1;\n"),
+                                 ("svc/order.go", "package order\n")):
+                (root / path).write_text(source, encoding="utf-8")
+                adapter.dispatch({**ctx, "tool_name": "Write",
+                                  "tool_input": {"file_path": path}}, "PostToolUse")
+
+            def run(command, output, cwd=root):
+                adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {
+                    "command": command, "workdir": str(cwd),
+                }, "tool_response": {"exit_code": 0, "stdout": output}}, "PostToolUse")
+
+            run("npm test", "ℹ tests 0\nℹ pass 0")
+            self.assertIn("JS/TS 行为测试", adapter.dispatch(ctx, "Stop")[2])
+            run("npm test", "ℹ tests 1\nℹ pass 1")
+            self.assertIn("Python 行为测试", adapter.dispatch(ctx, "Stop")[2])
+            run("python -m unittest discover", "Ran 1 test in 0.001s\nOK")
+            self.assertIn("svc 的 Go 行为测试", adapter.dispatch(ctx, "Stop")[2])
+            run("go test ./...", "ok demo 0.001s\n", root / "svc")
+            self.assertEqual(adapter.dispatch(ctx, "Stop"), (0, "", ""))
+
+    def test_project_suite_scope_distinguishes_explicit_root_from_partial_checks(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="suite ") as tmp:
+            root = Path(tmp).resolve()
+            (root / "go.mod").touch()
+            ctx = adapter.normalize_payload({"cwd": tmp}, "PostToolUse")
+            state = ss.default_state()
+            state["dirty_files"] = [str(root / "internal" / "order.go")]
+            for command in (
+                "python3 -m unittest discover -v",
+                f'python3 -m unittest discover -s "{root.as_posix()}"',
+                "go test -race -v ./...",
+            ):
+                with self.subTest(command=command):
+                    kind = adapter.verification_kind({**ctx, "command": command}, state)
+                    self.assertTrue(kind.startswith("test:"), kind)
+            for command in (
+                "python3 -m unittest discover -s examples",
+                "python3 -m unittest discover -p test_smoke.py",
+                "go test ./examples/...",
+                "go test -short ./...",
+                "go test",
+            ):
+                with self.subTest(command=command):
+                    kind = adapter.verification_kind({**ctx, "command": command}, state)
+                    self.assertEqual(kind, "focused-test")
+
+    def test_unittest_checks_match_the_unchanged_project_declaration(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = root / ".ai-specs-checks.json"
+            plan.write_text('{"unittest":{"start_directory":"tests"}}', encoding="utf-8")
+            (root / "tests").mkdir()
+            (root / "examples").mkdir()
+            (root / "pyproject.toml").write_text("[project]\nname = \"orders\"\n", encoding="utf-8")
+            for args in (("init", "-q"), ("add", "."), ("-c", "user.name=Fixture",
+                         "-c", "user.email=qa@example.invalid", "commit", "-qm", "setup")):
+                subprocess.run(["git", *args], cwd=root, check=True)
+
+            ctx = {"cwd": tmp, "session_id": self.sid}
+            adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {"command": "pwd"}}, "PreToolUse")
+            normalized = adapter.normalize_payload(ctx, "PostToolUse")
+            state = ss.load_state(self.sid)
+
+            def check(args):
+                return adapter.verification_kind({
+                    **normalized, "command": f"python3 -m unittest discover {args}".strip(),
+                }, state)
+
+            self.assertTrue(check("-s tests -v").startswith("test:python:"))
+            self.assertEqual(check("-s examples"), "focused-test")
+            self.assertEqual(check(""), "focused-test")
+            plan.write_text('{"unittest":{"start_directory":"examples"}}', encoding="utf-8")
+            state["dirty_files"] = [str(root / "orders.py")]
+            self.assertIn(
+                f"suite-declaration:python:{root.resolve()}", adapter.required_checks(normalized, state),
+            )
+            self.assertEqual(check("-s examples"), "focused-test")
+            self.assertEqual(check("-s tests"), "focused-test")
+            plan.unlink()
+            self.assertEqual(check(""), "focused-test")
+
+    def test_migration_scope_is_shared_by_routes_and_behavior_checks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "app").mkdir()
+            (root / "ui").mkdir()
+            (root / "app/pyproject.toml").touch()
+            (root / "ui/package.json").write_text('{"dependencies":{"vue":"3"}}', encoding="utf-8")
+            path = str(root / "app/001_quantity.sql")
+            ctx = adapter.normalize_payload({"cwd": tmp}, "Stop")
+            state = ss.default_state()
+            state["dirty_files"] = [path]
+            rules = adapter.rule_paths("engineering", tmp, (path,))
+            self.assertIn("backend/python/README.md", rules)
+            self.assertNotIn("frontend/frameworks/vue3/README.md", rules)
+            self.assertEqual(
+                set(adapter.required_checks(ctx, state)), {f"test:python:{root / 'app'}"},
+            )
+            (root / "app/go.mod").touch()
+            rules = adapter.rule_paths("engineering", tmp, (path,))
+            self.assertNotIn("backend/python/README.md", rules)
+            self.assertNotIn("backend/go/README.md", rules)
+            self.assertEqual(set(adapter.required_checks(ctx, state)), {"unclassified"})
+            state["dirty_files"] = [str(root / "ui/001_quantity.sql")]
+            self.assertEqual(set(adapter.required_checks(ctx, state)), {"unclassified"})
+
+    def test_php_syntax_receipts_require_each_changed_existing_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ctx = {"session_id": self.sid, "cwd": tmp}
+            (root / "test").mkdir()
+            (root / "test" / "run.php").write_text("<?php\n", encoding="utf-8")
+            for path in ("one.php", "two with space.php"):
+                (root / path).write_text("<?php\n", encoding="utf-8")
+                adapter.dispatch({**ctx, "tool_name": "Write",
+                                  "tool_input": {"file_path": path}}, "PostToolUse")
+
+            def run(command, output, code=0):
+                adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {"command": command},
+                                  "tool_response": {"exit_code": code, "stdout": output}}, "PostToolUse")
+
+            run("php test/run.php", "PHP tests passed=1 failed=0")
+            self.assertIn("one.php 的 PHP 语法检查", adapter.dispatch(ctx, "Stop")[2])
+            run("php -l one.php", "No syntax errors detected in one.php")
+            self.assertIn("two with space.php 的 PHP 语法检查", adapter.dispatch(ctx, "Stop")[2])
+            run('php -l "two with space.php"', "Parse error", 255)
+            self.assertIn("two with space.php 的 PHP 语法检查", adapter.dispatch(ctx, "Stop")[2])
+            run('php -l "two with space.php"', "No syntax errors detected in two with space.php")
+            self.assertEqual(adapter.dispatch(ctx, "Stop"), (0, "", ""))
+
     def test_python_result_cannot_replace_php_suite(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -670,6 +878,7 @@ class HooksAdapterTest(unittest.TestCase):
             checked("store", "composer test", "Tests: 2 skipped")
             self.assertIn("store 的 PHP 行为测试", adapter.dispatch(ctx, "Stop")[2])
             checked("store", "composer test", "OK (1 test, 1 assertion)")
+            checked("store", "php -l order.php", "No syntax errors detected in order.php")
             self.assertEqual(adapter.dispatch(ctx, "Stop"), (0, "", ""))
 
     def test_standalone_php_runner_identifies_nested_project(self) -> None:
@@ -692,6 +901,9 @@ class HooksAdapterTest(unittest.TestCase):
             checked("catalog")
             self.assertIn("orders 的 PHP 行为测试", adapter.dispatch(ctx, "Stop")[2])
             checked("orders")
+            adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {
+                "command": "php -l src/order.php", "workdir": str(root / "orders"),
+            }, "tool_response": {"exit_code": 0, "stdout": "No syntax errors detected in src/order.php"}}, "PostToolUse")
             self.assertEqual(adapter.dispatch(ctx, "Stop"), (0, "", ""))
 
     def test_package_scripts_that_only_echo_cannot_pass(self) -> None:
@@ -766,7 +978,7 @@ class HooksAdapterTest(unittest.TestCase):
             outside = {**ctx, "command": f'npm --prefix "{other}" test'}
             targeted = {**ctx, "command": 'npm --prefix "package with spaces" test'}
             self.assertIsNone(adapter.verification_kind(outside, state))
-            self.assertEqual(adapter.verification_kind(targeted, state), f"test:{package}")
+            self.assertEqual(adapter.verification_kind(targeted, state), f"test:javascript:{package}")
             command = {**ctx, "tool_use_id": "run", "command": "npm test"}
             adapter.track_verification(command, state)
             completed = {"type": "event_msg", "payload": {"type": "item_completed", "turn_id": "current", "item": {
@@ -774,7 +986,30 @@ class HooksAdapterTest(unittest.TestCase):
             }}}
             result = {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "run", "output": "1 passed"}}
             adapter.collect_verification(ctx, state, [completed, result])
-            self.assertEqual(list(state["verification"].values()), [[f"test:{package}", 0]])
+            self.assertEqual(list(state["verification"].values()), [[f"test:javascript:{package}", 0]])
+
+    def test_maven_scope_and_observed_execution_are_separate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp).resolve()
+            (project / "pom.xml").write_text("<project/>", encoding="utf-8")
+            ctx = adapter.normalize_payload({"cwd": tmp, "session_id": self.sid}, "PostToolUse")
+            state = ss.default_state()
+            for cmd in ("mvn -B -ntp test", "mvn clean test", "./mvnw --batch-mode test"):
+                with self.subTest(cmd=cmd):
+                    self.assertEqual(adapter.verification_kind({**ctx, "command": cmd}, state), f"test:java:{project}")
+            for cmd in ("mvn test -Dtest=LabelTest", "mvn -pl labels test", "mvn test -DskipTests",
+                        "mvn -f another-pom.xml test", "mvn test -Ponly-labels"):
+                with self.subTest(cmd=cmd):
+                    self.assertEqual(adapter.verification_kind({**ctx, "command": cmd}, state), "focused-test")
+            kind = f"test:java:{project}"
+            for output, rejected in (
+                ("[INFO] BUILD SUCCESS", True),
+                ("[INFO] Tests run: 0, Failures: 0, Errors: 0, Skipped: 0", True),
+                ("[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 2", True),
+                ("[INFO] Tests run: 2, Failures: 1, Errors: 0, Skipped: 0", True),
+                ("\x1b[0m[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 1", False),
+            ):
+                self.assertEqual(adapter.invalid_verification(kind, output, "mvn test"), rejected)
 
     def test_rule_receipt_uses_visible_output_instead_of_full_process_capture(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -819,6 +1054,8 @@ class HooksAdapterTest(unittest.TestCase):
         cases = (
             ("====== 2 skipped, 1 deselected in 0.02s ======\r\n", "1 passed, 2 skipped in 0.01s"),
             ("# tests 1\r\n# pass 0\r\n# skipped 1\r\n", "# tests 2\n# pass 1\n# skipped 1"),
+            ("ℹ tests 0\nℹ pass 0\n", "ℹ tests 1\nℹ pass 1\n"),
+            ("ℹ tests 1\nℹ pass 0\nℹ skipped 1\n", "ℹ tests 2\nℹ pass 1\nℹ skipped 1\n"),
             ("test result: ok. 0 passed; 0 failed; 2 ignored;", "test result: ok. 1 passed; 0 failed; 2 ignored;"),
             ("Tests run: 3, Failures: 0, Errors: 0, Skipped: 3", "Tests run: 3, Failures: 0, Errors: 0, Skipped: 2"),
             ("? example/one [no test files]\n? example/two [no test files]", "? example/one [no test files]\nok example/two 0.005s"),
@@ -841,6 +1078,12 @@ class HooksAdapterTest(unittest.TestCase):
                                      cwd=tmp, capture_output=True, encoding="utf-8", check=True).stdout
             adapter.dispatch({**ctx, "hook_event_name": "PostToolUse", "tool_name": "Bash",
                               "tool_input": {"command": loader}, "tool_response": {"exit_code": 0, "stdout": printed}})
+            for path in ("backend/README.md", "backend/python/README.md"):
+                observed = subprocess.run([sys.executable, adapter.ENTRY_POINT, "--load-rules", "engineering", path],
+                                          cwd=tmp, capture_output=True, encoding="utf-8", check=True).stdout
+                adapter.dispatch({**ctx, "hook_event_name": "PostToolUse", "tool_name": "Bash",
+                                  "tool_input": {"command": f"{loader} {path}"},
+                                  "tool_response": {"exit_code": 0, "stdout": observed}})
             self.assertEqual(adapter.dispatch({**ctx, "hook_event_name": "PreToolUse",
                                                "tool_name": "Write", "file_path": "subtotal.py"}), (0, "", ""))
 
@@ -1028,7 +1271,7 @@ class HooksAdapterTest(unittest.TestCase):
                 with self.subTest(command=command):
                     adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {"command": command},
                                       "exit_code": 0}, "PostToolUse")
-                    self.assertIn("本轮行为测试", adapter.dispatch(reply, "Stop")[2])
+                    self.assertIn("Python 行为测试", adapter.dispatch(reply, "Stop")[2])
             adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {"command": "python -m unittest discover"},
                               "exit_code": 0}, "PostToolUse")
             self.assertEqual(adapter.dispatch(reply, "Stop"), (0, "", ""))
@@ -1084,6 +1327,12 @@ class HooksAdapterTest(unittest.TestCase):
             self.assertIn("RULES-ENTRY", edit()[2])
             record("response_item", {"type": "function_call_output", "call_id": "load-call",
                                      "output": "Exit code: 0\nWall time: 0.1 seconds\nOutput:\n" + printed})
+            for path in ("backend/README.md", "backend/python/README.md"):
+                self.assertIn(path, edit()[2])
+                observed = subprocess.run([sys.executable, adapter.ENTRY_POINT, "--load-rules", "engineering", path],
+                                          cwd=tmp, capture_output=True, encoding="utf-8", check=True).stdout
+                event("PostToolUse", tool_name="Bash", tool_input={"command": f"{load} {path}"},
+                      tool_response={"exit_code": 0, "stdout": observed})
             self.assertIn("开工消息", edit()[2])
             progress("本轮实现脚本，以真实输入能导出结果为准。")
             self.assertEqual(edit(), (0, "", ""))
