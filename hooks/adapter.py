@@ -915,6 +915,9 @@ def invalid_verification(kind: str, output: str, command: str = "") -> bool:
         rows = re.findall(r"(?m)^\[INFO\] Tests run: (\d+), Failures: (\d+), Errors: (\d+), Skipped: (\d+)\b", clean)
         return not rows or not any(int(ran) > int(skipped) for ran, _, _, skipped in rows) or any(
             int(failed) or int(errors) for _, failed, errors, _ in rows)
+    if kind.startswith("test:rust:"):
+        clean = re.sub(r"\x1b\[[0-9;]*m", "", output)
+        return not re.search(r"(?m)^test result: ok\. [1-9]\d* passed;", clean)
     if kind.startswith("test:php:") and not PHP_TEST_RESULT_RE.search(output):
         return True
     if kind.startswith("syntax:php:"):

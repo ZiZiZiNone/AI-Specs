@@ -281,6 +281,31 @@ def whole_go_suite(args: list[str], project: Project, changed_paths: tuple[str, 
     )
 
 
+RUST_WHOLE_SUITE_OPTIONS = {
+    "-v", "--verbose", "-q", "--quiet", "--locked", "--offline", "--frozen",
+    "--workspace", "--all", "--no-fail-fast",
+}
+
+
+def whole_cargo_suite(args: list[str]) -> bool:
+    """Accept ordinary Cargo runs with no package, target, or test selectors."""
+    options = iter(args)
+    for option in options:
+        if option in RUST_WHOLE_SUITE_OPTIONS:
+            continue
+        name, equal, value = option.partition("=")
+        if name not in {"--color", "--jobs", "-j"}:
+            return False
+        if not equal:
+            value = next(options, "")
+        if name == "--color" and value in {"always", "auto", "never"}:
+            continue
+        if name in {"--jobs", "-j"} and value.isdecimal() and int(value) > 0:
+            continue
+        return False
+    return True
+
+
 def whole_suite(
     project: Project, runner: str, raw_args: str, changed_paths: tuple[str, ...],
     *, unittest_start: Path | None,
@@ -292,4 +317,6 @@ def whole_suite(
         return whole_discovery(args, project, unittest_start)
     if project.language == "go":
         return whole_go_suite(args, project, changed_paths)
+    if project.language == "rust":
+        return whole_cargo_suite(args)
     return True
