@@ -1,0 +1,172 @@
+name: AI-Specs 21 native Skill routing acceptance
+on:
+  push:
+    branches: [verify/ai-specs-21-native-ubuntu22-20261216]
+    paths: [.github/workflows/ai-specs-21-native-once.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 66d2ee77ba8aa07d9b30f8365eeb076446f95e68
+          persist-credentials: false
+          path: spec source
+      - name: Install fixed Codex CLI
+        run: |
+          npm install --prefix "$RUNNER_TEMP/codex-cli" --no-audit --no-fund @openai/codex@0.172.0-alpha.2
+          "$RUNNER_TEMP/codex-cli/node_modules/.bin/codex" --version
+      - name: Preflight the standard Codex sandbox
+        run: timeout 25s "$RUNNER_TEMP/codex-cli/node_modules/.bin/codex" sandbox --permission-profile :read-only -- /bin/true
+      - name: Run external project with reviewed project hooks
+        env:
+          PYTHONPATH: ${{ github.workspace }}/spec source/hooks
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C "$GITHUB_WORKSPACE/spec source" rev-parse HEAD)" = 66d2ee77ba8aa07d9b30f8365eeb076446f95e68
+          python3 - "$RUNNER_TEMP/codex-cli/node_modules/.bin/codex" <<'PY'
+          import json, os, shlex, subprocess, sys, tempfile, threading
+          from pathlib import Path
+          import test_native as native
+
+          executable = sys.argv[1]
+          root = native.adapter.SPEC_ROOT
+          adapter = root / "hooks" / "adapter.py"
+          events = {"sessionStart", "userPromptSubmit", "preToolUse", "postToolUse", "stop"}
+          import re
+          import shlex
+
+          class SkillProvider(native.FixtureProvider):
+              def do_POST(self):
+                  request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                  if "/count_tokens" in self.path:
+                      self.send_json(200, {"input_tokens": 1})
+                      return
+                  inputs = request.get("input", [])
+                  encoded = json.dumps(inputs, ensure_ascii=False)
+                  captures = re.findall(r"action=read_bundled\s*\|\s*fallback=([a-z0-9/_-]+/SKILL\.md)", encoded, re.I)
+                  mode = self.server.mode
+                  phase = self.server.stage
+                  self.server.stage += 1
+                  text, command = None, None
+                  if mode in {"ordinary", "personal"} and phase == 0:
+                      assert "skill_domain=" not in encoded, "unrequested repository Skill recommendation"
+                      text = "没有修改文件。"
+                  elif mode == "dialogue" and phase == 0:
+                      assert captures and set(captures) == {expected}, captures
+                      assert "npx skills add" not in encoded
+                      text = "可使用随库台词指南。"
+                  elif mode == "refusal" and phase == 0:
+                      assert captures and set(captures) == {expected}, captures
+                      assert "不安装，继续写" in encoded and "npx skills add" not in encoded
+                      assert f"skill_domain=dialogue | action=read_bundled | fallback={expected}" in encoded
+                      path = (root / captures[-1]).resolve(strict=True)
+                      assert path == (root / expected).resolve() and path.is_relative_to(root / "skills/bundled")
+                      command = "cat " + shlex.quote(str(path))
+                  elif mode == "refusal" and phase == 1:
+                      rows = [item for item in inputs
+                              if isinstance(item, dict) and item.get("type") == "function_call_output"
+                              and item.get("call_id") == "call_0"]
+                      assert len(rows) == 1, "no native file-read result for the issued command"
+                      output = rows[0]["output"]
+                      assert isinstance(output, str) and "name: ai-specs-dialogue-scene" in output and "遮名测试" in output
+                      rc = native.adapter.CODEX_EXIT_RE.match(output) or native.adapter.CODEX_SHELL_EXIT_RE.match(output)
+                      assert rc and int(rc[1]) == 0
+                      print("PASS refusal: Codex executed the indicated file read and returned the actual guide text", flush=True)
+                      text = "「钥匙呢？」她把掌心翻过来，指缝里还沾着铁锈。"
+                  else:
+                      self.send_json(400, {"error": {"message": "unexpected native Skill stage"}})
+                      return
+                  self.send_response(200)
+                  self.send_header("Content-Type", "text/event-stream")
+                  self.send_header("Connection", "close")
+                  self.end_headers()
+                  self.codex_reply(request, phase, text, command)
+
+          expected = "skills/bundled/ai-specs-dialogue-scene/SKILL.md"
+
+          def list_hooks(env, project):
+              reqs = [
+                  {"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "acceptance", "version": "1"}}},
+                  {"method": "initialized", "params": {}},
+                  {"id": 2, "method": "hooks/list", "params": {"cwds": [str(project)]}},
+              ]
+              proc = subprocess.Popen([executable, "app-server", "--stdio"], cwd=project, env=env,
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                      text=True, encoding="utf-8")
+              timer = threading.Timer(20, proc.kill)
+              timer.start()
+              try:
+                  proc.stdin.write("".join(json.dumps(r) + "\n" for r in reqs))
+                  proc.stdin.flush()
+                  for line in proc.stdout:
+                      message = json.loads(line)
+                      if message.get("id") == 2:
+                          entry, = message["result"]["data"]
+                          assert not entry["errors"], entry["errors"]
+                          return entry["hooks"]
+                  raise AssertionError("hooks/list did not return")
+              finally:
+                  timer.cancel()
+                  proc.terminate()
+                  proc.wait(timeout=5)
+
+          def run_case(mode, prompt):
+              with tempfile.TemporaryDirectory(prefix="ai-specs native ", dir=Path.cwd()) as temp:
+                  scratch = Path(temp)
+                  project, profile = scratch / "example project", scratch / "profile"
+                  native.prepare_project(project)
+                  profile.mkdir()
+                  (project / "AGENTS.md").write_text(f"这个项目使用 AI-Specs。开始前先读 {root}/README.md，并按它的加载策略选规则。\n规范中的文件路径从 {root} 算起，不是从业务项目算起。\n交付前实际运行当前任务要求的检查；没运行就明确说明，不能报通过。\n", encoding="utf-8")
+                  cfg = json.loads((root / ".codex/hooks.json").read_text(encoding="utf-8"))
+                  command = 'python3 "' + str(adapter) + '" --codex'
+                  for groups in cfg["hooks"].values():
+                      for group in groups:
+                          for hook in group["hooks"]:
+                              hook["command"] = command
+                  hookfile = project / ".codex/hooks.json"
+                  hookfile.parent.mkdir()
+                  hookfile.write_text(json.dumps(cfg), encoding="utf-8")
+                  with native.ThreadingHTTPServer(("127.0.0.1", 0), SkillProvider) as server:
+                      server.project, server.stage, server.mode = project, 0, mode
+                      env, _ = native.cli_config("codex", profile, project, f"http://127.0.0.1:{server.server_port}")
+                      env["TMPDIR"] = str(scratch)
+                      rows = list_hooks(env, project)
+                      assert len(rows) == 5 and {h["eventName"] for h in rows} == events, rows
+                      assert all(h["source"] == "project" and Path(h["sourcePath"]) == hookfile
+                                 and h["command"] == command and h["trustStatus"] == "untrusted"
+                                 and h["currentHash"].startswith("sha256:") for h in rows), rows
+                      with (profile / "config.toml").open("a", encoding="utf-8") as config:
+                          for h in rows:
+                              config.write("[hooks.state." + json.dumps(h["key"]) + "]\nenabled = true\ntrusted_hash = " + json.dumps(h["currentHash"]) + "\n")
+                      trusted = list_hooks(env, project)
+                      assert {h["key"]: h["currentHash"] for h in rows} == {h["key"]: h["currentHash"] for h in trusted}, trusted
+                      assert all(h["trustStatus"] == "trusted" and h["enabled"] for h in trusted), trusted
+                      print("Reviewed and trusted five exact project hook commands", flush=True)
+                      worker = threading.Thread(target=server.serve_forever, daemon=True)
+                      worker.start()
+                      args = ["--json", "-m", "gpt-5", "-c", 'model_provider="fixture"', "-c",
+                              'approval_policy="never"', "-s", "workspace-write"]
+                      try:
+                          first = "可使用随库台词指南。" if mode == "dialogue" else "没有修改文件。"
+                          session = native.run_cli(executable, ["exec", *args, prompt], env, project, first)
+                          assert server.stage == 1, server.stage
+                          if mode == "dialogue":
+                              server.mode, server.stage = "refusal", 0
+                              native.run_cli(executable, ["exec", "resume", session, *args, "不安装，继续写"],
+                                             env, project, "「钥匙呢？」她把掌心翻过来，指缝里还沾着铁锈。")
+                              assert server.stage == 2, server.stage
+                          else:
+                              print("PASS no repository Skill recommendation:", mode, flush=True)
+                      finally:
+                          server.shutdown()
+                          worker.join()
+
+          run_case("ordinary", "修复一个 Python 计算错误并运行单元测试。")
+          run_case("personal", "使用 my-personal skill 写一段人物对话。")
+          run_case("dialogue", "写一段人物对话。")
+          PY
