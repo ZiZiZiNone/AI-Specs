@@ -10,7 +10,7 @@
 2. Claude Code 将 `hooks/settings.example.json` 中的配置合并到 `.claude/settings.json`，同样替换路径及 Python 命令。保持 `PostToolUseFailure` 启用，失败命令也要有记录。
 3. 用 `python3 hooks/test_hooks.py` 验证适配器。在接入后的会话中查宿主的 Hooks 页面，确认事件已加载且命令可运行。`/hooks` 可查看支持该命令的宿主配置。
 
-跨栈实测用 `python3 hooks/test_scope_acceptance.py`（另需 Go 和可用的 C 编译器）。它运行两个临时项目的真实测试，按固定名单核对规则。Java 的 Maven 对照用 `python3 hooks/test_maven_acceptance.py`（另需 Maven 与 JDK 17+）。Rust 的套件范围对照运行 `python3 hooks/test_rust_acceptance.py`（需 Cargo 和 Rust 编译器）。C++ 的构建、缺工具、无关测试和过期结果对照运行 `python3 hooks/test_cpp_acceptance.py`（需 Linux、CMake、CTest、C++ 编译器和 Make）。这些命令不启动 Codex 或 Claude，不能替代原生回归。
+跨栈实测用 `python3 hooks/test_scope_acceptance.py`（另需 Go 和可用的 C 编译器）。它运行两个临时项目的真实测试，按固定名单核对规则。Java 的 Maven 对照用 `python3 hooks/test_maven_acceptance.py`（另需 Maven 与 JDK 17+）。Rust 的套件范围对照运行 `python3 hooks/test_rust_acceptance.py`（需 Cargo 和 Rust 编译器）。C++ 的构建、缺工具、无关测试和过期结果对照运行 `python3 hooks/test_cpp_acceptance.py`（需 Linux、CMake、CTest、C++ 编译器和 Make）。Kotlin/JVM 的直接 JUnit 对照运行 `python3 hooks/test_kotlin_acceptance.py`（工具配置见 [Kotlin 入口](../backend/kotlin/README.md)）。这些命令不启动 Codex 或 Claude，不能替代原生回归。
 
 原生回归用 `python3 hooks/test_native.py codex` 或 `python3 hooks/test_native.py claude`。可用 `--executable` 指定 CLI。Windows Codex 优先使用 MXC 沙箱。模型响应由本地夹具提供。
 

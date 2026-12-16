@@ -35,6 +35,6 @@
 | Java | [Java](java/README.md) | [Spring Boot](java/spring-boot/README.md) · [Quarkus](java/quarkus/README.md) | [Java 验证](java/test/README.md) |
 | Rust | [Rust](rust/README.md) | [Axum](rust/axum/README.md) | [Rust 验证](rust/test/README.md) |
 | C++（CMake / CTest 窄范围） | [C++](cpp/README.md) | 不适用 | [构建与行为验收](cpp/README.md#怎样确认) |
-| Kotlin/JVM（Gradle / JUnit 4 窄范围） | [Kotlin/JVM](kotlin/README.md) | 不适用 | [行为验收](kotlin/README.md#怎样确认) |
+| Kotlin/JVM（直接 JUnit 4 窄范围） | [Kotlin/JVM](kotlin/README.md) | 不适用 | [行为验收](kotlin/README.md#怎样确认) |
 
 Go 的协程并发及 PHP 的多进程 / Octane 并发都要遵循 `BE-107`，不能跳过检查。

@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
 import dotnet_verify
+import kotlin_verify
 from verification_inputs import fingerprint
 import engineering
 import session_state as ss
@@ -569,7 +570,7 @@ def is_spec_file(path: str) -> bool:
 
 def is_watched_file(path: str) -> bool:
     return (is_source(path) or is_spec_file(path) or path.endswith(WRITING_EXTS)
-            or Path(path).name == engineering.CHECKS_DECLARATION)
+            or Path(path).name in {engineering.CHECKS_DECLARATION, kotlin_verify.DECLARATION})
 
 
 def watch_workspace(ctx: dict[str, Any], state: dict[str, Any]) -> None:
@@ -921,10 +922,18 @@ def scoped_arguments(command):
     return SCOPED_RUNNERS[Path(args[1]).resolve().name], Path(args[3]).resolve(), args[5], tuple(args[6:])
 
 
-def scoped_requirement(root, project):
+def scoped_requirement(root, project, state):
     if engineering.project_boundary(project.language, project.root, root) != project.root:
         return None
     try:
+        if project.language == "kotlin":
+            path = project.root / kotlin_verify.DECLARATION
+            ws = state["workspace"]
+            if path.is_symlink() or not path.is_file() or not ws or not ws["base"]:
+                return None
+            initial = worktree.baseline_file(ws["root"], ws["base"], path)
+            if initial != path.read_bytes() or json.loads(initial) != kotlin_verify.PROFILE:
+                return None
         return f"test:{project.language}:{project.root}@{fingerprint(root)}"
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
@@ -941,7 +950,7 @@ def scoped_verification_kind(args, root, state):
     changed = engineering.scope_for(root, tuple(state["dirty_files"])).get(project, ())
     if not changed or set(sources) != {p.relative_to(root).as_posix() for p in changed}:
         return None
-    return scoped_requirement(root, project)
+    return scoped_requirement(root, project, state)
 
 
 def verification_kind(ctx: dict[str, Any], state: dict[str, Any]) -> str | None:
@@ -1112,7 +1121,7 @@ def invalidate_verification(state: dict[str, Any]) -> None:
 
 
 def check_written_file(fp: str, state: dict[str, Any]) -> list[tuple[str, str]]:
-    if Path(fp).name == engineering.CHECKS_DECLARATION:
+    if Path(fp).name in {engineering.CHECKS_DECLARATION, kotlin_verify.DECLARATION}:
         invalidate_verification(state)
     genre = state["writing_files"].get(fp) or state.get("writing_genre")
     is_writing = bool(genre and fp.endswith(WRITING_EXTS))
@@ -1192,8 +1201,8 @@ def required_checks(ctx: dict[str, Any], state: dict[str, Any]) -> dict[str, str
     for project in scope:
         label = "当前项目" if project.root == root else project.root.relative_to(root).as_posix()
         if project.language in SCOPED_RUNNERS.values():
-            kind = scoped_requirement(root, project)
-            runtime = "CMake / CTest" if project.language == "cpp" else "Kotlin/JVM Gradle"
+            kind = scoped_requirement(root, project, state)
+            runtime = "CMake / CTest" if project.language == "cpp" else "Kotlin/JVM 直接 JUnit"
             required[kind or project.receipt("scope")] = (
                 f"{label} 的全新 {runtime} 构建和完整测试" if kind else
                 f"{label} 的 {runtime} 项目归属和可验证的 Git 工作区")
