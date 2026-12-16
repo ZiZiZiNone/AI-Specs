@@ -117,7 +117,7 @@ def file_route(path: Path) -> str | None:
 
 def project_boundary(name: str, folder: Path, root: Path) -> Path | None:
     if name == "kotlin":
-        return nearest(folder, root, ("build.gradle.kts",))
+        return nearest(folder, root, (".ai-specs-kotlin.json", "build.gradle.kts", "build.gradle"))
     if name == "cpp":
         return nearest(folder, root, ("CMakeLists.txt",))
     if name == "javascript":

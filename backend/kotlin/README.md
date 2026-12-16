@@ -1,23 +1,25 @@
 # Kotlin/JVM：协程取消与完整测试
 
-路径基准：规范路径相对规范库根 `<SPEC_ROOT>`；命令中的变更文件相对业务 Git 根目录。
+路径基准：规范路径相对规范库根 `<SPEC_ROOT>`；命令中的业务文件相对业务 Git 根目录。
 
-修改 `.kt` 时读本页。绑定离变更最近的 `build.gradle.kts`。没有可确认的 Kotlin/JVM 项目时不能用 Java 或无关项目通过来代替。
+修改 `.kt` 文件时读本页。通常沿用项目已有的 Gradle 构建及测试，不为接入规范换构建系统。缺工具、仅跑部分测试或零用例不能算通过。若沙箱拦住 Gradle 启动，说明拦截和未验证项，不降低防护，也不把其他入口当作 Gradle 验收。
 
 ## 默认做法
 
-当协程遇到调用方取消时，结束本次操作，不把取消转换成普通业务失败或默认值。需要在 IO 失败时降级，优先只捕获预期的 `IOException`。如果必须在统一边界捕获更宽的异常，先重新抛出 `CancellationException`，再处理可恢复错误。只检查任务已经标为取消不够：用同步信号确认任务已开始，再取消并等待结束，验证取消后的状态没有写入，且清理只执行一次。
+调用方取消协程时，结束操作，不把取消变成普通业务失败或默认值。需要在 IO 失败时降级，优先捕获预期的 `IOException`。如果统一边界必须捕获更宽的异常，先重新抛出 `CancellationException`，再处理可恢复错误。
 
-[官方取消语义](https://kotlinlang.org/docs/cancellation-and-timeouts.html)
+只检查任务已标为取消不够。用信号确认任务已开始，再取消并等待结束，检查取消后没有写入、且清理只执行一次。另测正常返回和预期 IO 失败。[Kotlin 官方取消指南](https://kotlinlang.org/docs/cancellation-and-timeouts.html)
 
 ## 怎样确认
 
-自动验收只覆盖受信任的 Linux Git 项目、单模块 Kotlin/JVM Gradle 构建及未筛选的 JUnit 4 `test` 任务。使用与项目匹配的 Gradle 和已准备的依赖缓存；验收本身离线，不下载依赖。Android、Kotlin Multiplatform、自定义测试任务或运行器不在此范围内，应按项目入口另行验证，不把手工验收算作本自动门禁通过。
+以下自动门禁仅支持明确选择独立编译的 Linux Kotlin/JVM 项目。不适用于 Gradle 构建验收、Android、Kotlin Multiplatform、混合 Java 源码、自定义 JUnit 运行器和依赖构建脚本生成源码的项目。
 
-在业务 Git 根运行。将 `/path/to/spec` 替换成规范库绝对路径，`Orders` 和源码替换成实际项目及本轮命中的全部 Kotlin 文件；项目在根目录时用 `--project .`。
+项目根须事先提交 `.ai-specs-kotlin.json`，内容为 `{"profile":"jvm-junit4-kotlinc"}`。工具为 Kotlin 2.2.20、Java 21、JUnit 4.13.2 和 Hamcrest 1.3；让 `kotlinc` 和 `java` 可在 PATH 找到，`AI_SPECS_KOTLIN_LIBS` 指向存放这两份原始 JAR 的绝对目录。检查会校验 JAR 内容，不联网安装。业务和测试源码只放在 `src/main/kotlin` 与 `src/test/kotlin`。
+
+从业务 Git 根执行；替换规范绝对路径、项目目录和本轮改动的全部 Kotlin 源文件。项目位于业务根时写 `--project .`。
 
 ```sh
 python3 /path/to/spec/hooks/kotlin_verify.py --root "$PWD" --project Orders Orders/src/main/kotlin/Orders.kt
 ```
 
-命令须从当前源码重新构建，验证变更文件归入主或测试源码集，并实际执行完整测试。成功输出 `KOTLIN-RECEIPT`。缺工具、缺依赖、零用例、筛选、跳过、过期结果或业务断言失败都不算通过。
+通过条件：当前源码重新编译，完整发现并实际通过所有用例，输出 `KOTLIN-RECEIPT`。无用例、忽略用例、缺依赖或输入变化都会阻塞。本轮新加或改过的声明不能替本轮选择测试范围。
