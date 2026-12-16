@@ -103,7 +103,7 @@ def verify(project, changed, out):
 
 
 def executed_tests(result):
-    lines = re.findall(r"(?m)^JUNIT-EVIDENCE ([1-9][0-9]*) 0 0 expected=\1$", result)
+    lines = re.findall(r"(?m)^JUNIT-EVIDENCE ([1-9][0-9]*) 0 0 expected=\1 assumptions=0$", result)
     if len(lines) != 1:
         raise ValueError("no complete, fresh, unfiltered JUnit result")
     return int(lines[0])

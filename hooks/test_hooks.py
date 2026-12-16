@@ -57,9 +57,10 @@ class HooksAdapterTest(unittest.TestCase):
         self.assertTrue(adapter.invalid_verification("test:cpp:/tmp/Fixture/Orders@current", "", command))
 
     def test_kotlin_requires_real_nonempty_passing_test_records(self) -> None:
-        self.assertEqual(kotlin_verify.executed_tests("JUNIT-EVIDENCE 2 0 0 expected=2"), 2)
+        self.assertEqual(kotlin_verify.executed_tests("JUNIT-EVIDENCE 2 0 0 expected=2 assumptions=0"), 2)
         for output in ("", "JUNIT-EVIDENCE 0 0 0 expected=0", "JUNIT-EVIDENCE 1 1 0 expected=2",
-                       "JUNIT-EVIDENCE 1 0 0 expected=2", "JUNIT-EVIDENCE 2 0 1 expected=2"):
+                       "JUNIT-EVIDENCE 1 0 0 expected=2", "JUNIT-EVIDENCE 2 0 1 expected=2",
+                       "JUNIT-EVIDENCE 2 0 0 expected=2 assumptions=1"):
             with self.assertRaises(ValueError):
                 kotlin_verify.executed_tests(output)
 
