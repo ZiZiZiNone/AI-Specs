@@ -37,5 +37,6 @@
 | C++（CMake / CTest 窄范围） | [C++](cpp/README.md) | 不适用 | [构建与行为验收](cpp/README.md#怎样确认) |
 | C（CMake / CTest 窄范围） | [C](c/README.md) | 不适用 | [行为验收](c/README.md#怎样确认) |
 | Kotlin/JVM（直接 JUnit 4 窄范围） | [Kotlin/JVM](kotlin/README.md) | 不适用 | [行为验收](kotlin/README.md#怎样确认) |
+| Swift（Linux SwiftPM / Swift Testing 窄范围） | [Swift](swift/README.md) | 不适用 | [行为验收](swift/README.md#怎样确认) |
 
 Go 的协程并发及 PHP 的多进程 / Octane 并发都要遵循 `BE-107`，不能跳过检查。
