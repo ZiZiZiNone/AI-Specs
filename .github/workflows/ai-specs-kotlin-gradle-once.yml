@@ -1,0 +1,60 @@
+name: Kotlin JVM official Gradle isolated acceptance
+on:
+  push:
+    branches: [verify/ai-specs-kotlin-gradle-20261217]
+    paths: [.github/workflows/ai-specs-kotlin-gradle-once.yml]
+permissions:
+  contents: read
+jobs:
+  kotlin:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify official Gradle plugin matrix
+        shell: bash
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_21_X64" GRADLE_USER_HOME="$RUNNER_TEMP/gradle-home"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          cd "$RUNNER_TEMP"
+          url=https://services.gradle.org/distributions/gradle-8.14.3-bin.zip
+          curl -fsSL --retry 1 "$url" -o gradle.zip
+          curl -fsSL --retry 1 "$url.sha256" -o gradle.sha
+          hash=$(cat gradle.sha)
+          [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+          echo "$hash  gradle.zip" | sha256sum -c
+          unzip -q gradle.zip
+          cp -r "$GITHUB_WORKSPACE/verify-kotlin" "kotlin fixture"
+          cd "kotlin fixture"
+          run() { "$RUNNER_TEMP/gradle-8.14.3/bin/gradle" --no-daemon --console=plain "$@"; }
+          row() {
+            python3 - "$1" "$2" <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree as E
+          import sys
+          roots = [E.parse(p).getroot() for p in Path('build/test-results/test').glob('TEST-*.xml')]
+          counts = tuple(sum(int(x.get(k,'0')) for x in roots) for k in ('tests','failures','skipped','errors'))
+          print("ACTUAL GRADLE TEST COUNTS", counts)
+          assert counts == (int(sys.argv[1]), int(sys.argv[2]), 0, 0), counts
+          PY
+          }
+          run clean test
+          row 2 0
+          run --offline test --tests '*handledIO'
+          row 1 0
+          cp src/main/kotlin/Orders.kt "$RUNNER_TEMP/Orders.kt"
+          sed -i 's/try { load() } catch (e: IOException) { -1 }/runCatching { load() }.getOrElse { -1 }/' src/main/kotlin/Orders.kt
+          if run --offline test; then echo 'unexpected passing result after broken cancellation'; exit 1; fi
+          row 2 1
+          cp "$RUNNER_TEMP/Orders.kt" src/main/kotlin/Orders.kt
+          run --offline test
+          row 2 0
+          run --offline test > repeated.log
+          grep -F ':test UP-TO-DATE' repeated.log
+          row 2 0
+          mv src/test/kotlin/OrdersTest.kt "$RUNNER_TEMP/OrdersTest.kt"
+          run --offline clean test
+          row 0 0
