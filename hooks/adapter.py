@@ -909,7 +909,7 @@ def dotnet_verification_kind(args, root: Path, state: dict[str, Any]) -> str | N
     return kind if paths and set(passed_sources) == paths else None
 
 
-SCOPED_RUNNERS = {"cpp_verify.py": "cpp", "kotlin_verify.py": "kotlin"}
+SCOPED_RUNNERS = {"cpp_verify.py": "cpp", "c_verify.py": "c", "kotlin_verify.py": "kotlin"}
 
 
 def scoped_arguments(command):
@@ -1027,7 +1027,7 @@ def is_behavior_test(kind: str) -> bool:
 
 
 def invalid_verification(kind: str, output: str, command: str = "") -> bool:
-    if kind.startswith(("test:cpp:", "test:kotlin:")):
+    if kind.startswith(("test:cpp:", "test:c:", "test:kotlin:")):
         args = scoped_arguments(command)
         if not args or kind.split(":")[1] != args[0]:
             return True
@@ -1202,7 +1202,7 @@ def required_checks(ctx: dict[str, Any], state: dict[str, Any]) -> dict[str, str
         label = "当前项目" if project.root == root else project.root.relative_to(root).as_posix()
         if project.language in SCOPED_RUNNERS.values():
             kind = scoped_requirement(root, project, state)
-            runtime = "CMake / CTest" if project.language == "cpp" else "Kotlin/JVM 直接 JUnit"
+            runtime = "CMake / CTest" if project.language in {"c", "cpp"} else "Kotlin/JVM 直接 JUnit"
             required[kind or project.receipt("scope")] = (
                 f"{label} 的全新 {runtime} 构建和完整测试" if kind else
                 f"{label} 的 {runtime} 项目归属和可验证的 Git 工作区")
@@ -1296,7 +1296,7 @@ def handle_stop(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, s
     if "spec" in passed and Path(ctx["cwd"]).resolve() == SPEC_ROOT:
         # The repository-wide gate does not run the scoped .NET, C++, or Kotlin verifier.
         passed.update(kind for kind in required if
-                      (is_behavior_test(kind) and not kind.startswith(("test:dotnet:", "test:cpp:", "test:kotlin:")))
+                      (is_behavior_test(kind) and not kind.startswith(("test:dotnet:", "test:cpp:", "test:c:", "test:kotlin:")))
                       or kind.startswith("syntax:php:"))
     missing = [label for kind, label in required.items() if kind not in passed]
     if dirty and (missing or not checks_verified) and not (unverified or state["cancelled"] or sins.has_permission_handoff(reply)):

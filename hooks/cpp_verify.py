@@ -1,4 +1,4 @@
-"""Restricted CMake/CTest proof for trusted, network-independent C++ fixtures."""
+"""Restricted CMake/CTest proof for trusted, network-independent C or C++ projects."""
 import argparse
 import json
 from pathlib import Path
@@ -18,19 +18,21 @@ def command(args, root):
         raise ValueError(f"{Path(args[0]).name} exit {result.returncode}: {(result.stderr or result.stdout)[-2500:]}")
     return result.stdout
 
-def owns_source(project, target, path):
+def owns_source(project, target, path, language="CXX"):
+    if language == "C" and path.suffix != ".c":
+        return False
     for source in target.get("sources", []):
         if source.get("isGenerated") or (project / source["path"]).resolve() != path:
             continue
-        if path.suffix.lower() in {".hpp", ".hh", ".hxx"}:
+        if language == "CXX" and path.suffix.lower() in {".hpp", ".hh", ".hxx"}:
             return True
         index = source.get("compileGroupIndex")
         groups = target.get("compileGroups", [])
-        return type(index) is int and 0 <= index < len(groups) and groups[index].get("language") == "CXX"
+        return type(index) is int and 0 <= index < len(groups) and groups[index].get("language") == language
     return False
 
 
-def validate(root, build, paths):
+def validate(root, build, paths, language="CXX"):
     cmake, ctest = shutil.which("cmake"), shutil.which("ctest")
     if not cmake or not ctest:
         raise ValueError("CMake or CTest is missing")
@@ -55,7 +57,7 @@ def validate(root, build, paths):
     graph={t["id"]:json.loads((reply/t["jsonFile"]).read_text()) for t in configurations[0]["targets"]}
     touched=set()
     for path in sources:
-        owning = {tid for tid, target in graph.items() if owns_source(root, target, path)}
+        owning = {tid for tid, target in graph.items() if owns_source(root, target, path, language)}
         if len(owning)!=1:
             raise ValueError("no unique configured source/header owner")
         touched.update(owning)
@@ -99,7 +101,7 @@ def validate(root, build, paths):
     return len(expected)
 
 
-def main():
+def main(language="CXX"):
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--project", required=True)
@@ -120,15 +122,20 @@ def main():
         before = fingerprint(root, snapshot=workspace)
         if before != fingerprint(root, contents=workspace):
             raise ValueError("inputs changed during snapshot")
-        executed = validate(workspace / project, Path(temp) / "build", scoped)
+        executed = validate(workspace / project, Path(temp) / "build", scoped, language)
         if fingerprint(root) != before or fingerprint(root, contents=workspace) != before:
             raise ValueError("source changed during the run")
-    print("CPP-RECEIPT " + json.dumps({"project": args.project, "sources": sources,
+    prefix = "C" if language == "C" else "CPP"
+    print(f"{prefix}-RECEIPT " + json.dumps({"project": args.project, "sources": sources,
                                        "executed": executed, "fingerprint": before}))
 
 
-if __name__ == "__main__":
+def run(language="CXX"):
     try:
-        main()
+        main(language)
     except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError, ET.ParseError) as exc:
         raise SystemExit(f"BLOCKED: {exc}") from None
+
+
+if __name__ == "__main__":
+    run()

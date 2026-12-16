@@ -45,11 +45,13 @@ JS_ROUTES = (
 )
 LABELS = {
     "php": "PHP", "python": "Python", "go": "Go", "java": "Java",
-    "rust": "Rust", "javascript": "JS/TS", "dotnet": "C#/.NET", "cpp": "C++", "kotlin": "Kotlin/JVM",
+    "rust": "Rust", "javascript": "JS/TS", "dotnet": "C#/.NET", "cpp": "C++", "c": "C", "kotlin": "Kotlin/JVM",
 }
 
 
 def language(path: Path) -> str | None:
+    if path.suffix == ".c":
+        return "c"
     return SUFFIXES.get(path.suffix.lower()) or next(
         (name for name, markers in MARKERS.items() if path.name in markers), None,
     )
@@ -118,7 +120,7 @@ def file_route(path: Path) -> str | None:
 def project_boundary(name: str, folder: Path, root: Path) -> Path | None:
     if name == "kotlin":
         return nearest(folder, root, (".ai-specs-kotlin.json", "build.gradle.kts", "build.gradle"))
-    if name == "cpp":
+    if name in {"c", "cpp"}:
         return nearest(folder, root, ("CMakeLists.txt",))
     if name == "javascript":
         # Compiler configs often live inside one package, rather than owning a test suite.
@@ -212,7 +214,7 @@ def route_files(scope: dict[Project, tuple[Path, ...]]) -> tuple[str, ...]:
 
 def selectable_files() -> tuple[str, ...]:
     roots = ("backend/README.md", "frontend/README.md")
-    stacks = ["backend/dotnet", "backend/cpp", "backend/kotlin", *(f"backend/{name}" for name in MARKERS if name != "javascript"),
+    stacks = ["backend/dotnet", "backend/cpp", "backend/c", "backend/kotlin", *(f"backend/{name}" for name in MARKERS if name != "javascript"),
               *(route for _, route in JS_ROUTES)]
     return (*roots, *(f"{stack}/README.md" for stack in stacks),
             "backend/php/style.md", "backend/php/testing.md")

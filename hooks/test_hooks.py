@@ -32,6 +32,24 @@ class HooksAdapterTest(unittest.TestCase):
         if p.exists():
             p.unlink()
 
+    def test_c_and_cpp_routes_and_receipts_stay_separate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "CMakeLists.txt").touch()
+            cases = {"entry.c": "c", "entry.cpp": "cpp", "entry.h": None, "entry.C": None}
+            for path, language in cases.items():
+                scope = adapter.engineering.scope_for(root, (path,))
+                routes = adapter.engineering.route_files(scope)
+                self.assertEqual(routes, (("backend/README.md", f"backend/{language}/README.md")
+                                          if language else ()))
+            scope = adapter.engineering.scope_for(root, ("entry.c", "entry.cpp"))
+            self.assertEqual({p.language for p in scope}, {"c", "cpp"})
+            command = f'python3 "{adapter.HOOKS_DIR}/c_verify.py" --root "{root}" --project . entry.c'
+            data = {"project": ".", "sources": ["entry.c"], "executed": 1, "fingerprint": "current"}
+            output = "C-RECEIPT " + json.dumps(data)
+            self.assertFalse(adapter.invalid_verification(f"test:c:{root}@current", output, command))
+            self.assertTrue(adapter.invalid_verification(f"test:cpp:{root}@current", output, command))
+
     def test_kotlin_route_stays_scoped(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
