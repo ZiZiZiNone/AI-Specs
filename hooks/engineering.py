@@ -21,7 +21,7 @@ MARKERS = {
 CPP_SUFFIXES = (".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx")
 JS_SCRIPT_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".vue")
 SUFFIXES = {
-    ".kt": "kotlin", ".rb": "ruby", ".dart": "dart",
+    ".kt": "kotlin", ".rb": "ruby", ".dart": "dart", ".zig": "zig",
     ".go": "go", ".php": "php", ".py": "python", ".rs": "rust", ".java": "java", ".cs": "dotnet", ".csproj": "dotnet",
     **dict.fromkeys(CPP_SUFFIXES, "cpp"),
     **dict.fromkeys((*JS_SCRIPT_SUFFIXES, ".html", ".css", ".wxml", ".wxss", ".wxs"), "javascript"),
@@ -45,7 +45,7 @@ JS_ROUTES = (
 )
 LABELS = {
     "php": "PHP", "python": "Python", "go": "Go", "java": "Java",
-    "rust": "Rust", "javascript": "JS/TS", "dotnet": "C#/.NET", "cpp": "C++", "c": "C", "swift": "Swift", "kotlin": "Kotlin/JVM", "ruby": "Ruby", "dart": "Dart",
+    "rust": "Rust", "javascript": "JS/TS", "dotnet": "C#/.NET", "cpp": "C++", "c": "C", "swift": "Swift", "kotlin": "Kotlin/JVM", "ruby": "Ruby", "dart": "Dart", "zig": "Zig",
 }
 
 
@@ -122,6 +122,8 @@ def file_route(path: Path) -> str | None:
 def project_boundary(name: str, folder: Path, root: Path) -> Path | None:
     if name == "kotlin":
         return nearest(folder, root, (".ai-specs-kotlin.json", "build.gradle.kts", "build.gradle"))
+    if name == "zig":
+        return nearest(folder, root, (".ai-specs-zig.json", "build.zig", "build.zig.zon"))
     if name == "dart":
         return nearest(folder, root, ("pubspec.yaml",))
     if name == "ruby":
@@ -222,7 +224,7 @@ def route_files(scope: dict[Project, tuple[Path, ...]]) -> tuple[str, ...]:
 
 def selectable_files() -> tuple[str, ...]:
     roots = ("backend/README.md", "frontend/README.md")
-    stacks = ["backend/dotnet", "backend/cpp", "backend/c", "backend/kotlin", "backend/swift", "backend/ruby", "backend/dart", *(f"backend/{name}" for name in MARKERS if name != "javascript"),
+    stacks = ["backend/dotnet", "backend/cpp", "backend/c", "backend/kotlin", "backend/swift", "backend/ruby", "backend/dart", "backend/zig", *(f"backend/{name}" for name in MARKERS if name != "javascript"),
               *(route for _, route in JS_ROUTES)]
     return (*roots, *(f"{stack}/README.md" for stack in stacks),
             "backend/php/style.md", "backend/php/testing.md")
