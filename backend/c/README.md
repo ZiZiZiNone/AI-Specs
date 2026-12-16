@@ -10,6 +10,8 @@
 
 这是保留旧数据的场景，不是每次都要重分配。[WG14 C 草案的 realloc 语义](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf)（7.22.3.5）。
 
+只在修改近似数值汇总时，参考 [浮点求和验收](../patterns/floating-point-sum.md)。
+
 ## 怎样确认
 
 自动验收仅覆盖 Linux Git 工作区、CMake + Unix Makefiles、Debug、由 CTest 直接运行的测试程序，以及实际直接链接的静态库。本门禁要求变更的 `.c` 文件确实归入 C 编译目标；不能用 C++ 编译或无关测试代替。没有必需工具、目标无法归属、零用例、跳过或构建后的旧结果都不能算通过。
