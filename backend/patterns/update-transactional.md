@@ -17,10 +17,10 @@
 
 ## 规则
 
-- 单行单表无附加原子要求时不开事务；需与去重键或多行同原子落子时即使单表也开事务。多表写先过 `backend/protocol/decision-trees.md`「二、事务边界决策」。
+- 是否额外开启显式事务，见 `backend/protocol/decision-trees.md`「二、事务边界决策」；业务写与必须一同保存的去重记录不可分开提交。
 - 事务开启点唯一且在服务层，数据层只接收事务对象。
 - 失败分支全部回滚，提交前校验已通过。
-- 事务内不调外部网络与长耗时操作；必须调用时超时与补偿已说明。
+- 外部操作与提交后投递遵循 `backend/rules/core-principles.md` 的 `BE-103`。
 - 跨模块协作由服务组合多个数据单元，事务不跨用例硬包：Go 见 `backend/go/structure.md`「规则」：「跨模块调用走 service 接口，不直调对方 logic 或 dao。」；PHP 见 `backend/php/structure.md`「规则」：「跨聚合协作由服务组合多个仓储，禁止仓储相互调用。」
 - 修共享业务与共享仓储时查所有调用方，见 `common/protocol/task-boundary.md`「修共享函数时必须一并改真实受影响的调用方」。
 
@@ -31,7 +31,7 @@
 
 ## 反例指针
 
-- `backend/examples/golden/anti-examples.md`「5. 事务内调用外部网络」：外部调用包在事务内且无超时补偿。
+- `backend/examples/golden/anti-examples.md`「5. 事务内调用外部网络」：外部调用不能包在事务内。
 - `backend/examples/golden/anti-examples.md`「2. 服务直连数据库」：业务层绕开数据层拼 SQL。
 
 ## 自检指针

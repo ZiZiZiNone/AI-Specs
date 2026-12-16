@@ -106,12 +106,12 @@ func (s *OrderService) Create(ctx context.Context, in CreateOrderInput) (OrderRe
 
 ## 5. 事务内调用外部网络
 
-违反：`backend/go/transaction.md`「规则」与 `backend/php/transaction.md`「规则」：事务内不调外部网络与长耗时操作；必须调用时超时与补偿已说明。
+违反：`backend/rules/core-principles.md` 的 `BE-103`，同步外部调用不能放进数据库事务。
 
 来源：`internal/logic/order.go:112-130`
 
 ```go
-// ❌ 外部调用包在事务内且无超时补偿
+// ❌ 外部扣券与本地数据库写处于同一事务执行区间
 func (s *OrderService) Create(ctx context.Context, in CreateOrderInput) (OrderResult, error) {
     tx := s.orders.Begin(ctx)
     result, err := s.orders.Insert(ctx, tx, in)
@@ -127,6 +127,6 @@ func (s *OrderService) Create(ctx context.Context, in CreateOrderInput) (OrderRe
 }
 ```
 
-问题：外部抖动直接拖长事务持有，拖出超大事务与死锁；失败语义混在一起，补偿说不清；提交失败仍返回非零结果，调用方可能消费并未提交的数据。
+问题：外部扣券成功后，本地提交仍可能失败；回滚数据库不能恢复已经扣掉的券。外部响应变慢也会延长数据库锁的持有时间。
 
-**正确做法**：外部调用移出事务，或超时与补偿已说明。参见 `backend/patterns/update-transactional.md`「规则」，并见 `backend/protocol/decision-trees.md`「二、事务边界决策」。
+**正确做法**：把扣券移到事务外。例如先保存「待确认」订单和可重试的扣券待办，提交后执行扣券；确认结果再推进订单状态。扣券超时且结果未知时，先查询或对账，不盲目重试，也不把订单标为成功。见 `backend/protocol/decision-trees.md`「二、事务边界决策」。
