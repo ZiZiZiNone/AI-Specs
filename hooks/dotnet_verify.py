@@ -1,8 +1,6 @@
 """Controlled in-process MSTest check for an explicitly authorised, disposable project."""
 import argparse
-import hashlib
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -18,21 +16,8 @@ def scoped(root, value, suffix):
         raise ValueError(f'invalid {suffix} path')
     return p.resolve()
 
-def fingerprint(root):
-    h = hashlib.sha256()
-    listing = subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z'], cwd=root)
-    for raw in sorted(set(listing.split(b'\0')) - {b''}):
-        p = root / os.fsdecode(raw)
-        h.update(raw+b'\0')
-        if p.is_symlink():
-            raise ValueError('symlink in verification inputs')
-        if not p.exists():
-            h.update(b'missing\0')
-            continue
-        if not p.is_file() or not p.resolve().is_relative_to(root) or p.stat().st_size > 10_000_000:
-            raise ValueError('unverifiable workspace input')
-        h.update(hashlib.sha256(p.read_bytes()).digest()+b'\0')
-    return h.hexdigest()
+from verification_inputs import fingerprint
+
 
 def inspect(dotnet, root, path):
     props = 'TargetFramework,TargetFrameworks,IsTestProject,EnableMSTestRunner,OutputType,TargetPath'
