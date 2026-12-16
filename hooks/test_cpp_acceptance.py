@@ -3,6 +3,7 @@ from pathlib import Path
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -64,8 +65,15 @@ def acceptance(root):
                                   text=True, capture_output=True)
 
         def record(args, environment=None):
-            r = subprocess.run(args, cwd=root, env=environment or env, text=True, capture_output=True)
-            h = hook("PostToolUse", tool_name="Bash", tool_input={"command": shlex.join(args), "workdir": str(root)},
+            command = shlex.join(args)
+            if args[1:3] == [str(entry), "--load-rules"]:
+                command = f'python3 "{entry}" ' + shlex.join(args[2:])
+            arguments = {"command": command, "workdir": str(root)}
+            before = hook("PreToolUse", tool_name="Bash", tool_input=arguments)
+            assert before.returncode == 0, (before.stdout, before.stderr)
+            r = subprocess.run([sys.executable, *args[1:]], cwd=root,
+                               env=environment or env, text=True, capture_output=True)
+            h = hook("PostToolUse", tool_name="Bash", tool_input=arguments,
                      tool_response={"exit_code": r.returncode, "stdout": r.stdout + r.stderr})
             assert h.returncode == 0, (h.stdout, h.stderr)
             return r
@@ -96,7 +104,10 @@ def acceptance(root):
         r = record(unrelated)
         assert r.returncode == 0 and "CPP-RECEIPT" in r.stdout, (r.stdout, r.stderr)
         stop("unrelated passing suite", 2)
-        r = record(cmd, env | {"PATH": "/usr/bin:/bin"})
+        no_cmake = Path(state) / "no cmake"
+        no_cmake.mkdir()
+        (no_cmake / "git").symlink_to(shutil.which("git"))
+        r = record(cmd, env | {"PATH": str(no_cmake)})
         assert r.returncode != 0 and "CMake or CTest is missing" in r.stderr, r.stderr
         stop("missing tool", 2)
         r = record(cmd)

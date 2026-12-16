@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 0ae05af469f480a4032986730fb3b8fbed3c832f
+          ref: 1a8fe8e20c83d9b49d4cad9038fa0b8dfc62bbf2
           persist-credentials: false
           path: spec source
       - name: Install fixed Codex CLI and CMake
@@ -42,7 +42,7 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/spec source/hooks
         run: |
           set -euo pipefail
-          test "$(git -C "$GITHUB_WORKSPACE/spec source" rev-parse HEAD)" = 0ae05af469f480a4032986730fb3b8fbed3c832f
+          test "$(git -C "$GITHUB_WORKSPACE/spec source" rev-parse HEAD)" = 1a8fe8e20c83d9b49d4cad9038fa0b8dfc62bbf2
           python3 - "$RUNNER_TEMP/codex-cli/node_modules/.bin/codex" <<'PY'
           """Temporary Ubuntu 22.04 acceptance of AI-Specs draft #33 with real Codex."""
           import json, os, shlex, subprocess, sys, tempfile, threading
