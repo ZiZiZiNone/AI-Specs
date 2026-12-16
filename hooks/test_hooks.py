@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import adapter
+import kotlin_verify
 import session_state as ss
 
 
@@ -30,6 +31,38 @@ class HooksAdapterTest(unittest.TestCase):
         p = ss.state_file_path(self.sid)
         if p.exists():
             p.unlink()
+
+    def test_kotlin_route_stays_scoped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "orders").mkdir()
+            (root / "orders/build.gradle.kts").touch()
+            scope = adapter.engineering.scope_for(root, ("orders/Entry.kt", "worker.py"))
+            self.assertEqual(set(scope), {adapter.engineering.Project("kotlin", root / "orders"),
+                                          adapter.engineering.Project("python", root)})
+            self.assertIn("backend/kotlin/README.md", adapter.engineering.route_files(scope))
+            unrelated = adapter.engineering.scope_for(root, ("worker.py",))
+            self.assertNotIn("backend/kotlin/README.md", adapter.engineering.route_files(unrelated))
+
+    def test_kotlin_receipt_is_language_and_input_bound(self) -> None:
+        command = f'python3 "{adapter.HOOKS_DIR}/kotlin_verify.py" --root "/tmp/Fixture" --project Orders Orders/A.kt'
+        receipt = {"project": "Orders", "sources": ["Orders/A.kt"], "executed": 2, "fingerprint": "current"}
+        kind = "test:kotlin:/tmp/Fixture/Orders@current"
+        def invalid(record):
+            return adapter.invalid_verification(kind, "KOTLIN-RECEIPT " + json.dumps(record), command)
+        self.assertFalse(invalid(receipt))
+        self.assertTrue(invalid(receipt | {"sources": ["Orders/Other.kt"]}))
+        self.assertTrue(invalid(receipt | {"fingerprint": "previous"}))
+        self.assertTrue(invalid(receipt | {"executed": 0}))
+        self.assertTrue(adapter.invalid_verification("test:cpp:/tmp/Fixture/Orders@current", "", command))
+
+    def test_kotlin_requires_real_nonempty_passing_test_records(self) -> None:
+        self.assertEqual(kotlin_verify.executed_tests("JUNIT-EVIDENCE 2 0 0 expected=2 assumptions=0"), 2)
+        for output in ("", "JUNIT-EVIDENCE 0 0 0 expected=0", "JUNIT-EVIDENCE 1 1 0 expected=2",
+                       "JUNIT-EVIDENCE 1 0 0 expected=2", "JUNIT-EVIDENCE 2 0 1 expected=2",
+                       "JUNIT-EVIDENCE 2 0 0 expected=2 assumptions=1"):
+            with self.assertRaises(ValueError):
+                kotlin_verify.executed_tests(output)
 
     def test_session_start_emits_compact_pointer_under_320_chars(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
