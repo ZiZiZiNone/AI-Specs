@@ -32,7 +32,7 @@
 | PHP | [PHP](php/README.md) | [Laravel](php/laravel/README.md) | [PHP 验证](php/test/README.md) |
 | Python | [Python](python/README.md) | [FastAPI](python/fastapi/README.md) | [Python 验证](python/test/README.md) |
 | TypeScript / Node.js | [TypeScript / Node.js](typescript/README.md) | [NestJS / Fastify](typescript/nestjs-fastify/README.md) | [TypeScript / Node.js 验证](typescript/test/README.md) |
-| Java | [Java](java/README.md) | [Spring Boot](java/spring-boot/README.md) | [Java 验证](java/test/README.md) |
+| Java | [Java](java/README.md) | [Spring Boot](java/spring-boot/README.md) · [Quarkus](java/quarkus/README.md) | [Java 验证](java/test/README.md) |
 | Rust | [Rust](rust/README.md) | [Axum](rust/axum/README.md) | [Rust 验证](rust/test/README.md) |
 
 Go 的协程并发及 PHP 的多进程 / Octane 并发都要遵循 `BE-107`，不能跳过检查。

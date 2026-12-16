@@ -1,9 +1,11 @@
-# Java / Spring 事务边界规范（BE-103）
+# Java 事务边界规范（BE-103）
 
 路径基准：本文所有裸路径相对规范库根 `<SPEC_ROOT>` 解析。见 `<SPEC_ROOT>/README.md`「路径基准」。
 
-## 规则
-- 声明 `@Transactional(rollbackFor = Exception.class)`（避免受检异常默认不回滚）；禁止同类 `this.method()` 自调用绕过 AOP 代理；事务后发 MQ/清缓存必须走 `TransactionSynchronizationManager.registerSynchronization(afterCommit)` 或 Outbox。
+## 何时读
+一个业务操作要一起写入多条数据，或要在写入成功后通知其他系统时读这页。
 
-## 检查清单
-- [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
+## 怎么做
+- 按 `BE-103` 由服务层定义唯一事务边界。确认实际调用进入事务，并把应回滚的受检异常和运行时异常纳入回滚规则。
+- 发消息或清缓存必须在提交成功后触发，或把待发事件与业务数据一起持久化（见 `backend/patterns/outbox-async.md`）。事务内不能调用外部系统发出不可回滚的副作用。
+- 用同一服务入口验证两次：成功后重新读库能查到数据；制造写入后发生的失败，重新读库应查不到该操作的写入。若用提交后回调，通过测试替身核对成功时触发、回滚时不触发；若用发件箱，核对成功时有待发记录、回滚时没有。只检查注解存在不算通过。
