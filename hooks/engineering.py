@@ -18,9 +18,11 @@ MARKERS = {
     "java": ("pom.xml", "build.gradle", "build.gradle.kts"),
     "javascript": JS_PROJECT_MARKERS + JS_CONFIG_MARKERS,
 }
+CPP_SUFFIXES = (".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx")
 JS_SCRIPT_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".vue")
 SUFFIXES = {
     ".go": "go", ".php": "php", ".py": "python", ".rs": "rust", ".java": "java", ".cs": "dotnet", ".csproj": "dotnet",
+    **dict.fromkeys(CPP_SUFFIXES, "cpp"),
     **dict.fromkeys((*JS_SCRIPT_SUFFIXES, ".html", ".css", ".wxml", ".wxss", ".wxs"), "javascript"),
 }
 PHP_RUNNERS = ("test/run.php", "tests/run.php")
@@ -42,7 +44,7 @@ JS_ROUTES = (
 )
 LABELS = {
     "php": "PHP", "python": "Python", "go": "Go", "java": "Java",
-    "rust": "Rust", "javascript": "JS/TS", "dotnet": "C#/.NET",
+    "rust": "Rust", "javascript": "JS/TS", "dotnet": "C#/.NET", "cpp": "C++",
 }
 
 
@@ -113,6 +115,8 @@ def file_route(path: Path) -> str | None:
 
 
 def project_boundary(name: str, folder: Path, root: Path) -> Path | None:
+    if name == "cpp":
+        return nearest(folder, root, ("CMakeLists.txt",))
     if name == "javascript":
         # Compiler configs often live inside one package, rather than owning a test suite.
         boundary = nearest(folder, root, JS_PROJECT_MARKERS) or nearest(folder, root, JS_CONFIG_MARKERS)
@@ -205,7 +209,7 @@ def route_files(scope: dict[Project, tuple[Path, ...]]) -> tuple[str, ...]:
 
 def selectable_files() -> tuple[str, ...]:
     roots = ("backend/README.md", "frontend/README.md")
-    stacks = ["backend/dotnet", *(f"backend/{name}" for name in MARKERS if name != "javascript"),
+    stacks = ["backend/dotnet", "backend/cpp", *(f"backend/{name}" for name in MARKERS if name != "javascript"),
               *(route for _, route in JS_ROUTES)]
     return (*roots, *(f"{stack}/README.md" for stack in stacks),
             "backend/php/style.md", "backend/php/testing.md")
