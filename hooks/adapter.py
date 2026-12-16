@@ -173,88 +173,89 @@ def _find_local_skill(skill_id: str, search_dirs: list[str], cwd: str) -> str | 
     return None
 
 
-def _update_pinned_skills(prompt: str, state: dict[str, Any], domains: dict[str, Any]) -> list[str]:
-    if RESET_SKILL_RE.search(prompt):
-        state["skill_choices"] = {}
-        return []
-    choices = state.setdefault("skill_choices", {})
-    newly_pinned: list[str] = []
-    if DEFAULT_PICK_RE.search(prompt):
-        for did in state.get("last_skill_domains") or []:
-            if did in domains:
-                choices[did] = domains[did].get("default_optimal", "")
-                newly_pinned.append(did)
-        return newly_pinned
-    p_low = prompt.lower()
-    for did, cfg in domains.items():
-        for sk in cfg.get("skills") or []:
-            sid = sk.get("id", "")
-            if sid and re.search(rf"(?:选|用|启用|采用|切到|选择)\s*{re.escape(sid.lower())}\b", p_low):
-                choices[did] = sid
-                newly_pinned.append(did)
-    return newly_pinned
-
-
-def _format_domain_hint(did: str, cfg: dict[str, Any], ctx: dict[str, Any], state: dict[str, Any]) -> str:
-    skills = cfg.get("skills") or []
-    search_dirs = ctx.get("_skill_dirs") or []
-    max_choices = int(ctx.get("_max_choices") or 3)
-    default_id = cfg.get("default_optimal", "")
-    fb_id = cfg.get("fallback_bundled", "")
-    fb_path = next((s.get("path", "") for s in skills if s.get("id") == fb_id), "")
-    pinned = (state.get("skill_choices") or {}).get(did)
-    if pinned:
-        sk = next((s for s in skills if s.get("id") == pinned), None)
-        if sk:
-            loc = _find_local_skill(pinned, search_dirs, ctx["cwd"])
-            src = f"local:{loc}" if loc else f"{sk['source']}:{sk.get('path') or sk.get('install') or pinned}"
-            return f"[AI-Specs] skill_domain={did} | pinned={pinned}({src}) | fallback={fb_path} | action=auto_use"
-    local_hits = [(s["id"], _find_local_skill(s["id"], search_dirs, ctx["cwd"])) for s in skills]
-    local_hits = [(sid, lp) for sid, lp in local_hits if lp]
-    if local_hits:
-        best = next(((sid, lp) for sid, lp in local_hits if sid == default_id), local_hits[0])
-        return f"[AI-Specs] skill_domain={did} | local={best[0]}({best[1]}) | action=auto_use"
-    if len(skills) == 1:
-        only = skills[0]
-        ref = only.get("path") or only.get("install") or only["id"]
-        return f"[AI-Specs] skill_domain={did} | single={only['id']}({only['source']}:{ref}) | action=auto_use"
-    top = [f"{s['id']}({s['source']})" for s in skills[:max_choices]]
-    return (
-        f"[AI-Specs] skill_domain={did} | choices={','.join(top)} "
-        f"| default={default_id} | fallback={fb_path} | policy=ask_or_default_optimal"
-    )
+CONTINUE_WITHOUT_INSTALL_RE = re.compile(
+    r"^\s*(?:(?:不装|不安装|暂不安装|不用安装|跳过安装)[，,。！!\s]*(?:直接)?(?:继续(?:做|写)?|照常继续)?|直接继续)[。！!\s]*$"
+)
 
 
 def resolve_skill_recommendations(ctx: dict[str, Any], state: dict[str, Any]) -> list[str]:
-    """无用户 Skill 时按需查 skills/registry.json，支持多域复合匹配、本地优先与会话内选择记忆。"""
+    """Return skill paths to read, never install commands or proof of reading."""
     prompt = ctx["prompt"]
-    if not prompt or USER_SKILL_RE.search(prompt):
+    if not prompt:
+        return []
+    if USER_SKILL_RE.search(prompt):
+        state.pop("last_skill_domains", None)
         return []
     reg_path = SPEC_ROOT / "skills" / "registry.json"
     if not reg_path.is_file():
         return []
-    reg = json.loads(reg_path.read_text(encoding="utf-8"))
-    policy = reg.get("policy") or {}
-    domains = reg.get("domains") or {}
-    newly_pinned = _update_pinned_skills(prompt, state, domains)
+    registry = json.loads(reg_path.read_text(encoding="utf-8"))
+    policy = registry.get("policy") or {}
+    domains = registry.get("domains") or {}
+    dirs = policy.get("local_search_dirs") or []
+    max_choices = int(policy.get("max_choices") or 3)
+    pinned = state.setdefault("skill_choices", {})
+    recent = [domain for domain in state.get("last_skill_domains", []) if domain in domains]
 
-    ctx_meta = {
-        "cwd": ctx["cwd"],
-        "_skill_dirs": policy.get("local_search_dirs") or [],
-        "_max_choices": int(policy.get("max_choices") or 3),
-    }
-    p_low = prompt.lower()
+    if RESET_SKILL_RE.search(prompt):
+        pinned.clear()
+        state.pop("last_skill_domains", None)
+        return []
+
     matched = [
-        did for did, cfg in domains.items()
-        if any(re.search(pat, p_low) for pat in (cfg.get("intent_patterns") or []))
+        domain for domain, cfg in domains.items()
+        if any(re.search(pattern, prompt.lower()) for pattern in cfg.get("intent_patterns", []))
     ]
-    for did in newly_pinned:
-        if did not in matched:
-            matched.append(did)
+    fallback_reply = bool(CONTINUE_WITHOUT_INSTALL_RE.fullmatch(prompt))
+    default_reply = bool(DEFAULT_PICK_RE.search(prompt))
+    if fallback_reply or default_reply:
+        matched = list(dict.fromkeys([*matched, *recent]))
+        if not fallback_reply:
+            for domain in recent:
+                pinned[domain] = domains[domain]["default_optimal"]
+    for domain in (recent or list(domains)):
+        for skill in domains[domain]["skills"]:
+            name = skill["id"]
+            if re.search(rf"(?:选(?:择)?|用|启用|采用|切到)\s*{re.escape(name)}(?![a-z0-9_-])", prompt, re.I):
+                pinned[domain] = name
+                if domain not in matched:
+                    matched.append(domain)
+                break
     matched = matched[:3]
-    if matched:
-        state["last_skill_domains"] = matched
-    return [_format_domain_hint(did, domains[did], ctx_meta, state) for did in matched]
+    if not matched:
+        state.pop("last_skill_domains", None)
+        return []
+    state["last_skill_domains"] = matched
+
+    hints = []
+    for domain in matched:
+        cfg = domains[domain]
+        skills = {skill["id"]: skill for skill in cfg["skills"]}
+        selected = pinned.get(domain)
+        local_ids = [selected] if selected in skills else list(dict.fromkeys([cfg["default_optimal"], *skills]))
+        local = next(((sid, path) for sid in local_ids if (path := _find_local_skill(sid, dirs, ctx["cwd"]))), None)
+        requested = skills.get(selected, {})
+        if requested.get("source") == "bundled":
+            path = requested["path"]
+            local = None
+        elif local is None:
+            path = skills[cfg["fallback_bundled"]]["path"]
+
+        prefix = f"[AI-Specs] skill_domain={domain}"
+        if selected:
+            prefix += f" | pinned={selected}"
+        if local:
+            sid, path = local
+            hints.append(f"{prefix} | local={sid} | action=read_local | path={path}")
+            continue
+        if not (SPEC_ROOT / path).is_file():
+            hints.append(f"{prefix} | action=unavailable")
+            continue
+        if not selected and not fallback_reply:
+            alternatives = ",".join(list(skills)[:max_choices])
+            prefix += f" | choices={alternatives} | default={cfg['default_optimal']}"
+        hints.append(f"{prefix} | action=read_bundled | fallback={path}")
+    return hints
 
 
 def normalize_payload(raw: dict[str, Any], cli_event: str | None) -> dict[str, Any]:
