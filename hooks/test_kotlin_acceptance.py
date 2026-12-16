@@ -36,11 +36,14 @@ def acceptance(root):
                                   text=True, capture_output=True)
 
         def record(args, environment=None):
-            tool_input = {"command": shlex.join(args), "workdir": str(root)}
+            command = shlex.join(args)
+            if args[1:3] == [str(entry), "--load-rules"]:
+                command = f'python3 "{entry}" ' + shlex.join(args[2:])
+            tool_input = {"command": command, "workdir": str(root)}
             before = hook("PreToolUse", tool_name="Bash", tool_input=tool_input)
             assert before.returncode == 0, (before.stdout, before.stderr)
             r = subprocess.run(args, cwd=root, env=environment or env, text=True, capture_output=True)
-            h = hook("PostToolUse", tool_name="Bash", tool_input={"command": shlex.join(args), "workdir": str(root)},
+            h = hook("PostToolUse", tool_name="Bash", tool_input=tool_input,
                      tool_response={"exit_code": r.returncode, "stdout": r.stdout + r.stderr})
             assert h.returncode == 0, (h.stdout, h.stderr)
             return r

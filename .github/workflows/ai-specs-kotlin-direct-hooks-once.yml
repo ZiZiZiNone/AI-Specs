@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 45e034c5d995a8f14d38508fc1b113a479198139
+          ref: 83a532ca55cd69f322f91bb6531b2af6b30c8876
           persist-credentials: false
           path: spec source
       - name: Install fixed Codex CLI and Kotlin toolchain
@@ -43,7 +43,7 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/spec source/hooks
         run: |
           set -euo pipefail
-          test "$(git -C "$GITHUB_WORKSPACE/spec source" rev-parse HEAD)" = 45e034c5d995a8f14d38508fc1b113a479198139
+          test "$(git -C "$GITHUB_WORKSPACE/spec source" rev-parse HEAD)" = 83a532ca55cd69f322f91bb6531b2af6b30c8876
           python3 - "$RUNNER_TEMP/codex-cli/node_modules/.bin/codex" <<'PY'
           """Temporary Ubuntu 22.04 acceptance of AI-Specs draft #32 with real Codex."""
           import json, os, shlex, subprocess, sys, tempfile, threading
