@@ -1,0 +1,139 @@
+name: AI-Specs 20 native acceptance on Ubuntu 22.04
+on:
+  push:
+    branches: [verify/ai-specs-20-native-ubuntu22-20261216]
+    paths: [.github/workflows/ai-specs-20-native-once.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: bfa8db4f7a03bf14e61513cbb251f2c670b773f6
+          persist-credentials: false
+          path: spec source
+      - name: Install fixed Codex CLI
+        run: |
+          npm install --prefix "$RUNNER_TEMP/codex-cli" --no-audit --no-fund @openai/codex@0.172.0-alpha.2
+          "$RUNNER_TEMP/codex-cli/node_modules/.bin/codex" --version
+      - name: Preflight the standard Codex sandbox
+        run: timeout 25s "$RUNNER_TEMP/codex-cli/node_modules/.bin/codex" sandbox --permission-profile :read-only -- /bin/true
+      - name: Run external project with reviewed project hooks
+        env:
+          PYTHONPATH: ${{ github.workspace }}/spec source/hooks
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C "$GITHUB_WORKSPACE/spec source" rev-parse HEAD)" = bfa8db4f7a03bf14e61513cbb251f2c670b773f6
+          python3 - "$RUNNER_TEMP/codex-cli/node_modules/.bin/codex" <<'PY'
+          import json, os, shlex, subprocess, sys, tempfile, threading
+          from pathlib import Path
+          import test_native as native
+
+          executable = sys.argv[1]
+          root = native.adapter.SPEC_ROOT
+          adapter = root / "hooks" / "adapter.py"
+          events = {"sessionStart", "userPromptSubmit", "preToolUse", "postToolUse", "stop"}
+          class DiagnosticProvider(native.FixtureProvider):
+              def codex_reply(self, request, stage, text, command):
+                  for item in request.get("input", []):
+                      if not isinstance(item, dict) or item.get("type") != "function_call_output":
+                          continue
+                      call_id = item.get("call_id")
+                      if not isinstance(call_id, str) or not call_id.startswith("fc_") or call_id in self.server.seen_receipts:
+                          continue
+                      self.server.seen_receipts.add(call_id)
+                      output = item.get("output")
+                      value = output if isinstance(output, str) else ""
+                      rc = native.adapter.CODEX_EXIT_RE.match(value) or native.adapter.CODEX_SHELL_EXIT_RE.match(value)
+                      detail = {
+                          "call": call_id,
+                          "shape": type(output).__name__,
+                          "exit": int(rc[1]) if rc else None,
+                          "rule_end": "[AI-Specs] RULES-END engineering" in value,
+                          "rule_entry_block": "BLOCK RULES-ENTRY" in value,
+                          "hook_block": "blocked by PreToolUse hook" in value,
+                          "process_error": any(token in value.lower() for token in ("bwrap:", "operation not permitted",
+                                               "error executing command", "sandbox denied", "failed to spawn")),
+                      }
+                      print("Receipt", json.dumps(detail), flush=True)
+                  return super().codex_reply(request, stage, text, command)
+
+          def list_hooks(env, project):
+              reqs = [
+                  {"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "acceptance", "version": "1"}}},
+                  {"method": "initialized", "params": {}},
+                  {"id": 2, "method": "hooks/list", "params": {"cwds": [str(project)]}},
+              ]
+              proc = subprocess.Popen([executable, "app-server", "--stdio"], cwd=project, env=env,
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                      text=True, encoding="utf-8")
+              timer = threading.Timer(20, proc.kill)
+              timer.start()
+              try:
+                  proc.stdin.write("".join(json.dumps(r) + "\n" for r in reqs))
+                  proc.stdin.flush()
+                  for line in proc.stdout:
+                      message = json.loads(line)
+                      if message.get("id") == 2:
+                          entry, = message["result"]["data"]
+                          assert not entry["errors"], entry["errors"]
+                          return entry["hooks"]
+                  raise AssertionError("hooks/list did not return")
+              finally:
+                  timer.cancel()
+                  proc.terminate()
+                  proc.wait(timeout=5)
+
+          with tempfile.TemporaryDirectory(prefix="ai-specs native ", dir=Path.cwd()) as temp:
+              scratch = Path(temp)
+              project, profile = scratch / "example project", scratch / "profile"
+              native.prepare_project(project)
+              profile.mkdir()
+              (project / "AGENTS.md").write_text(f"这个项目使用 AI-Specs。开始前先读 {root}/README.md，并按它的加载策略选规则。\n规范中的文件路径从 {root} 算起，不是从业务项目算起。\n交付前实际运行当前任务要求的检查；没运行就明确说明，不能报通过。\n", encoding="utf-8")
+              cfg = json.loads((root / ".codex/hooks.json").read_text(encoding="utf-8"))
+              command = 'python3 "' + str(adapter) + '" --codex'
+              for groups in cfg["hooks"].values():
+                  for group in groups:
+                      for hook in group["hooks"]:
+                          hook["command"] = command
+              hookfile = project / ".codex/hooks.json"
+              hookfile.parent.mkdir()
+              hookfile.write_text(json.dumps(cfg), encoding="utf-8")
+              with native.ThreadingHTTPServer(("127.0.0.1", 0), DiagnosticProvider) as server:
+                  server.project, server.stage, server.seen_receipts = project, 0, set()
+                  env, _ = native.cli_config("codex", profile, project, f"http://127.0.0.1:{server.server_port}")
+                  env["TMPDIR"] = str(scratch)
+                  rows = list_hooks(env, project)
+                  assert len(rows) == 5 and {h["eventName"] for h in rows} == events, rows
+                  assert all(h["source"] == "project" and Path(h["sourcePath"]) == hookfile
+                             and h["command"] == command and h["trustStatus"] == "untrusted"
+                             and h["currentHash"].startswith("sha256:") for h in rows), rows
+                  with (profile / "config.toml").open("a", encoding="utf-8") as config:
+                      for h in rows:
+                          config.write("[hooks.state." + json.dumps(h["key"]) + "]\nenabled = true\ntrusted_hash = " + json.dumps(h["currentHash"]) + "\n")
+                  trusted = list_hooks(env, project)
+                  assert {h["key"]: h["currentHash"] for h in rows} == {h["key"]: h["currentHash"] for h in trusted}, trusted
+                  assert all(h["trustStatus"] == "trusted" and h["enabled"] for h in trusted), trusted
+                  print("Reviewed and trusted five exact project hook commands", flush=True)
+                  worker = threading.Thread(target=server.serve_forever, daemon=True)
+                  worker.start()
+                  plan, second = native.scenario(project), native.scenario(project, second=True)
+                  args = ["--json", "-m", "gpt-5", "-c", 'model_provider="fixture"', "-c",
+                          'approval_policy="never"', "-s", "workspace-write"]
+                  try:
+                      server.plan = iter(plan)
+                      session = native.run_cli(executable, ["exec", *args, "实现小计折扣功能，并运行行为测试。"], env, project, native.CONCISE)
+                      assert server.stage == len(plan), server.stage
+                      server.plan = iter(second)
+                      native.run_cli(executable, ["exec", "resume", session, *args, "第二轮需求：把折扣改成六折，并重新验收。"], env, project, native.SECOND)
+                      assert server.stage == len(plan) + len(second), server.stage
+                      assert "return value * 0.6" in (project / "app.py").read_text(encoding="utf-8")
+                      print("PASS: native Stop rejected early completion and accepted verified completion in both turns; exact project hook, no capture wrapper.")
+                  finally:
+                      server.shutdown()
+                      worker.join()
+          PY
