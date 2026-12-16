@@ -36,6 +36,9 @@ def acceptance(root):
                                   text=True, capture_output=True)
 
         def record(args, environment=None):
+            tool_input = {"command": shlex.join(args), "workdir": str(root)}
+            before = hook("PreToolUse", tool_name="Bash", tool_input=tool_input)
+            assert before.returncode == 0, (before.stdout, before.stderr)
             r = subprocess.run(args, cwd=root, env=environment or env, text=True, capture_output=True)
             h = hook("PostToolUse", tool_name="Bash", tool_input={"command": shlex.join(args), "workdir": str(root)},
                      tool_response={"exit_code": r.returncode, "stdout": r.stdout + r.stderr})
@@ -66,6 +69,7 @@ def acceptance(root):
         declaration.write_text(original + "\n")
         stop("changed declaration", 2)
         declaration.write_text(original)
+        hook("PostToolUse", tool_name="Write", tool_input={"file_path": declaration.relative_to(root).as_posix()})
         r = record(cmd)
         assert r.returncode == 0 and '"executed": 2' in r.stdout, (r.stdout, r.stderr)
         stop("fresh full run", 0)
@@ -84,6 +88,7 @@ def acceptance(root):
             ("class NoTests\n", "no JUnit tests found"),
         ):
             test.write_text(content)
+            hook("PostToolUse", tool_name="Write", tool_input={"file_path": test.relative_to(root).as_posix()})
             r = record([*cmd, test.relative_to(root).as_posix()])
             assert r.returncode and expected in r.stderr, r.stderr
             stop(expected, 2)
