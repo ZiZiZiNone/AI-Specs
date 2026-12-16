@@ -14,6 +14,8 @@
 
 本验收只覆盖 Linux Git 工作区、Swift 6.4.4、无外部依赖的 SwiftPM 库和常规 Swift Testing 用例。它不替代 XCTest、Xcode、iOS 或 macOS 项目的验证。每个测试模块都要实际运行；变更的库必须由已运行的测试模块直接依赖。
 
+该命令在 6.4.4 固定使用 `--build-system native`：在 Ubuntu 22.04 的 Codex 标准沙箱里，新默认构建系统在创建本地套接字时卡住；旧构建系统可以运行，不需要关闭沙箱。这是 [SwiftPM 6.4 官方列出的兼容选项](https://docs.swift.org/latest/documentation/packagemanagerdocs/6.4/)，已标记为弃用，不建议作为其他环境的默认选项。升级 Swift 时必须重新验证默认构建系统，不能沿用此版本的通过结果。
+
 在业务 Git 根执行。替换规范目录和包目录，列出本轮命中的全部 Swift 文件；包在业务根时用 `--project .`。
 
 ```sh

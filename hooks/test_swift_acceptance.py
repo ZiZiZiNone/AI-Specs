@@ -28,9 +28,9 @@ def acceptance(root):
     subprocess.run(["git", "add", "."], cwd=root, check=True)
     subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@invalid",
                     "commit", "-qm", "fixture baseline"], cwd=root, check=True)
-    with tempfile.TemporaryDirectory(prefix="c-hook-state-") as state:
+    with tempfile.TemporaryDirectory(prefix="swift-hook-state-") as state:
         env = os.environ | {k: state for k in ("TEMP", "TMP", "TMPDIR")}
-        context = {"cwd": str(root), "session_id": "c-" + uuid.uuid4().hex}
+        context = {"cwd": str(root), "session_id": "swift-" + uuid.uuid4().hex}
 
         def hook(event, **kw):
             return subprocess.run([sys.executable, str(entry), "--event", event], cwd=root, env=env,
