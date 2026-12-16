@@ -87,6 +87,23 @@ class HooksAdapterTest(unittest.TestCase):
             self.assertEqual(adapter.engineering.projects_for(root, targets)[0].root, src)
             self.assertNotIn("backend/typescript/README.md", adapter.rule_paths("engineering", tmp, targets))
 
+    def test_commonjs_and_esm_share_required_js_test_evidence(self) -> None:
+        for suffix in (".cjs", ".mjs"):
+            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as tmp:
+                project = Path(tmp)
+                (project / "package.json").write_text('{"scripts":{"test":"node --test"}}', encoding="utf-8")
+                source = project / ("order" + suffix)
+                source.write_text("function valid(qty) { return qty > 0; }\n", encoding="utf-8")
+                ctx = {"cwd": tmp, "session_id": self.sid + suffix}
+                self.addCleanup(ss.state_file_path(ctx["session_id"]).unlink, missing_ok=True)
+                adapter.dispatch({**ctx, "tool_name": "Write", "tool_input": {"file_path": str(source)}}, "PostToolUse")
+                initial = adapter.dispatch(ctx, "Stop")
+                self.assertEqual(initial[0], 2)
+                self.assertIn("JS/TS", initial[2])
+                adapter.dispatch({**ctx, "tool_name": "Bash", "tool_input": {"command": "node --test"},
+                                  "tool_response": {"exit_code": 0, "stdout": "# tests 1\n# pass 1\n"}}, "PostToolUse")
+                self.assertEqual(adapter.dispatch(ctx, "Stop"), (0, "", ""))
+
     def test_framework_routes_follow_file_evidence_in_a_mixed_package(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

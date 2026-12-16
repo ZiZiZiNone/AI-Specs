@@ -35,7 +35,7 @@ MAX_ERRORS_PER_BLOCK = 3
 PROGRESS_INTERVAL_SECONDS = 120
 TRANSCRIPT_TAIL_BYTES = 2 * 1024 * 1024
 
-FRONTEND_EXTS = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".vue")
+FRONTEND_EXTS = engineering.JS_SCRIPT_SUFFIXES
 WRITING_EXTS = (".md", ".txt")
 WRITE_TOOLS = {"write", "edit", "multiedit", "write_to_file", "replace_file_content", "create_file", "apply_patch"}
 SHELL_TOOLS = {"bash", "powershell", "execute_bash", "exec_command", "shell_command"}

@@ -18,10 +18,10 @@ MARKERS = {
     "java": ("pom.xml", "build.gradle", "build.gradle.kts"),
     "javascript": JS_PROJECT_MARKERS + JS_CONFIG_MARKERS,
 }
+JS_SCRIPT_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".vue")
 SUFFIXES = {
     ".go": "go", ".php": "php", ".py": "python", ".rs": "rust", ".java": "java",
-    **dict.fromkeys((".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".vue",
-                    ".html", ".css", ".wxml", ".wxss", ".wxs"), "javascript"),
+    **dict.fromkeys((*JS_SCRIPT_SUFFIXES, ".html", ".css", ".wxml", ".wxss", ".wxs"), "javascript"),
 }
 PHP_RUNNERS = ("test/run.php", "tests/run.php")
 VUE = "frontend/frameworks/vue3"
