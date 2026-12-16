@@ -1,4 +1,4 @@
-"""Optional external Hook acceptance using a synthetic .NET 10 / VSTest project."""
+"""Optional external Hook acceptance using a synthetic .NET 10 / in-process MSTest project."""
 from pathlib import Path
 import json
 import os
@@ -9,7 +9,7 @@ import sys
 import tempfile
 import uuid
 
-FIXTURE = {'.ai-specs-checks.json': '{"dotnet":{"Orders/Orders.csproj":"Orders.Tests/Orders.Tests.csproj"}}\n', '.gitignore': 'bin/\nobj/\nTestResults/\n', 'Catalog.Tests/Catalog.Tests.csproj': '<Project Sdk="Microsoft.NET.Sdk">\n<PropertyGroup><TargetFramework>net10.0</TargetFramework><IsTestProject>true</IsTestProject></PropertyGroup>\n<ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1"/><PackageReference Include="MSTest.TestAdapter" Version="4.0.2"/><PackageReference Include="MSTest.TestFramework" Version="4.0.2"/></ItemGroup>\n\n</Project>\n', 'Orders.Tests/Orders.Tests.csproj': '<Project Sdk="Microsoft.NET.Sdk">\n<PropertyGroup><TargetFramework>net10.0</TargetFramework><IsTestProject>true</IsTestProject></PropertyGroup>\n<ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1"/><PackageReference Include="MSTest.TestAdapter" Version="4.0.2"/><PackageReference Include="MSTest.TestFramework" Version="4.0.2"/></ItemGroup>\n<ItemGroup><ProjectReference Include="../Orders/Orders.csproj"/></ItemGroup>\n</Project>\n', 'Orders.Tests/Tests.cs': 'using Microsoft.VisualStudio.TestTools.UnitTesting;\n[TestClass] public class OrderTests {\n [TestMethod] public void UsesQuantity() => Assert.AreEqual(6,Order.Total(2));\n [TestMethod] public void Empty() => Assert.AreEqual(0,Order.Total(0));\n}\n', 'Orders/Order.cs': 'public static class Order { public static int Total(int n) => n * 3; }\n', 'Orders/Orders.csproj': '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>\n'}
+FIXTURE = {'.ai-specs-checks.json': '{"dotnet":{"Orders/Orders.csproj":"Orders.Tests/Orders.Tests.csproj"}}\n', '.gitignore': 'bin/\nobj/\nTestResults/\n', 'Catalog.Tests/Catalog.Tests.csproj': '<Project Sdk="MSTest.Sdk/4.0.2"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>\n', 'Orders.Tests/Orders.Tests.csproj': '<Project Sdk="MSTest.Sdk/4.0.2"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><ProjectReference Include="../Orders/Orders.csproj" /></ItemGroup></Project>\n', 'Orders.Tests/Tests.cs': 'using Microsoft.VisualStudio.TestTools.UnitTesting;\n[TestClass] public class OrderTests {\n [TestMethod] public void UsesQuantity() => Assert.AreEqual(6,Order.Total(2));\n [TestMethod] public void Empty() => Assert.AreEqual(0,Order.Total(0));\n}\n', 'Orders/Order.cs': 'public static class Order { public static int Total(int n) => n * 3; }\n', 'Orders/Orders.csproj': '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>\n'}
 
 
 def acceptance(root):
@@ -58,7 +58,7 @@ def acceptance(root):
             p.write_text(original+'\n// tracked change\n')
             hook('PostToolUse',tool_name='Write',tool_input={'file_path':path})
             stop('no evidence',2)
-            raw=record(['dotnet','test','Orders.Tests/Orders.Tests.csproj'])
+            raw=record(['dotnet','run','--project','Orders.Tests/Orders.Tests.csproj'])
             assert raw.returncode==0,(raw.stdout,raw.stderr)
             stop('raw test',2)
             wrong=args.copy();wrong[7]='Catalog.Tests/Catalog.Tests.csproj'
