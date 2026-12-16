@@ -158,14 +158,14 @@ jobs:
                       worker = threading.Thread(target=server.serve_forever, daemon=True)
                       worker.start()
                       args = ["--json", "-m", "gpt-5", "-c", 'model_provider="fixture"', "-c",
-                              'approval_policy="never"', "-s", "workspace-write"]
+                              'approval_policy="never"']
                       try:
                           first = "可使用随库台词指南。" if mode == "dialogue" else "没有修改文件。"
-                          session = native.run_cli(executable, ["exec", *args, prompt], env, project, first)
+                          session = native.run_cli(executable, ["exec", "-s", "workspace-write", *args, prompt], env, project, first)
                           assert server.stage == (len(native.adapter.BASE_RULES) + 1 if mode == "ordinary" else 1), server.stage
                           if mode == "dialogue":
                               server.mode, server.stage = "refusal", 0
-                              native.run_cli(executable, ["exec", "resume", session, *args, "不安装，继续写"],
+                              native.run_cli(executable, ["exec", "-s", "workspace-write", "resume", session, *args, "不安装，继续写"],
                                              env, project, "「钥匙呢？」她把掌心翻过来，指缝里还沾着铁锈。")
                               assert server.stage == 2, server.stage
                           else:
