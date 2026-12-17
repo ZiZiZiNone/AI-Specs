@@ -32,6 +32,20 @@ prepare_and_publish() {
 
 验收用调用方实际采用的写法运行整个函数，分别让每个必要步骤失败；核对退出码非零且未进入发布，再测完整成功路径。见 [Bash 手册：The Set Builtin](https://www.gnu.org/software/bash/manual/bash.pdf#page=81)。
 
+## 逐行读取允许缺少末尾换行的文件
+
+如果导入格式接受最后一行不以换行结束，普通的 `while read` 可能丢掉已读到的最后一条：遇到 EOF 时 `read` 返回非零，即使变量里已有文本。对小型、普通的文本文件，可用：
+
+```sh
+while IFS= read -r line || [ -n "$line" ]; do
+  printf '%s\n' "$line"
+done < "$input_file"
+```
+
+`IFS=` 保留首尾空白，`-r` 保留反斜杠；这里的示例按行输出，给最后一行补换行，不是字节保真复制。若合同要求末尾换行，缺失应报格式错误，不用此写法宽容接受。不要把循环结束当成读盘无故障的证明；需要可靠区分结束与读错误时，改用能分别报告两者的读取工具。
+
+验收用真实文件，分别测有无末尾换行、空文件、空白行和含反斜杠的行。参考 [Bash 手册：read](https://www.gnu.org/software/bash/manual/html_node/Bash-Builtins.html#index-read)。
+
 ## 发布文件
 
 如果读取者不能看到半成品，先把结果写到目标所在文件系统的临时文件。确认所有步骤成功、文件内容和权限符合要求后，再用原子重命名替换目标。不支持原子替换时报告失败，不回退为复制覆盖。使用支持相应选项的 GNU `mv` 时，可用 `mv --no-copy -T -- "$temp" "$target"` 拒绝复制回退并把目标当作文件路径。[GNU mv 手册](https://www.gnu.org/software/coreutils/manual/html_node/mv-invocation.html)
