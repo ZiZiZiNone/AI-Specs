@@ -13,6 +13,12 @@
 
 用相同原值分别验收未传、显式 null、合法更新和错误类型；若一个字段允许清空而另一个不允许，分别验证其行为。见 [JsonElement.TryGetProperty](https://learn.microsoft.com/en-us/dotnet/api/system.text.json.jsonelement.trygetproperty?view=net-10.0) 和 [System.Text.Json 必填属性](https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/required-properties)。
 
+## 十进制输入：显示区域与传输格式分开
+
+机器接口若声明点号小数、没有千位分组，解析文本时指定 `CultureInfo.InvariantCulture` 和只允许合同所需符号的 `NumberStyles`。例如合同允许前置符号和小数点、不允许分组或指数时，可用 `NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint`。只换成 invariant 并保留默认数字样式仍可能接收分组符；例如把 `"12,75"` 的逗号当分组符，得到 `1275` 而非拒绝。
+
+界面接受本地化输入时，按界面明确的区域及格式解析，再按接口约定发送。必须检查 `TryParse` 返回值，失败不等于零。若合同另行限制精度、小数位、符号或原始文本形状，要单独校验；解析成功本身不代表这些限制均满足。验收在不同进程区域下读同一机器输入，并分别测零、格式错误、溢出与界面区域的有效输入。见 [Decimal.TryParse](https://learn.microsoft.com/en-us/dotnet/api/system.decimal.tryparse?view=net-10.0) 和 [NumberStyles](https://learn.microsoft.com/en-us/dotnet/api/system.globalization.numberstyles?view=net-10.0)。
+
 ## 怎样验证
 
 - 此门禁仅接受已获授权的、单目标 `net10.0` / Debug / Microsoft.Testing.Platform 进程内 MSTest 业务项目及其直属测试项目。匹配的测试项目内改动与业务改动一起验证；跨目标构建、无法唯一配对或其他运行方式不视为通过。VSTest 依赖测试进程间的 TCP 监听；禁止联网的沙箱可能拦截它，不能为此放宽沙箱。先在仓库根的 `.ai-specs-checks.json` 中预先提交 `dotnet` 对象，将业务项目相对路径映射到直接引用它的测试项目相对路径。不要用本轮临时更改的映射证明测试覆盖。
