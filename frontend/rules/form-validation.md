@@ -108,6 +108,7 @@ export const ticketValidationRules: ValidationRules<TicketFormValues> = {
 // ✅
 if (rule.required && isEmptyValue(value)) return rule.message;
 if (isEmptyValue(value)) return null;   // 非必填留空，后续规则不适用
+// 格式规则在定义时不带 g 或 y。接收外部规则时见下文。
 if (rule.pattern && !rule.pattern.test(String(value))) return rule.message;
 ```
 
@@ -216,6 +217,11 @@ if (!result.success) {
 ```
 
 ### 格式验证
+
+同一个输入分别在失焦和提交时校验，格式结果应一致。字段格式默认用不带 `g`、`y` 的正则；复用带这两个标志的普通 `RegExp` 调用 `test()`，会受上一次留下的 `lastIndex` 影响。若规则由其他模块传入且必须保留原标志，用新实例从位置 0 匹配，不读写共享游标。不要直接去掉 `y`，否则“必须从指定位置匹配”会变成允许往后查找。
+
+验收复用同一个规则，连续校验两次合法值，再交替校验合法值和非法值；失焦与提交的结论不能因调用顺序变化。处理带 `y` 的外部配置时，另测只有中间片段匹配的值仍失败。具体写法见 `frontend/examples/golden/form-validation.md`「1. 规则定义在 Logic」。匹配语义见 [ECMAScript 正则匹配](https://tc39.es/ecma262/2025/multipage/text-processing.html#sec-regexpbuiltinexec)。
+
 **手机号**：
 ```typescript
 { pattern: /^1[3-9]\d{9}$/, message: '请输入正确的手机号' }
