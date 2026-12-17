@@ -23,5 +23,11 @@
 
 验收同时覆盖合法闰日、非闰年的同一天、只到 30 日的月份以及格式错误。若合同还限制年份范围或固定的文本字符数，另按合同校验，不把日历合法当成文本格式已验证。参见 [Java DateTimeFormatter](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/format/DateTimeFormatter.html) 和 [ResolverStyle](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/format/ResolverStyle.html)。
 
+## 需要调整集合时取得可变列表
+
+`Stream.toList()` 返回不可修改的列表。若调用方需要新增、删除或就地排序，在掌握所有权的调用层创建可变列表：从流收集可用 `collect(Collectors.toCollection(ArrayList::new))`，已有只读列表可用 `new ArrayList<>(list)`。不要把 `Collectors.toList()` 当成可变性保证；只读用法仍可直接用 `Stream.toList()`。这些写法只保证列表结构的可变性或隔离，不会复制可变元素。
+
+验收实际从消费者走一遍新增或重排，并核对来源列表未变化；覆盖空列表、单项及有重复项的列表。参见 [Java Stream.toList](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Stream.html#toList()) 和 [Collectors.toCollection](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Collectors.html#toCollection(java.util.function.Supplier))。
+
 ## 检查清单
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
