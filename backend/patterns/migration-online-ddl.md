@@ -14,6 +14,12 @@
 ## 3. 读写分离与主从延迟治理
 - **写后即读（Read-Your-Own-Writes）** 与 **幂等冲突回读** 必须强制路由到**主库**，严禁走从库导致读不到刚写入的数据或误判幂等冲突。
 
+## 必填值用 NOT NULL，取值范围用 CHECK
+
+如果字段必须提供且值不得为负，以 PostgreSQL 和 SQLite 为例，同时声明 `NOT NULL` 与 `CHECK (quantity >= 0)`。比较遇到 SQL 的 `NULL` 会得出未知，而不是假；这两个引擎的 `CHECK` 都不会因此拒绝该行。若业务允许缺省但不允许负数，才保留字段可空。若字段有默认值，省略字段与显式写入 `NULL` 也要分别验收。
+
+给已有表收紧约束时，先查出存量空值并按业务约定修复或排除，这一步不默认把空值补成 0；按现有迁移规则，使用目标引擎与版本验证变更。验收分别写入显式 0、负值、显式 `NULL` 和省略字段，从数据库读回确认实际结果。参见 [PostgreSQL 约束](https://www.postgresql.org/docs/17/ddl-constraints.html) 与 [SQLite CREATE TABLE](https://sqlite.org/lang_createtable.html#check_constraints)。
+
 ## 检查清单
 
 - [ ] Schema 变更已纳入版本化迁移脚本并附回滚方案
