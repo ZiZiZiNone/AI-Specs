@@ -20,3 +20,9 @@
 合同要求「有这个完整前缀或后缀才移除一次」时，用 `removeprefix()` 或 `removesuffix()`。不要用 `lstrip(chars)`、`rstrip(chars)` 或 `strip(chars)` 替代：它们把参数当成要删除的字符集合，不按完整字符串匹配。只在合同确实允许剥去一组任意字符或空白时使用这些方法。
 
 验收覆盖没有标记、部分匹配、标记重复及只剩标记；应原样保留非匹配文本，有重复标记时只删一份。如果合同要求缺少标记时报错，先验证匹配，再移除，不把原样返回当作通过。参见 [Python 字符串方法](https://docs.python.org/3/library/stdtypes.html#str.removeprefix)。
+
+## 校验整个字段用 fullmatch
+
+若字段必须整体符合正则格式，使用 `re.fullmatch` 或已编译模式的 `fullmatch`。`match` 只约束匹配从开头开始，`search` 允许匹配任意片段；在 Python 中，常见的 `^` 与 `$` 组合仍可能接受末尾一个换行。是否先去掉空白或按行拆分由字段合同决定，不为了让校验通过而静默改写输入。
+
+验收同时覆盖完整合法值、合法值前后附加字符、末尾换行及空值；只允许 ASCII 数字的字段还要区分 `[0-9]` 与可匹配其他十进制数字的 `\d`。确实只验证前缀或提取片段时，仍按任务使用 `match` 或 `search`。参见 [Python re.fullmatch](https://docs.python.org/3/library/re.html#re.fullmatch)。
