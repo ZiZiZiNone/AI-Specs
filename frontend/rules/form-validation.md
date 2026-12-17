@@ -211,7 +211,7 @@ if (!result.success) {
 
 // 判定标准
 - 字符串：非空且 trim 后长度 > 0
-- 数字：!== null && !== undefined
+- 已解析的普通数字：必须是有限数值；0 不是空值
 - 数组：length > 0
 - 布尔：必须明确 true/false（不能 undefined）
 ```
@@ -257,6 +257,12 @@ if (!result.success) {
 
 // 适用于数字类型
 ```
+
+### 数字表单：空值、零与无效值分开
+
+原生 `input[type=number]` 优先使用表单的约束验证处理必填、上下限和步长。自定义提交时也要先判断控件的有效性，不把无法解析的输入当作留空。验证通过后，控件值为空按合同保留缺省状态；有值再读取 `valueAsNumber`，确认是有限数字。不要先用 `Number(input.value)`：空字符串会变成 0，反过来用真值判断也会误拒合法的 0。
+
+用实际表单提交路径分别验收可选留空、必填留空、合法 0、超出范围和不匹配步长。若业务支持小数，配置并验证允许的小数步长。文本控件和第三方数字组件按其实际输出区分留空、无效和值，不假定它们提供同一个 DOM 接口。参见 [HTML 数字输入](https://html.spec.whatwg.org/multipage/input.html#number-state-(type=number))。
 
 ### 自定义验证
 ```typescript
