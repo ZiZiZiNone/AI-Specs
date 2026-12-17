@@ -3,8 +3,8 @@
 > 路径基准：本文所有裸路径相对规范库根 `<SPEC_ROOT>` 解析。见 `<SPEC_ROOT>/README.md`「路径基准」。
 
 宪法 COM-012 的细则。COM-012 管**该不该做这一步**，不管这一步写得好不好。
-代码质量由对应子树的规则与自检清单管（前端：`frontend/rules/`、``frontend/checklists/` 或 `backend/checklists/``），
-两者互不替代。
+代码质量由相应技术栈的规则和自检清单负责：[前端规则](../../frontend/rules/)与[前端自检](../../frontend/checklists/detailed-check.md)，或[后端规则](../../backend/rules/)与[后端自检](../../backend/checklists/detailed-check.md)。
+代码质量检查不能替代任务授权检查，反之亦然。
 
 ## 授权面三档
 
@@ -56,7 +56,7 @@ YAGNI 是态度，指不出消费点是事实。
 
 ### 二、无消费者产物
 产物存在，但全项目没有一处读取它。
-本库已有实证条目：``frontend/examples/golden/` 或 `backend/examples/golden/`anti-examples.md`「## 5. retryable 计算了但没人用」——
+例如[计算了重试条件却没有使用](../../frontend/examples/golden/anti-examples.md#5-retryable-计算了但没人用)：
 「字段成为装饰。规范要求的不是"有这个字段"，而是"重试策略由它驱动"。」
 
 同类形态：算出来不用的派生值；建了不生效的 guard；
