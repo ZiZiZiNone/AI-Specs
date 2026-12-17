@@ -14,6 +14,12 @@
 
 验收让读取器分几次返回一条合法记录，再测尾部截断、读取错误及完整记录。使用 [Rust Read](https://doc.rust-lang.org/std/io/trait.Read.html) 的实际返回语义。
 
+## 缓冲写入完成后再报告成功
+
+用 `BufWriter` 输出文件或数据流时，`write_all` 成功可能只代表数据已进入内存缓冲区。函数要报告本次输出成功前，显式执行 `writer.flush()?` 并处理返回的错误；`BufWriter` 被释放时会尝试写出，但会忽略此时发生的错误。完整输出已经写到下一层，不等于断电后可恢复，也不等于远端已收到。只有业务明确要求时，才另做对应的持久化或送达验证。
+
+至少让一份小于缓冲区容量的输出在最后写出时失败，确认调用方收到错误而非成功；另测下层写入成功但其 `flush` 失败，以及正常文件中的完整内容。参考 [Rust BufWriter](https://doc.rust-lang.org/std/io/struct.BufWriter.html)。
+
 ## 检查清单
 - [ ] 生产路径零 `.unwrap()` / `.expect()`，零 `unsafe`
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
