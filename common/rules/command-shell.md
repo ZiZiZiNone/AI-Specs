@@ -16,6 +16,22 @@
 - 所有阶段都必须成功时，在确认支持的 Shell 启用 `pipefail`，再检查管道退出状态。Bash 需要定位失败阶段时，在下一条命令中把完整的 `PIPESTATUS` 保存到数组。只读第一个元素会漏掉中间或最后阶段的失败。[Bash 管道手册](https://www.gnu.org/software/bash/manual/html_node/Pipelines.html)
 - 如果目标 Shell 不支持或不能确认支持 `pipefail`，拆成单独的命令，每步成功才继续。仅有 `set -e` 不能证明管道每个阶段都成功。
 
+## 函数需要自己传递失败
+
+不要把 `set -e` 当作函数的错误处理。实测 Bash 和 dash 中，当函数用于 `if 函数; then …` 或 `函数 || …` 时，函数内部的失败命令可能不会中止后续命令；若最后一步成功，调用方还会收到成功状态。
+
+对每个必要步骤直接传递失败，不让发布步骤在校验或构建失败后运行。例如：
+
+```sh
+prepare_and_publish() {
+  validate || return "$?"
+  build || return "$?"
+  publish
+}
+```
+
+验收用调用方实际采用的写法运行整个函数，分别让每个必要步骤失败；核对退出码非零且未进入发布，再测完整成功路径。见 [Bash 手册：The Set Builtin](https://www.gnu.org/software/bash/manual/bash.pdf#page=81)。
+
 ## 发布文件
 
 如果读取者不能看到半成品，先把结果写到目标所在文件系统的临时文件。确认所有步骤成功、文件内容和权限符合要求后，再用原子重命名替换目标。不支持原子替换时报告失败，不回退为复制覆盖。使用支持相应选项的 GNU `mv` 时，可用 `mv --no-copy -T -- "$temp" "$target"` 拒绝复制回退并把目标当作文件路径。[GNU mv 手册](https://www.gnu.org/software/coreutils/manual/html_node/mv-invocation.html)
