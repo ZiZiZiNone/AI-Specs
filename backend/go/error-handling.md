@@ -10,6 +10,12 @@
 4. **仓储层禁隐藏重试与 SQL 脱敏**：DAO/Repository 如实映射底层错误（如唯一键冲突 → `ErrConflict`、记录不存在 → `ErrNotFound`），不私自重试；SQL 报错日志严禁打印明文敏感绑定参数。
 5. **Panic 仅限不可恢复启动期**：业务请求链路严禁主动 `panic` 替代返回 `error`；入口中间件与事务包装器必须用 `defer recover()` 兜底回滚并转为 `500` 响应。
 
+## 成功时返回真正的 nil error
+
+具体错误指针（例如 `*ParseError`）即使值是 `nil`，转换为 `error` 后仍带有具体类型；调用方的 `err != nil` 会为真。如果下层以 nil 指针表示成功，先用该具体类型判断：仅在指针非空时把它作为 `error` 返回，成功分支直接 `return nil`。若没有兼容限制，生产者可直接返回 `error`，并在成功分支返回未带具体类型的 `nil`。
+
+从实际返回 `error` 的入口检查成功时调用方继续正常处理，失败时仍能识别原错误类型或原因。不要在调用方把所有带 nil 底层值的接口视为成功；此处只消除已约定为成功的具体指针空值。参见 [Go FAQ：nil error](https://go.dev/doc/faq#nil_error)。
+
 ## 检查清单
 
 - [ ] 跨层错误使用 `%w` 保留根因，调用方用 `errors.Is`/`errors.As` 判定
