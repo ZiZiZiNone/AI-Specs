@@ -17,5 +17,11 @@
 
 验收分别覆盖空集合、全部匹配及至少一条不匹配。若先筛选记录，再加一例「原集合非空，但过滤后没有留下任何待判定记录」。见 [Java Stream.allMatch](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Stream.html#allMatch(java.util.function.Predicate))。
 
+## 解析日历日期时拒绝无效日期
+
+若业务要求日期无效就拒绝，不要让自定义 `DateTimeFormatter.ofPattern(...)` 的默认解析方式把超出当月的日子修正到月末。对于不带时区或时刻的日期，用 `LocalDate` 和严格解析；已有 ISO 日期合同可用 `DateTimeFormatter.ISO_LOCAL_DATE`，自定义年月日模式可用 `DateTimeFormatter.ofPattern("uuuu-MM-dd", Locale.ROOT).withResolverStyle(ResolverStyle.STRICT)`。无纪元字段的合同使用 `uuuu`（连续年份）；`yyyy` 是纪元内年份，直接换成严格模式可能连合法日期也无法解析。
+
+验收同时覆盖合法闰日、非闰年的同一天、只到 30 日的月份以及格式错误。若合同还限制年份范围或固定的文本字符数，另按合同校验，不把日历合法当成文本格式已验证。参见 [Java DateTimeFormatter](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/format/DateTimeFormatter.html) 和 [ResolverStyle](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/format/ResolverStyle.html)。
+
 ## 检查清单
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
