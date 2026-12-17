@@ -5,6 +5,14 @@
 - 业务逻辑保持可独立测试，不依赖启动 HTTP 服务或连接真实数据库。涉及基础设施时，再按生效的入口补集成验收。
 - 核对改动文件确实由目标项目编译，且测试项目确实引用该项目。不能用其他项目通过、未执行用例、过滤用例或旧编译产物证明当前改动通过。
 
+## JSON 局部更新：保留字段是否出现的信息
+
+先按接口约定区分三种情况：字段未出现则不改原值，显式 `null` 只有在允许清空时才清空，出现且给出有效值时更新。错误类型或不允许的 `null` 返回字段错误，不能当成未传。空字符串是否可用另按该字段的约定判断。
+
+单个 `string?` 等可空属性不能单独记录“未出现”和“显式 null”；把它标成必填也不能同时表达两种可用分支。可沿用项目已有的字段出现标记；若用 `System.Text.Json` 的 `JsonElement` 读入，在确认根是对象后，用 `TryGetProperty` 判断字段出现，再检查 `ValueKind`。校验后把“保留 / 清空 / 设置”的动作交给业务层，不让业务层猜 JSON 表达。
+
+用相同原值分别验收未传、显式 null、合法更新和错误类型；若一个字段允许清空而另一个不允许，分别验证其行为。见 [JsonElement.TryGetProperty](https://learn.microsoft.com/en-us/dotnet/api/system.text.json.jsonelement.trygetproperty?view=net-10.0) 和 [System.Text.Json 必填属性](https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/required-properties)。
+
 ## 怎样验证
 
 - 此门禁仅接受已获授权的、单目标 `net10.0` / Debug / Microsoft.Testing.Platform 进程内 MSTest 业务项目及其直属测试项目。匹配的测试项目内改动与业务改动一起验证；跨目标构建、无法唯一配对或其他运行方式不视为通过。VSTest 依赖测试进程间的 TCP 监听；禁止联网的沙箱可能拦截它，不能为此放宽沙箱。先在仓库根的 `.ai-specs-checks.json` 中预先提交 `dotnet` 对象，将业务项目相对路径映射到直接引用它的测试项目相对路径。不要用本轮临时更改的映射证明测试覆盖。
