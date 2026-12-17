@@ -59,6 +59,12 @@ done
 
 这段用于已确认的输入目录，按 `-f` 判定普通文件（包括指向普通文件的符号链接）；不递归，默认不匹配隐藏文件，也不把未找到匹配当成目录检查通过。专用 Bash 脚本若需要让无匹配展开成零个路径，可在子 Shell 中启用 `nullglob`，不要把选项带进外层或拿到 dash 使用。验收实测空目录、同名后缀的子目录、文件名含空格或换行，核对处理函数收到的确切路径。参见 [GNU Bash：文件名展开](https://www.gnu.org/software/bash/manual/html_node/Filename-Expansion.html)。
 
+## 包装脚本逐个转发原始参数
+
+Bash 或 POSIX Shell 写命令包装器、需要把调用方参数原样传给目标程序时，用 `target "$@"`，不要写成未加引号的 `target $@`，也不要用 `target "$*"`。未加引号的展开会重新分词并可能展开通配符；加引号的 `"$*"` 会把参数合成一个字符串。只有目标明确需要拼成一段文本时，才按目标契约拼接。
+
+验收直接运行包装器，在目标进程内检查参数数量和每项内容，覆盖无参数、一个空参数、含空格或换行的参数、字面通配符与多个参数；若包装器约定传递退出状态，另核对目标程序返回非零时的结果。参见 [Bash 特殊参数](https://www.gnu.org/software/bash/manual/html_node/Special-Parameters.html)。
+
 ## 发布文件
 
 如果读取者不能看到半成品，先把结果写到目标所在文件系统的临时文件。确认所有步骤成功、文件内容和权限符合要求后，再用原子重命名替换目标。不支持原子替换时报告失败，不回退为复制覆盖。使用支持相应选项的 GNU `mv` 时，可用 `mv --no-copy -T -- "$temp" "$target"` 拒绝复制回退并把目标当作文件路径。[GNU mv 手册](https://www.gnu.org/software/coreutils/manual/html_node/mv-invocation.html)
