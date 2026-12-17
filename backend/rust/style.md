@@ -11,6 +11,12 @@
 
 不允许部分交付时，在对外写入前完成验收，或借助能完整回滚的事务。测试两侧等长、左短、右短及空输入；按标识配对时另测等长但顺序不同，确认失败时没有发布部分结果。参考 [Rust Iterator::zip](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.zip)。
 
+## 只在缺值时执行备用动作
+
+`Option::unwrap_or(fallback())` 会先求出参数，即使选项已有值也会调用 `fallback()`。如果备选路径要查询、分配或产生其他副作用，且合同要求只在缺值时执行，用 `unwrap_or_else(|| fallback())`，把动作本身放进闭包。备选已经算好或只是廉价常量时，直接用 `unwrap_or(value)` 即可。若备用动作可能失败并且错误需要传给调用方，用显式分支处理返回结果，不把失败改成普通默认值。
+
+验收分别输入有值与缺值，断言业务结果，同时核对备用动作分别执行零次和一次；合法的 0 等已有值不能触发备用动作。参见 [Rust Option::unwrap_or](https://doc.rust-lang.org/std/option/enum.Option.html#method.unwrap_or) 和 [unwrap_or_else](https://doc.rust-lang.org/std/option/enum.Option.html#method.unwrap_or_else)。
+
 ## 检查清单
 - [ ] 生产路径零 `.unwrap()` / `.expect()`，零 `unsafe`
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
