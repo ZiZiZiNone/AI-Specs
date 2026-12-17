@@ -44,7 +44,7 @@ export function withTimeout(timeoutMs, externalSignal) {
 }
 
 function mapResponseOutcome(resp, payload, canRetry) {
-  if (resp.status >= 400) {
+  if (resp.status < 200 || resp.status >= 300) {
     if ([429, 502, 503, 504].includes(resp.status) && canRetry) {
       return { retry: true };
     }
@@ -68,6 +68,26 @@ function mapResponseOutcome(resp, payload, canRetry) {
     };
   }
   return { ok: true, data: payload.data, requestId: payload.requestId ?? '' };
+}
+
+async function readResponseOutcome(resp, canRetry) {
+  let payload;
+  try {
+    payload = await resp.json();
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    if (resp.status >= 200 && resp.status < 300) {
+      return {
+        ok: /** @type {const} */ (false),
+        error: {
+          kind: 'INVALID_RESPONSE', status: resp.status, code: 'INVALID_RESPONSE',
+          message: '服务返回的数据格式不正确',
+        },
+      };
+    }
+    // 非成功状态仍按 HTTP 状态处理，不能用解析错误取代状态码。
+  }
+  return mapResponseOutcome(resp, payload, canRetry);
 }
 
 function mapCaughtError(signal, timeoutGuard, canRetry) {
@@ -98,7 +118,7 @@ export async function requestJson({
     let outcome;
     try {
       const resp = await fetchImpl(url, { method: upperMethod, body, signal: timeoutGuard.signal });
-      outcome = mapResponseOutcome(resp, await resp.json(), canRetry);
+      outcome = await readResponseOutcome(resp, canRetry);
     } catch {
       outcome = mapCaughtError(signal, timeoutGuard, canRetry);
     } finally {
