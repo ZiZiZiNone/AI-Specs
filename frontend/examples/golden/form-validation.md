@@ -38,7 +38,11 @@ function checkRule(value: unknown, rule: ValidationRule<never>): string | null {
   // 非必填字段留空时跳过后续规则
   if (isEmptyValue(value)) return null;
 
-  if (rule.pattern && !rule.pattern.test(String(value))) return rule.message;
+  if (rule.pattern) {
+    const { pattern } = rule;
+    const matcher = pattern.global || pattern.sticky ? new RegExp(pattern) : pattern;
+    if (!matcher.test(String(value))) return rule.message;
+  }
 
   const length = measureLength(value);
   if (length !== null) {
