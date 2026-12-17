@@ -382,36 +382,9 @@ window.addEventListener('scroll', throttle(onScroll, 200));
 
 ## 重试机制
 
-### 幂等性前置判断（先判这条，再谈重试）
-重试的前提是"重复执行不产生额外后果"。判断顺序：
+### 幂等性前置判断
 
-```
-问：该请求重复执行是否会产生第二份副作用？
-  ├─ 否（GET 天然幂等；PUT / DELETE 是否默认重试按业务项目声明）→ GET 允许自动重试，PUT / DELETE 需显式开启
-  └─ 是（POST 等非幂等写操作）→ 禁止自动重试
-       └─ 确需重试时，必须由后端支持幂等键（Idempotency-Key）后才可开启
-```
-
-**强制要求**：
-- 自动重试默认只对 GET 开启；PUT / DELETE 按业务项目声明，需显式 `retryable: true`（见 `common/rules/api-contract.md`「幂等与重试」）
-- POST 等非幂等操作**禁止自动重试**，失败后交由用户手动触发
-- 请求封装必须提供显式开关（如 `retryable`），不允许对所有方法一律重试
-- 违反后果：网络抖动会造成重复创建（重复订单、重复工单），属数据正确性缺陷而非体验问题
-
-```typescript
-// ✅ 幂等方法默认重试，非幂等显式关闭
-export const httpClient = {
-  get: <T>(path: string, options?: RequestOptions) => request<T>('GET', path, options),
-  post: <T>(path: string, options?: RequestOptions) => request<T>('POST', path, options),
-};
-
-// 出口内部：allowRetry 默认仅对 GET 成立
-const allowRetry = options.retryable ?? method === 'GET';
-
-export function createTicket(values: TicketPayload) {
-  return httpClient.post('/api/tickets', { body: values, retryable: false });
-}
-```
+以 [接口幂等与重试契约](../../common/rules/api-contract.md#幂等与重试契约) 为准。GET 默认允许重试，也可显式关闭。写请求默认不自动重试；仅当项目明确声明此操作可以安全重放，且符合接口契约时才开启。对必须携带幂等键的写请求，同一次逻辑请求的所有尝试必须复用已获后端支持的同一键、同一作用域和相同载荷。不能仅凭调用方传来 `retryable: true` 或有一个同名请求头放行写请求。
 
 ```typescript
 // ❌ 不区分幂等性，一律重试
@@ -420,16 +393,12 @@ const result = await fetchWithRetry(() => api.createTicket(values), 3);
 ```
 
 ### 自动重试
-**适用场景**：
-- 网络超时
-- 临时性错误（5xx）
-- 限流错误（429）
+**适用场景**：接口契约列出的网络超时和 HTTP 429、502、503、504。不能把所有 5xx 都标成可重试。
 
 **规则**：
-- 仅对幂等请求开启（见上）
+- 先验证操作是否允许自动重试，再验证本次失败是否属于可重试类型；两者都成立才进入退避。
 - 最多尝试 3 次（首次 + 最多 2 次重试，退避间隔 1s、2s；如需 3 次重试则共 4 次尝试，退避 1s、2s、4s）
-- 使用指数退避（1s, 2s, 4s）
-- 非临时性错误不重试（4xx，除 429）
+- 使用有上限的指数退避和随机抖动；按接口契约处理服务端的等待提示。
 - 依据 StandardError.retryable 决定，不在调用点各自判断状态码
 - 重试期间若请求已被取消（signal.aborted），立即停止后续重试
 
