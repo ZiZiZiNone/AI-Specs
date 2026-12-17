@@ -24,6 +24,12 @@
 - 跨模块协作由服务组合多个数据单元，事务不跨用例硬包：Go 见 `backend/go/structure.md`「规则」：「跨模块调用走 service 接口，不直调对方 logic 或 dao。」；PHP 见 `backend/php/structure.md`「规则」：「跨聚合协作由服务组合多个仓储，禁止仓储相互调用。」
 - 修共享业务与共享仓储时查所有调用方，见 `common/protocol/task-boundary.md`「修共享函数时必须一并改真实受影响的调用方」。
 
+## SQLite 外键约束按连接验收
+
+如果业务依靠 SQLite 外键阻止孤儿记录，建表时写了 `REFERENCES` 不足以证明约束正在执行。在连接工厂对每个新物理连接显式启用外键约束：用驱动提供的选项，或在没有活动事务时执行 `PRAGMA foreign_keys = ON`。不要假定驱动默认值，也不要等到业务事务启动后再切换；事务内切换可能不生效。用同一连接查询 `PRAGMA foreign_keys`，只有返回 `1` 才允许该连接承接这类写入。
+
+验收至少打开两个独立物理连接，从实际业务连接写入合法关联和不存在父记录的关联：前者应成功，后者必须报外键错误，且重新读取时没有新增孤儿。若数据库已经有历史数据，单独运行 `PRAGMA foreign_key_check` 盘点违反约束的记录；启用约束不会自动修复旧数据。参考 [SQLite 外键文档](https://www.sqlite.org/foreignkeys.html#fk_enable)。
+
 ## 正例指针
 
 - `backend/examples/golden/service-slice.md`「2. 服务承载规则与事务边界」：闭包定界、同事务落子、冲突后外部回读。
