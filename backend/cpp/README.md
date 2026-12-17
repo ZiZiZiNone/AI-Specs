@@ -22,6 +22,12 @@
 
 优先让只读函数接收 const 容器引用，返回能区分缺失与有效值的结果。验收连续查询同一缺失键，确认仍然缺失、容器条目数与已有值不变；另测合法零值、非零值和明确插入后的读取。参考 [C++ map 元素访问](https://eel.is/c++draft/map.access) 与 [unordered_map 元素访问](https://eel.is/c++draft/unord.map.elem)。
 
+## 按条件删除 vector 元素
+
+当任务要求缩短 `std::vector` 时，只调用 `std::remove_if` 不够。它把保留项移到前段并返回新的逻辑末尾，不改变容器大小，也不能把返回位置之后的元素当成删除结果读取。只需要处理保留区间、不要求改动大小时，可以使用这个区间，不必擦除；前提是允许原容器内容被重排。
+
+在 C++20 及以上，优先用 `std::erase_if(items, predicate)`，需要时用其返回值取得删除数量。旧标准用 `items.erase(std::remove_if(items.begin(), items.end(), predicate), items.end())`。验收要从调用方读取容器大小和完整保留内容，覆盖全部删除、全部保留、空容器及混合输入；若业务使用删除数量，再检查返回数量。见 [C++ remove_if](https://eel.is/c++draft/alg.remove) 和 [vector 非成员擦除](https://eel.is/c++draft/vector.erasure)。
+
 ## 怎样确认
 
 下面的门禁仅适用于明确授权执行的 Linux Git 项目，使用 CMake 3.31 系列已核实的接口、Unix Makefiles、Debug 和直接运行的 CTest 可执行文件。它不用旧的构建目录。收录源码与测试的项目应能从 Git 工作区输入离线配置和构建。不验证任意包装脚本、共享库或间接链接；这些项目使用自己的完整验收，并说明本自动门禁未覆盖。
