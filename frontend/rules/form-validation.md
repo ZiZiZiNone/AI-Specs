@@ -530,7 +530,7 @@ it('should_accept_file_exactly_at_size_limit', () => {
 
 ### 输入便利性
 - Tab 键切换字段
-- 回车提交（单行输入框）
+- 普通单行表单优先保留浏览器原生回车提交。若实现自定义回车提交（如聊天输入框或搜索框），键盘事件的 `isComposing` 为 true 时，不执行提交，也不阻止输入法确认候选字；仅在非组合输入的正常回车上执行该快捷键。至少在目标浏览器和实际输入法中分别验证候选确认后没有提交、下一次普通回车只提交一次。参考 [W3C UI Events：isComposing](https://www.w3.org/TR/uievents/#dom-keyboardevent-iscomposing)。
 - 数字输入框支持上下箭头
 - 日期选择器快捷选择
 
