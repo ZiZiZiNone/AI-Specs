@@ -434,29 +434,7 @@ const result = await fetchWithRetry(() => api.createTicket(values), 3);
 - 重试期间若请求已被取消（signal.aborted），立即停止后续重试
 
 
-**示例**
-来源：`frontend/examples/golden/service-layer.md`「幂等性决定是否重试」：幂等门槛加 retryable 驱动加指数退避加取消可中断。
-
-```typescript
-// ✅ 自动重试：幂等门槛 + retryable 驱动 + 指数退避 + 取消可中断
-async function request<T>(
-  method: string,
-  path: string,
-  options: RequestOptions = {},
-): Promise<Result<T>> {
-  const allowRetry = options.retryable ?? method === 'GET';
-  let lastResult = await attemptOnce<T>(method, path, options);
-
-  for (let attempt = 1; allowRetry && attempt < MAX_RETRY; attempt += 1) {
-    if (lastResult.success || !lastResult.error.retryable) break;
-    if (options.signal?.aborted) return { success: false, error: CANCELED_ERROR };
-
-    await delay(RETRY_BASE_DELAY_MS * 2 ** (attempt - 1));
-    lastResult = await attemptOnce<T>(method, path, options);
-  }
-  return lastResult;
-}
-```
+**示例**：使用 [可中断的重试示例](../examples/golden/service-layer.md#3-幂等性决定是否重试)。退避等待要随取消立即结束；等待返回后、下一次调用请求封装前，再检查一次取消。验收同时核对等待是否结束，以及请求封装是否真的没有被再次调用。不把客户端取消解释成服务端已退出或已回滚。
 
 ```typescript
 // ✅ 非幂等写操作显式关闭重试
