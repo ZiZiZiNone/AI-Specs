@@ -20,3 +20,9 @@ app/
 - 走实际文件入口验收：同一字段含逗号、转义双引号和换行，读回来应仍是一个字段；另测空字段、约定允许的 BOM、文件应使用的行尾。若合同要求保留字段中的原始换行，分别检查 LF 与 CRLF，不只核对记录数；导出同时核对文件字节和重新读入结果。
 
 参见 [Python 标准库 csv 文档](https://docs.python.org/3.13/library/csv.html)。
+
+## 跨语言 JSON 不发送非有限数值
+
+接口使用标准 JSON 时，Python 标准库输出用 `json.dumps(..., allow_nan=False)`，让 `NaN` 和正负无穷报错，而不是输出其他语言的标准解析器可能拒绝的记号。若业务允许缺测，只有接口约定明确时才将该状态编码为 `null`；不要悄悄改成 0 或抹掉异常。
+
+读取标准 JSON 时，可给 `json.loads` 传入会抛出异常的 `parse_constant`，拒绝这些非标准记号。它不会处理语法合法却超出运行时浮点范围的数字，例如 `1e400`。如果字段约定为有限数值，解析后仍按字段合同检查类型与范围，并对浮点值确认有限。验收写出的正文能被目标消费者解析；另测合法 0、缺测、非标准记号和超出范围的有限文本。参见 [Python json 标准库](https://docs.python.org/3/library/json.html) 与 [JSON 数字语法](https://www.rfc-editor.org/rfc/rfc8259#section-6)。
