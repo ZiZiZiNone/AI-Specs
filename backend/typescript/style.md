@@ -8,3 +8,9 @@
 ## 检查清单
 - [ ] 通过 `tsc --noEmit` 与自动化单元测试
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
+
+## 数值副本排序
+
+需要把每项均为有限数值的密集数组按升序排列并保留输入顺序时，必须同时提供数值比较函数并生成新数组。例如 `[...values].sort((a, b) => a - b)`；只有目标运行时和 TypeScript 库声明都支持时，才可用 `values.toSorted((a, b) => a - b)`。省略比较函数会按字符串比较；直接调用 `values.sort(...)` 会改动原数组。如果调用方明确要求原地更新，则不必为此复制。
+
+验收同时断言结果顺序、原数组内容和两个数组不是同一个对象；覆盖 `2` 与 `10`、负值、小数、重复值及空数组。若输入还允许缺失值、`NaN` 或无穷值，先定义这些值的处理规则，不能套用上述有限数值前提。参见 [ECMAScript 的 sort](https://tc39.es/ecma262/multipage/indexed-collections.html#sec-array.prototype.sort) 与 [toSorted](https://tc39.es/ecma262/multipage/indexed-collections.html#sec-array.prototype.tosorted)。
