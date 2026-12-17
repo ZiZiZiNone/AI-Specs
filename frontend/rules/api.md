@@ -14,6 +14,10 @@
 3. **单出口错误处理**：所有 `try/catch`、超时控制、可中断退避重试收敛在 `httpClient` / Service 层，Service 层**严禁直接弹窗或 Toast**（仅返回标准化错误对象，见 `frontend/rules/error-handling.md`）。
 4. **可运行参考实现**：见 `frontend/frameworks/vue3/test/src/services/httpClient.mjs` 与 `frontend/frameworks/miniprogram/test/miniprogram/services/request.mjs`。
 
+## JSON 信封无法解析时
+
+HTTP 响应已经到达但信封不是有效 JSON，不是网络断开。非成功状态先保留实际状态码，解析失败时使用通用错误提示，并仍按该状态判断是否允许退避重试。例如 GET 收到 HTML 格式的 403，不得重试；502 是否重试仍按项目策略。按契约应带信封的 2xx 若为空或无法解析，应报告响应格式错误，不能当作成功或套用网络重试。这个规则不改变已登记的无信封接口，也不把主动取消或读取超时当作格式错误。
+
 ## 前端存量接口迁移清单
 
 存量接口暂不符合 `common/rules/api-contract.md` 信封或分页结构时，须在此登记并在 Service 层做单点适配（未登记的偏离在 Review 时按违规计）：

@@ -138,3 +138,29 @@ test('sessionGuard awaits single-flight ensureLoaded and prevents first-screen a
   assert.deepEqual(r1, { name: 'forbidden' });
   assert.equal(r2, true);
 });
+
+test('httpClient retains HTTP status when JSON is invalid and does not retry invalid 2xx', async () => {
+  for (const { status, body, kind, calls: expected } of [
+    { status: 302, body: '{"code":0,"data":{}}', kind: 'HTTP_ERROR', calls: 1 },
+    { status: 403, body: '<h1>Forbidden</h1>', kind: 'HTTP_ERROR', calls: 1 },
+    { status: 404, body: null, kind: 'HTTP_ERROR', calls: 1 },
+    { status: 503, body: '<h1>Unavailable</h1>', kind: 'HTTP_ERROR', calls: 2 },
+    { status: 200, body: '{', kind: 'INVALID_RESPONSE', calls: 1 },
+    { status: 204, body: null, kind: 'INVALID_RESPONSE', calls: 1 },
+  ]) {
+    let calls = 0;
+    const outcome = await requestJson({
+      fetchImpl: async () => {
+        calls += 1;
+        return new Response(body, { status });
+      },
+      url: '/demo',
+      maxRetries: 1,
+      baseDelayMs: 1,
+    });
+    assert.equal(outcome.ok, false);
+    assert.equal(outcome.error?.kind, kind);
+    assert.equal(outcome.error?.status, status);
+    assert.equal(calls, expected);
+  }
+});
