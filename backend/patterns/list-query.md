@@ -32,6 +32,32 @@
 - 游标不等于数据快照：排序字段变化或记录删除时，后续结果仍可能变化。若产品要求全程看到同一批数据，另定并实测一致性方案。用户改变过滤或排序时，从第一页开始重新取游标。
 - 验收至少包含排序值相同、页间新增记录、末页和空列表。比较深页性能时，使用目标引擎和代表性数据量，不将一种数据库的结果推广到所有项目。
 
+## 列表同时返回多张明细表的汇总
+
+- 先写清一行结果对应什么。若一行对应一个订单，付款和发货是两组独立明细，不要先把两组多行明细直接连在一起再求和：两笔付款和两次发货会组合成四行，付款金额就会算两遍。也不要用 `SUM(DISTINCT amount)` 补救，两笔金额相同的真实付款都应计入。
+- 单张明细表只要计数时，可用 `LEFT JOIN` 加 `COUNT(明细非空主键)`；`COUNT(*)` 也会计入没有明细的占位行。若合同要求保留没有合格明细的订单，对明细的过滤放在连接条件或明细子查询里，不放在连接之后的 `WHERE`。
+- 多组独立明细要同时汇总时，先各按订单汇总到至多一行，再连接到订单。也可用独立的关联子查询；选哪一种要看本次父记录数量、索引和目标数据库的实际查询计划。若指标统计的是付款与发货之间的配对，这个按订单分别汇总的办法不适用。仅当接口约定“没有明细为 0”时，才用 `COALESCE` 补 0。
+
+示例：只汇总已完成付款（金额为整数最小货币单位），发货次数独立计数。没有合格明细的订单仍保留。
+
+```sql
+SELECT o.id, COALESCE(p.n, 0) AS payment_count,
+       COALESCE(p.total, 0) AS paid_amount,
+       COALESCE(s.n, 0) AS shipment_count
+FROM orders o
+LEFT JOIN (
+    SELECT parent_id, COUNT(*) AS n, SUM(amount) AS total
+    FROM payments WHERE state = 'final' GROUP BY parent_id
+) p ON p.parent_id = o.id
+LEFT JOIN (
+    SELECT parent_id, COUNT(*) AS n
+    FROM shipments GROUP BY parent_id
+) s ON s.parent_id = o.id
+ORDER BY o.id;
+```
+
+用目标数据库验收最终查询：同一订单两笔相同金额、多个发货记录时，笔数、独立求和和发货次数均正确；另测订单没有任何明细、只有不合格付款、仅有一侧明细。不要把样例正确当作大数据量性能证据。行为参考：[PostgreSQL 表表达式](https://www.postgresql.org/docs/17/queries-table-expressions.html)、[SQLite 聚合函数](https://sqlite.org/lang_aggfunc.html)。
+
 ## 正例指针
 
 - `backend/examples/golden/service-slice.md`「3. 仓储收敛查询实现」：查询组装收敛在数据层，业务层只传过滤结构。
