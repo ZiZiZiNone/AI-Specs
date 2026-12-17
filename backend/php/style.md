@@ -18,6 +18,12 @@
 
 验收连续运行一次更新遍历和一次复用同名变量的只读遍历，核对只读结果及原数组内容；覆盖空数组、单项和尾部值不同的多项输入。参见 [PHP foreach 手册](https://www.php.net/manual/en/control-structures.foreach.php)。
 
+## 固定类型的枚举做严格成员比较
+
+当合同限定标识类型和值时（例如文本货位码，或整数状态号），使用 `in_array($value, $allowed, true)`。默认的宽松比较会把不同类型或不同表示的数字值视为相同；`declare(strict_types=1)` 不会改变 `in_array` 的默认行为。若接口允许将数字文本转为整数，先按接口格式和范围验证、显式转换，再做严格比较；不要以关闭严格模式替代转换规则。
+
+验收覆盖有效值与相邻无效值、`0` 与 `"0"`、有前导零的码及不允许的类型。保留合同指定的类型，不一律转为整数或字符串。参见 [PHP in_array](https://www.php.net/manual/en/function.in-array.php)。
+
 ## 检查清单
 
 - [ ] 单方法无超长嵌套，无 `global` 变量
