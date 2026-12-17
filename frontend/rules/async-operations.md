@@ -266,14 +266,26 @@ export function useRequestGuard() {
 }
 ```
 
-调用方：
+调用方（同一列表只接受最新查询）：成功数据、错误提示和结束加载都属于当前请求。旧请求完成时，即使只是执行 `finally`，也不能关闭新请求的加载状态。控制器登记的清理仍调用 `done()`，它只清理自己的登记。
 
 ```typescript
-// ✅ signal 必须真正传给请求，否则 abort 不会中断任何东西
-const { signal, isStale } = guard.start();
-const result = await fetchTicketList(query.value, { signal });
-if (isStale()) return;
+const request = guard.start();
+loading.value = true;
+errorMessage.value = null;
+
+try {
+  // signal 必须真正传给请求，否则 abort 不会中断任何东西
+  const result = await fetchTicketList(query.value, { signal: request.signal });
+  if (request.isStale()) return;
+  if (result.success) rows.value = result.data;
+  else if (result.error.code !== 'CANCELED') errorMessage.value = result.error.message;
+} finally {
+  if (!request.isStale()) loading.value = false;
+  request.done();
+}
 ```
+
+验收：先发 A 再发 B。让 A 在 B 等待时失败，页面应继续显示 B 的加载状态、不显示 A 的错误；让 B 先成功、A 后成功，页面应保留 B 的数据。另验 B 自己失败时仍会显示错误。
 
 ```typescript
 // ❌ 建了 controller 但 signal 从未下传；且用对象引用做新旧判定
@@ -762,7 +774,7 @@ async function longPolling() {
 - [ ] 独立请求使用 Promise.all 并发
 - [ ] 依赖请求按顺序执行
 - [ ] 搜索输入有防抖处理（300ms）
-- [ ] 快速切换有竞态保护（取消或忽略）
+- [ ] 同一列表快速切换时取消旧请求；旧请求不能更改数据、错误提示或加载状态
 - [ ] 临时性错误有自动重试（最多3次）
 - [ ] **非幂等写操作（POST）未开启自动重试**
 - [ ] 所有请求设置了超时（默认10秒）
