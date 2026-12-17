@@ -2,7 +2,22 @@
 
 路径基准为规范库根 <SPEC_ROOT>。见 `README.md`「路径基准」。
 
-- 按环境声明的实际 Shell 写命令。PowerShell 5.1 用 `$env:VAR`，分步判断 `$LASTEXITCODE`。Git Bash 用 `$VAR`，用 `pipefail` 或 `${PIPESTATUS[0]}` 检查管道。
+按实际运行的 Shell 写命令；不要把某种 Shell 的选项当作所有环境都支持。
+
+## Windows
+
+- PowerShell 5.1 用 `$env:VAR`，需要判定结果的外部命令分步执行，每步结束后立即检查 `$LASTEXITCODE`。Git Bash 用 `$VAR`。
 - PowerShell 5.1 的 `-Encoding UTF8` 会写 BOM。保留原编码和行尾，优先文件编辑工具。统计 `Select-String -SimpleMatch` 的命中行数用 `.Count`。
 - Git Bash 用 `/c/...` 路径，文件工具用 Windows 原生路径。原生命令的斜杠选项需要时仅为该命令设 `MSYS_NO_PATHCONV=1`。遇 GBK 只转换对应输出。
 - Windows 专有操作才切 PowerShell。删除优先可恢复操作，先确认实际目标。
+
+## 检查整条管道
+
+- 所有阶段都必须成功时，在确认支持的 Shell 启用 `pipefail`，再检查管道退出状态。Bash 需要定位失败阶段时，在下一条命令中把完整的 `PIPESTATUS` 保存到数组。只读第一个元素会漏掉中间或最后阶段的失败。[Bash 管道手册](https://www.gnu.org/software/bash/manual/html_node/Pipelines.html)
+- 如果目标 Shell 不支持或不能确认支持 `pipefail`，拆成单独的命令，每步成功才继续。仅有 `set -e` 不能证明管道每个阶段都成功。
+
+## 发布文件
+
+如果读取者不能看到半成品，先把结果写到目标所在文件系统的临时文件。确认所有步骤成功、文件内容和权限符合要求后，再用原子重命名替换目标。不支持原子替换时报告失败，不回退为复制覆盖。使用支持相应选项的 GNU `mv` 时，可用 `mv --no-copy -T -- "$temp" "$target"` 拒绝复制回退并把目标当作文件路径。[GNU mv 手册](https://www.gnu.org/software/coreutils/manual/html_node/mv-invocation.html)
+
+验收要分别制造上游和下游失败，检查退出码非零、旧文件内容不变；首次发布失败时目标文件应仍不存在。成功时，从目标路径重新打开文件，确认是完整的新内容。
