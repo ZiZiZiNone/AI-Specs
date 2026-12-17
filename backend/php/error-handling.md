@@ -15,6 +15,12 @@ throw new ConflictException('Idempotency key payload mismatch', ['userId' => $in
 try { $this->repo->insert(...); } catch (\Throwable $e) {}
 ```
 
+## JSON 解析失败与合法空值分开处理
+
+PHP 7.3 及以上，直接解码原始 JSON 时优先用 `json_decode($body, false, 512, JSON_THROW_ON_ERROR)`。默认解码失败可返回 `null`，而合法 JSON 文本 `null` 也会得到同样的值。将 `JsonException` 映射为项目契约规定的解析错误，不把原请求正文或堆栈返回给用户。若框架已负责解码，沿用框架的错误入口，不在业务层重新解析。
+
+成功解码后再验证合同是否允许空值以及要求何种顶层形状。必须区分对象与列表时，不要先用关联数组模式抹平两者；例如 `{}` 与 `[]` 在关联数组模式下都可能变成空数组。验收分别用合法 `null`、`{}`、`[]`、合法数字 `0` 和畸形 JSON，确认解析错误不进入业务处理，合法值则按合同判定。参考 [PHP json_decode 手册](https://www.php.net/manual/en/function.json-decode.php)。
+
 ## 检查清单
 
 - [ ] 全部业务异常继承统一 `DomainException` 并携带业务码
