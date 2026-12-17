@@ -17,6 +17,15 @@ test/                # 独立可运行单测与集成测试
 ## 依赖方向红线
 - 严格单向：`Controller → Service → RepositoryInterface ← ConcreteRepository`；表单请求/入口校验只做格式校验，业务存在性与资源归属授权统一归 Service（`BE-105`）。
 
+## 布尔输入：区分未传、有效值和非法值
+
+在表单、查询参数或 JSON 入口按接口声明的取值校验，转成布尔值后才交给业务层。对可选字段，未传可以走默认值；显式 `false` 必须保留。空字符串、`null`、数组或其他拼写只有在合同明确允许时才接收，不能把非法值当成未传。
+
+- **JSON**：合同要求布尔类型时，用 `is_bool` 检查解码后的字段；只接收 `true`、`false`，不接收字符串 `"false"` 或数字 `0`。允许未传但不允许 `null` 时，先检查字段是否存在（对象用 `property_exists`，数组用 `array_key_exists`），不要用 `isset` 合并这两种情况。
+- **查询参数或表单**：按合同列出的字符串精确映射。例如只允许 `"true"` / `"false"`，用 `match`，其他值返回字段错误。不要强转 `(bool) "false"`，PHP 会得到 `true`。若合同需要更宽的词表才考虑 `FILTER_VALIDATE_BOOL`；默认结果不能区分非法字串与否定值，使用 `FILTER_NULL_ON_FAILURE` 后也仍需单独决定是否接收空字符串等额外值。
+
+从实际入口分别验收未传、显式真和假、空值、非法字串及数组。查 [PHP 布尔类型](https://www.php.net/manual/en/language.types.boolean.php)和[过滤器常量](https://www.php.net/manual/en/filter.constants.php)。
+
 ## JSON 边界：列表与映射
 
 先确认接口承诺的是列表（JSON 数组）还是按键查找的映射（JSON 对象）。筛选用符合业务含义的条件；例如只排除缺失值就用 `$value !== null`。不要用不带条件的 `array_filter` 去除缺失值：它也会删除合法的 `0`、`"0"` 和 `false`。
