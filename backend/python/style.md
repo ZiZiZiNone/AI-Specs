@@ -14,3 +14,9 @@
 按字段把需独立保存的数据转换为不可变值。例如 `list[list[str]]` 转为 `tuple(tuple(row) for row in rows)`；遇到可变对象，提取快照合同需要的值，不默认对任意对象深拷贝。有意共享的可变数据不应被称为快照。
 
 通过实际构造和读取快照的入口验收：分别改动原容器、原嵌套元素，确认旧快照仍返回原值；还要确认消费者不能通过快照字段改动它所需保护的值。参见 [Python 官方文档：Frozen instances](https://docs.python.org/3/library/dataclasses.html#frozen-instances)。
+
+## 去掉固定前缀或后缀
+
+合同要求「有这个完整前缀或后缀才移除一次」时，用 `removeprefix()` 或 `removesuffix()`。不要用 `lstrip(chars)`、`rstrip(chars)` 或 `strip(chars)` 替代：它们把参数当成要删除的字符集合，不按完整字符串匹配。只在合同确实允许剥去一组任意字符或空白时使用这些方法。
+
+验收覆盖没有标记、部分匹配、标记重复及只剩标记；应原样保留非匹配文本，有重复标记时只删一份。如果合同要求缺少标记时报错，先验证匹配，再移除，不把原样返回当作通过。参见 [Python 字符串方法](https://docs.python.org/3/library/stdtypes.html#str.removeprefix)。
