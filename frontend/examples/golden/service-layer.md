@@ -97,7 +97,22 @@ function withTimeout(timeoutMs: number, externalSignal?: AbortSignal) {
 来源：`services/httpClient.ts` + `services/ticket.service.ts`
 
 ```typescript
+function delayWithSignal(ms: number, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    function finish(completed: boolean) {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      resolve(completed);
+    }
+    const onAbort = () => finish(false);
+    const timer = setTimeout(() => finish(true), ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 async function request<T>(method: string, path: string, options: RequestOptions = {}) {
+  if (options.signal?.aborted) return { success: false, error: CANCELED_ERROR };
   const allowRetry = options.retryable ?? method === 'GET';
   let lastResult = await attemptOnce<T>(method, path, options);
 
