@@ -130,33 +130,17 @@ async function loadUserData(id: string) {
 - 多个独立接口可以同时发起
 - 互不依赖的数据加载
 
-**使用 Promise.all**：
+**先分清 Promise 拒绝与业务失败**：本规范的 Service 返回 `Result`。返回 `{ success: false, error }` 仍是 Promise 正常完成，不会让 `Promise.all` 拒绝。多个此类 Service 可以用 `Promise.all` 同时发起；等返回后，逐项读取 `success`，再决定是否能展示部分数据。
+
 ```typescript
-// ✅ 并发请求
 const [userResult, orderResult] = await Promise.all([
   userService.fetchUser(id),
   orderService.fetchOrders(id)
 ]);
 ```
 
-**注意**：
-- 任一失败则全部失败
-- 适合必须同时成功的场景
+如果输入的 Promise 本身会拒绝，`Promise.all` 会在出现拒绝时拒绝，但不会取消其他在途任务。需要保留其余完成结果时，使用 `Promise.allSettled` 等待每项完成或拒绝；`status === 'fulfilled'` 只能证明 Promise 正常完成。如果其值仍是 `Result`，还要检查 `value.success`。见 [ECMAScript Promise 规范](https://tc39.es/ecma262/multipage/control-abstraction-objects.html#sec-promise.all)。
 
-**使用 Promise.allSettled**：
-```typescript
-// ✅ 部分成功场景
-const results = await Promise.allSettled([
-  userService.fetchUser(id),
-  orderService.fetchOrders(id)
-]);
-
-// 逐个判断成功/失败
-```
-
-**注意**：
-- 所有请求都会完成
-- 适合部分成功也可用的场景
 
 ---
 
@@ -618,19 +602,20 @@ if (results.every(r => r.success)) {
 }
 ```
 
-**部分成功可用**：
+**部分成功可用（Service 均返回 Result）**：
 ```typescript
-// ✅ 部分成功
-const results = await Promise.allSettled([fetchA(), fetchB()]);
-const successData = results
-  .filter(r => r.status === 'fulfilled')
-  .map(r => r.value);
-  
+const results = await Promise.all([fetchA(), fetchB()]);
+const successData = results.flatMap(result => result.success ? [result.data] : []);
 if (successData.length > 0) {
   setState('success');
   setData(successData);
+} else {
+  setState('error');
 }
 ```
+
+验收：组合两个接口，令一个返回成功数据、另一个返回业务错误。允许部分成功的页面只展示成功数据，并按失败接口的状态说明缺失原因；要求全部成功的页面不可进入成功态。当两个都失败时，不把错误结果当作空数据或成功数据。
+
 
 ---
 
