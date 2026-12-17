@@ -9,16 +9,16 @@
 1. **命名与表驱动测试**：函数名严格遵守 `Test<Unit>_<Scenario>_<Expected>`；多边界场景使用表驱动（Table-Driven）+ `t.Run(tc.name, ...)`。
 2. **时间与并发确定性**：注入 `nowFn func() time.Time` 代替直接调 `time.Now()`；并发包必跑 `go test -race -v ./...`（参考 `backend/go/test/internal/logic/order_test.go`）。
 
-```go
-// ✅ 正例：行为命名 + 注入固定时钟 + 竞态检测
-func TestOrderCreate_IdempotencyExpiresAfterTTL(t *testing.T) {
-    current := time.Date(2026, 11, 23, 8, 0, 0, 0, time.UTC)
-    svc := logic.NewOrderLogic(store, store, nil, func() time.Time { return current })
-    ...
-}
-```
+完整的固定时钟用例见 [订单逻辑测试](test/internal/logic/order_test.go)。
+
+## 确认本轮行为真的测到了
+
+- 在模块根重新执行完整测试。可用 `go test -v -count=1 ./...` 查看用例名；并发测试仍按前面的要求加 `-race`。确认本轮验收用例实际执行并通过。整个模块退出 0、只通过了无关包、或者验收用例被跳过，都不能证明改动正确。
+- 用例可以在别的包，但要调用受改动影响的入口，并断言能观察到的结果。例如库存上限为 8 时，要同时断言接受 8、拒绝 9；在隔离样例里把上限误设成 9，同一个用例必须失败。只调用函数或只看覆盖率，不能替代业务断言。
+- 含平台限制的源码必须在会编译该文件的目标平台上执行对应的行为检查。当前平台没有编译的文件，不能凭当前平台的测试通过标为已验证。
 
 ## 检查清单
 
 - [ ] 测试命令已实跑 `go test -race ./...` 且全绿
+- [ ] 已核对本轮行为用例实际运行，且断言了预期结果
 - [ ] 覆盖正常路径、边界截断、异常回滚与并发重放
