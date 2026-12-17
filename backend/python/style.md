@@ -6,3 +6,11 @@
 1. **强制全量类型注解**：启用 `mypy --strict`（或 Pyright strict），禁止无类型 `dict[str, Any]` 四处透传核心业务载荷；DTO 使用 `@dataclass(frozen=True, slots=True)` 或 Pydantic v2 `BaseModel`。
 2. **格式化与静态检查**：统一使用 `ruff check` 与 `ruff format --check`；单函数 ≤ 50 行、参数 ≤ 4 个（超出封装为不可变 dataclass）。
 3. **禁止可变默认参数**：严禁 `def f(items: list[str] = []):`（必须 `items: list[str] | None = None`）。
+
+## 冻结 DTO 的快照边界
+
+仅当业务要求 DTO 保留创建时的值（例如已确认订单或审计快照），才在构造边界转换其中可变的数据。普通 `frozen=True` 阻止字段重新赋值，不阻止修改字段所指向的列表、字典或对象；外层 `tuple(...)` 也不会冻结里面的元素。
+
+按字段把需独立保存的数据转换为不可变值。例如 `list[list[str]]` 转为 `tuple(tuple(row) for row in rows)`；遇到可变对象，提取快照合同需要的值，不默认对任意对象深拷贝。有意共享的可变数据不应被称为快照。
+
+通过实际构造和读取快照的入口验收：分别改动原容器、原嵌套元素，确认旧快照仍返回原值；还要确认消费者不能通过快照字段改动它所需保护的值。参见 [Python 官方文档：Frozen instances](https://docs.python.org/3/library/dataclasses.html#frozen-instances)。
