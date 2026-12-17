@@ -46,6 +46,19 @@ done < "$input_file"
 
 验收用真实文件，分别测有无末尾换行、空文件、空白行和含反斜杠的行。参考 [Bash 手册：read](https://www.gnu.org/software/bash/manual/html_node/Bash-Builtins.html#index-read)。
 
+## 通配符没有匹配项时不要处理原样模式
+
+Bash 默认设置和 dash 中，没有匹配的 `*.md` 会作为原样路径进入循环。只处理目录中当前的普通文件时，把目录部分和每次使用的路径加引号，通配符本身不加引号，并在调用处理前检查文件类型：
+
+```sh
+for file in "$dir"/*.md; do
+  [ -f "$file" ] || continue
+  process_file "$file" || exit "$?"
+done
+```
+
+这段用于已确认的输入目录，按 `-f` 判定普通文件（包括指向普通文件的符号链接）；不递归，默认不匹配隐藏文件，也不把未找到匹配当成目录检查通过。专用 Bash 脚本若需要让无匹配展开成零个路径，可在子 Shell 中启用 `nullglob`，不要把选项带进外层或拿到 dash 使用。验收实测空目录、同名后缀的子目录、文件名含空格或换行，核对处理函数收到的确切路径。参见 [GNU Bash：文件名展开](https://www.gnu.org/software/bash/manual/html_node/Filename-Expansion.html)。
+
 ## 发布文件
 
 如果读取者不能看到半成品，先把结果写到目标所在文件系统的临时文件。确认所有步骤成功、文件内容和权限符合要求后，再用原子重命名替换目标。不支持原子替换时报告失败，不回退为复制覆盖。使用支持相应选项的 GNU `mv` 时，可用 `mv --no-copy -T -- "$temp" "$target"` 拒绝复制回退并把目标当作文件路径。[GNU mv 手册](https://www.gnu.org/software/coreutils/manual/html_node/mv-invocation.html)
