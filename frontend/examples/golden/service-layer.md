@@ -3,7 +3,7 @@
 路径基准：本文所有裸路径相对规范库根 `<SPEC_ROOT>` 解析。见 `<SPEC_ROOT>/README.md`「路径基准」。
 
 来源：本示例自包含，不依赖外部工程；代码即规范结论的完整载体。
-示范：`frontend/rules/api.md`「参数校验、响应数据转换、错误归一统一在 Service 内处理。」、 `frontend/rules/error-handling.md`「根据错误码/类型转换为用户友好的提示」「是否可重试；须被重试逻辑真实消费，不可只标不用」、 `frontend/rules/async-operations.md`「重试的前提是"重复执行不产生额外后果"。判断顺序：」「POST 等非幂等操作**禁止自动重试**，失败后交由用户手动触发」
+示范：`frontend/rules/api.md`「参数校验、响应数据转换、错误归一统一在 Service 内处理。」、 `frontend/rules/error-handling.md`「根据错误码/类型转换为用户友好的提示」「是否可重试；须被重试逻辑真实消费，不可只标不用」、 [前端重试机制](../../rules/async-operations.md#重试机制)
 
 ## 1. 统一请求出口承担 try-catch
 
@@ -91,8 +91,7 @@ function withTimeout(timeoutMs: number, externalSignal?: AbortSignal) {
 
 ## 3. 幂等性决定是否重试
 
-**解决的问题**：对 POST 重试会重复创建资源（重复工单/订单），
-属数据正确性缺陷。默认只对 GET 开启，PUT / DELETE 按项目声明显式开启。
+**解决的问题**：请求调用方的布尔开关不应越过重放条件。本例只实现 GET 自动重试，布尔值可关闭 GET 重试，但不能开启任何写重试。业务如要支持写重试，须按 [接口契约](../../../common/rules/api-contract.md#幂等与重试契约) 另行声明并验证。以下是可取消退避的核心逻辑，生产还须按契约加抖动及处理服务端等待提示。
 
 来源：`services/httpClient.ts` + `services/ticket.service.ts`
 
@@ -113,7 +112,7 @@ function delayWithSignal(ms: number, signal?: AbortSignal): Promise<boolean> {
 
 async function request<T>(method: string, path: string, options: RequestOptions = {}) {
   if (options.signal?.aborted) return { success: false, error: CANCELED_ERROR };
-  const allowRetry = options.retryable ?? method === 'GET';
+  const allowRetry = method.toUpperCase() === 'GET' && options.retryable !== false;
   let lastResult = await attemptOnce<T>(method, path, options);
 
   for (let attempt = 1; allowRetry && attempt < MAX_RETRY; attempt += 1) {
@@ -146,14 +145,14 @@ export function createTicket(values: Omit<TicketFormValues, 'id'>) {
 
 ```typescript
 export function toStandardError(status: number, payload: unknown): StandardError {
-  // 5xx 视为服务端临时故障，可重试
+  // 错误种类与能否重试分别判断
   if (status >= 500) {
     return {
       code: 'SERVER_ERROR',
       message: '服务暂时不可用，请稍后重试',
       type: 'network',
       details: payload,
-      retryable: true,
+      retryable: [502, 503, 504].includes(status),
     };
   }
 
@@ -176,7 +175,7 @@ export function toStandardError(status: number, payload: unknown): StandardError
         message: '操作失败，请稍后重试或联系管理员',
         type: 'business',
         details: payload,
-        retryable: false,
+        retryable: status === 429,
       };
 }
 ```
