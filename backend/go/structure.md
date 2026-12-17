@@ -18,6 +18,12 @@ internal/
 ## 依赖方向红线
 - 严格单向：`controller → service/logic → dao/model`，`internal/` 防止外部项目耦合内部实现；`dao` 绝不反向依赖 `logic` 或 `api`。
 
+## JSON 列表：空数组不是 null，也不是字段缺失
+
+当接口承诺列表字段必定返回 JSON 数组时，在组装响应时把 nil 切片映射成非 nil 的空切片，不必为此改变仓储内部的数据表示。Go 标准库 `encoding/json`（v1）默认把 nil 切片编码为 `null`，把非 nil 的空切片编码为 `[]`；列表字段加 `omitempty` 会省略两种空值，不能用它实现“字段一定存在且为空数组”。这里说的是普通列表切片；`[]byte` 不按普通数组编码，自定义序列化也要按实际项目验收。
+
+如果接口允许省略字段或用 `null` 表示其他状态，就保留该契约，不一律转换。验收从真实响应入口读取 JSON，分别检查 nil 输入、非 nil 空切片和有数据三种情况。不能只断言 Go 中 `len(items) == 0`。见 [Go encoding/json.Marshal](https://pkg.go.dev/encoding/json#Marshal)。
+
 ## 检查清单
 
 - [ ] 依赖装配集中在 `cmd/`，业务包无 `init()` 隐式连接数据库
