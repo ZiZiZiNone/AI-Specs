@@ -86,7 +86,7 @@ func (d *OrderDAO) InsertWithCoupon(ctx context.Context, tx Tx, in CreateOrderIn
 
 ## 4. 幂等键无人消费
 
-违反：`common/rules/api-contract.md`「幂等与重试」：「调用方生成 `Idempotency-Key`，服务端按键去重」；`backend/patterns/write-idempotent.md`「规则」：「同一幂等键重复提交返回首次结果」。
+违反：[接口的幂等与重试契约](../../../common/rules/api-contract.md#幂等与重试契约)及[创建幂等](../../patterns/write-idempotent.md)的作用域和重放要求。
 
 来源：`internal/logic/order.go:30`
 
@@ -100,7 +100,7 @@ func (s *OrderService) Create(ctx context.Context, in CreateOrderInput) (OrderRe
 
 问题：字段成为装饰。规范要求的不是"有这个字段"，而是"去重逻辑由它驱动"。指不出消费点即为装饰性代码，删除或补上消费（判据见 `common/protocol/task-boundary.md`「四类越界」）。
 
-**正确做法**：同一键重复提交返回首次结果，不执行第二次副作用。参见 `backend/examples/golden/service-slice.md`「2. 服务承载规则与事务边界」。
+**正确做法**：让去重逻辑实际读取作用域和键；参见 [事务与幂等回读示例](service-slice.md#2-服务承载规则与事务边界)。
 
 ---
 

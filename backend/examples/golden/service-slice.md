@@ -26,9 +26,9 @@ PHP 落点：控制器方法只做表单请求校验、调服务、返资源；�
 
 ## 2. 服务承载规则与事务边界
 
-**解决的问题**：去重判定与写入分属两次调用时，重复送达会产生第二个订单；冲突后若在已失败的事务内继续查询，部分数据库直接报错，快照隔离下也看不见并发已提交的胜者行，重放丢单；同键异载荷若直接复用，会把他人的结果当成自己的。
+**解决的问题**：去重判定与写入分属两次调用时，重复送达会产生第二个订单；冲突后若在已失败的事务内继续查询，部分数据库直接报错，快照隔离下也看不见并发已提交的胜者行，重放丢单；全局查键会把其他作用域的记录混进来，同键异载荷也不能复用。
 
-来源：`internal/logic/order.go`
+说明：下方是带数据库约束识别的示意；`OrderDAO` 已限定为此创建接口的路由，项目复用同一存储时还须将操作纳入作用域。
 
 ```go
 func NewOrderLogic(db dao.Transactor, orders dao.OrderDAO) *OrderLogic {
@@ -48,9 +48,9 @@ func (s *OrderLogic) Create(ctx context.Context, in model.CreateOrderInput) (mod
         result = res
         return nil
     })
-    if dao.IsDuplicateKey(err) {
+    if dao.IsOrderIdempotencyConflict(err) {
         // 失败事务已回滚/释放：在新读路径回读首次结果，不在已冲突事务内继续查询
-        first, ferr := s.orders.FindByIdempotencyKey(ctx, in.IdempotencyKey)
+        first, ferr := s.orders.FindByIdempotencyKey(ctx, in.UserID, in.IdempotencyKey)
         if ferr != nil {
             return model.OrderResult{}, ferr
         }
@@ -66,9 +66,9 @@ func (s *OrderLogic) Create(ctx context.Context, in model.CreateOrderInput) (mod
 }
 ```
 
-幂等键在 orders 表建唯一约束，去重记录与业务行同事务落子。服务层经 Transact 闭包显式定界，闭包自动提交与回滚；数据层方法只收上下文并经上下文取事务。失败一律返零值，不泄漏未提交结果。`Validate` 拒空幂等键：无键请求旁路去重会互相碰撞，需防重放的创建必须带键。回读比对用户与关键载荷，同键异载荷返回冲突。闭包提交语义以各项目驱动实测为准。
+给订单创建的作用域和键建联合唯一约束，去重记录与业务行同事务落子。`IsOrderIdempotencyConflict` 只识别这条约束，不接管订单编号等其他唯一冲突。服务层经 Transact 闭包显式定界，闭包自动提交与回滚；数据层方法只收上下文并经上下文取事务。失败一律返零值，不泄漏未提交结果。`Validate` 拒空幂等键：无键请求旁路去重会互相碰撞，需防重放的创建必须带键。回读比对用户与关键载荷，同键异载荷返回冲突。闭包提交语义以各项目驱动实测为准。
 
-可运行形态见 `backend/go/test/`（`go test -race` 实跑通过）。
+Go 参考工程 `backend/go/test/` 可验证按用户作用域查找与事务编排；它用内存仓储，不能代替目标数据库的约束识别、提交时序和冲突后回读验收。
 
 PHP 落点：服务用事务闭包包裹多仓储调用；仓储默认靠框架绑定执行，不收事务参数；同键异载荷抛 `ConflictException`；事务管理器直接依赖内存仓储（零依赖演示，生产替换框架绑定）。可运行形态见 `backend/php/test/`（`php test/run.php` 实跑通过）。
 
