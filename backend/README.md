@@ -26,7 +26,7 @@
 
 未收录对应技术栈时，只用通用规范，不套用其他技术栈的规则。验证业务项目要用本项目的命令；命中必跑，缺工具就标为阻塞。
 
-| 项目使用 | 规范入口 | 框架差异（命中才读） | 参考工程的验证步骤 |
+| 项目使用 | 规范入口 | 框架差异（命中才读） | 验证入口 |
 | --- | --- | --- | --- |
 | Go | [Go](go/README.md) | [GoFrame](go/goframe/README.md) | [Go 验证](go/test/README.md) |
 | PHP | [PHP](php/README.md) | [Laravel](php/laravel/README.md) | [PHP 验证](php/test/README.md) |
@@ -34,6 +34,7 @@
 | TypeScript / Node.js | [TypeScript / Node.js](typescript/README.md) | [NestJS / Fastify](typescript/nestjs-fastify/README.md) | [TypeScript / Node.js 验证](typescript/test/README.md) |
 | Java | [Java](java/README.md) | [Spring Boot](java/spring-boot/README.md) · [Quarkus](java/quarkus/README.md) | [Java 验证](java/test/README.md) |
 | Rust | [Rust](rust/README.md) | [Axum](rust/axum/README.md) | [Rust 验证](rust/test/README.md) |
+| C# / .NET（单目标 `net10.0` / Debug / 进程内 MSTest） | [C# / .NET](dotnet/README.md) | 不适用 | [业务项目验收](dotnet/README.md#怎样验证) |
 | C++（CMake / CTest 窄范围） | [C++](cpp/README.md) | 不适用 | [构建与行为验收](cpp/README.md#怎样确认) |
 | C（CMake / CTest 窄范围） | [C](c/README.md) | 不适用 | [行为验收](c/README.md#怎样确认) |
 | Kotlin/JVM（直接 JUnit 4 窄范围） | [Kotlin/JVM](kotlin/README.md) | 不适用 | [行为验收](kotlin/README.md#怎样确认) |
