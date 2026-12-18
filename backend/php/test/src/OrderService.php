@@ -28,8 +28,11 @@ final class OrderService
             throw new InvalidInputException('Invalid order parameters');
         }
 
-        $nowTs = ($this->clock)();
+        if ($input->unitPriceCents > intdiv(PHP_INT_MAX, $input->quantity)) {
+            throw new InvalidInputException('Order total exceeds integer range');
+        }
         $totalCents = $input->quantity * $input->unitPriceCents;
+        $nowTs = ($this->clock)();
 
         return $this->tx->run(function () use ($input, $totalCents, $nowTs): OrderResult {
             $existing = $this->repo->findByIdempotencyKey($input->userId, $input->idempotencyKey, $nowTs);

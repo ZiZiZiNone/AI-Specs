@@ -122,4 +122,28 @@ try {
 }
 $runner->assertTrue($caughtNested, 'nested transaction must be rejected');
 
+
+// 8. 固定宽度整数总价：拒绝超范围的乘积，不修改已有订单。
+foreach ([
+    ['normal', 2, 25, 50],
+    ['exact', 1, PHP_INT_MAX, PHP_INT_MAX],
+    ['near', 2, intdiv(PHP_INT_MAX, 2), PHP_INT_MAX - 1],
+    ['large-2', 2, intdiv(PHP_INT_MAX, 2) + 1, null],
+    ['large-3', 3, intdiv(PHP_INT_MAX, 3) + 1, null],
+] as [$key, $quantity, $price, $want]) {
+    try {
+        $order = $controller->create([
+            'userId' => 'u-limit', 'itemId' => 'sku-1', 'quantity' => $quantity,
+            'unitPriceCents' => $price, 'idempotencyKey' => $key,
+        ]);
+        $runner->assertTrue($want !== null && $order->totalCents === $want, $key . ' returns exact total');
+    } catch (InvalidInputException $error) {
+        $runner->assertTrue($want === null && $error->errorCode === 40001, $key . ' rejects out-of-range total');
+    } catch (TypeError $error) {
+        $runner->assertTrue(false, $key . ' must return domain validation, not TypeError');
+    }
+}
+$stored = $controller->list(['userId' => 'u-limit']);
+$runner->assertTrue($stored['page']['total'] === 3, 'only exact totals are stored');
+
 exit($runner->summary());
