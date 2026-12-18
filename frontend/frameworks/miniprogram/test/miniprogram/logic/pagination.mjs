@@ -6,6 +6,10 @@ function initialPaginationState() {
   return { listPages: /** @type {any[]} */ ([]), page: 0, hasMore: true, loadingMore: false, errorMessage: null };
 }
 
+function isPageData(data) {
+  return Array.isArray(data?.items) && Number.isSafeInteger(data.page?.totalPages) && data.page.totalPages >= 0;
+}
+
 export function createMiniPagination(fetchPage) {
   const data = initialPaginationState();
   let activeToken = 0;
@@ -27,9 +31,10 @@ export function createMiniPagination(fetchPage) {
     if (token !== activeToken) return { stale: true };
     data.loadingMore = false;
 
-    if (!res.ok) {
-      data.errorMessage = res.error.message;
-      setData({ loadingMore: false, errorMessage: res.error.message });
+    if (res?.ok !== true || !isPageData(res.data)) {
+      data.errorMessage = res?.ok === false && typeof res.error?.message === 'string'
+        ? res.error.message : '返回的分页数据格式不正确，请重试';
+      setData({ loadingMore: false, errorMessage: data.errorMessage });
       return { ok: false };
     }
     const pageIndex = nextPage - 1;
