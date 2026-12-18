@@ -15,15 +15,22 @@ function firstString(val) {
   return typeof val === 'string' ? val : '';
 }
 
+function positiveDecimal(value, fallback) {
+  const text = firstString(value);
+  if (text === '' || /[^0-9]/.test(text)) return fallback;
+  const number = Number(text);
+  return Number.isSafeInteger(number) && number > 0 ? number : fallback;
+}
+
 export function parseTicketQuery(rawQuery = {}) {
-  const rawPage = Number.parseInt(firstString(rawQuery.page), 10);
-  const rawSize = Number.parseInt(firstString(rawQuery.pageSize), 10);
+  const rawPage = positiveDecimal(rawQuery.page, DEFAULT_QUERY.page);
+  const rawSize = positiveDecimal(rawQuery.pageSize, DEFAULT_QUERY.pageSize);
   const sortOrder = firstString(rawQuery.sortOrder);
   return {
     keyword: firstString(rawQuery.keyword).trim(),
     status: firstString(rawQuery.status).trim(),
-    page: Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : DEFAULT_QUERY.page,
-    pageSize: Number.isFinite(rawSize) && rawSize >= 1 ? Math.min(rawSize, 100) : DEFAULT_QUERY.pageSize,
+    page: rawPage,
+    pageSize: Math.min(rawSize, 100),
     sortBy: firstString(rawQuery.sortBy) || DEFAULT_QUERY.sortBy,
     sortOrder: sortOrder === 'asc' || sortOrder === 'desc' ? sortOrder : DEFAULT_QUERY.sortOrder,
   };

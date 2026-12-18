@@ -24,6 +24,12 @@ HTTP 响应已经到达但信封不是有效 JSON，不是网络断开。非成�
 
 验收从最终 URL 重新打开，核对同名多值、重复值、缺省与空串、字符编码及其他键没有被改动。只有合同明确时才去重、排序或把空串视为缺省。参见 [URL Standard：URLSearchParams](https://url.spec.whatwg.org/#urlsearchparams)。
 
+## 分页数字按整个查询值校验
+
+URL 中的分页值若约定为正十进制整数，先验证解码后的完整字符串非空且只含约定数字，再转为 `number` 并检查 `Number.isSafeInteger` 和正数范围。这类字段不能用 `parseInt` 直接验收：它会把 `12x` 和 `12.5` 都读成 12；仅转为 `number` 也会接受指数或空白，不等于校验十进制拼写。超出安全整数范围的值不能先舍入再限幅。
+
+缺省值、非法值是否回默认值或提示错误、合法的大页长是否限幅，均按具体接口或页面约定，不视作同一状态。验收从最终 URL 重新打开，核对合法整数、带后缀、小数、空值、换行和超出安全范围的值；若允许页长限幅，额外验证合法超限不会与非法值混为一谈。参见 [ECMAScript：parseInt](https://tc39.es/ecma262/multipage/global-object.html#sec-parseint-string-radix) 与 [Number.isSafeInteger](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-number.issafeinteger)。
+
 ## 前端存量接口迁移清单
 
 存量接口暂不符合 `common/rules/api-contract.md` 信封或分页结构时，须在此登记并在 Service 层做单点适配（未登记的偏离在 Review 时按违规计）：

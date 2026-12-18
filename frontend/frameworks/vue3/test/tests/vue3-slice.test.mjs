@@ -88,6 +88,27 @@ test('ticketQuery supports round-trip URL serialization, sort page reset, and ba
   assert.equal(resolvePageAfterRemoval({ page: 1, pageSize: 20 }, 5, 5), 1);
 });
 
+test('ticketQuery validates the whole decoded positive integer before applying its page size cap', () => {
+  /** @type {Array<[string, number, number]>} */
+  const cases = [
+    ['12', 12, 12], ['0012', 12, 12], ['120', 120, 100],
+    ['9007199254740991', 9007199254740991, 100],
+    ['9007199254740993', 1, 20], ['12x', 1, 20], ['12.5', 1, 20],
+    ['12e2', 1, 20], ['12\n', 1, 20], ['+12', 1, 20], [' 12', 1, 20],
+    ['0', 1, 20], ['-12', 1, 20], ['', 1, 20],
+  ];
+  for (const [value, page, pageSize] of cases) {
+    const url = new URL('https://example.test/tickets');
+    url.searchParams.set('page', value);
+    url.searchParams.set('pageSize', value);
+    const parsed = parseTicketQuery(Object.fromEntries(new URL(url.href).searchParams));
+    assert.deepEqual([parsed.page, parsed.pageSize], [page, pageSize], JSON.stringify(value));
+    assert.deepEqual(parseTicketQuery(serializeTicketQuery(parsed)), parsed);
+  }
+  const missing = parseTicketQuery({});
+  assert.deepEqual([missing.page, missing.pageSize], [1, 20]);
+});
+
 test('ticketForm clears fixed errors, strips hidden fields, guards blur, and locks duplicate submit', async () => {
   /** @type {any} */ let receivedPayload = null;
   let submitCalls = 0;
