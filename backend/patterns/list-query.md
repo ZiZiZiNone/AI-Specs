@@ -119,6 +119,12 @@ ORDER BY o.id;
 
 例如一组只有一个 10，另一组有三个 30；组均值再平均是 20，全体四条记录的平均值是 25。只有报表明确要求每组权重相同，才对组均值求平均，并单独约定空组是否参与。只保存已四舍五入的组均值不能精确还原全体均值；要求精确时保留未舍入的和与计数，最后再按合同舍入。以直接对明细求平均为对照，测试组大小不等、缺失值、合法零、全空值和无记录。参见 [PostgreSQL 聚合函数](https://www.postgresql.org/docs/17/functions-aggregate.html) 与 [SQLite 聚合函数](https://www.sqlite.org/lang_aggfunc.html)。
 
+## 逐条累计时，用稳定顺序和逐行窗口
+
+如果报表要求每条记录展示「处理到本条时」的累计值，窗口内按业务顺序排序，并用唯一且稳定的次键打破并列（例如 `ORDER BY occurred_at, event_id`）。明确写 `ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`。只按时间排序并省略窗口范围时，PostgreSQL 和 SQLite 的默认范围会同时纳入与当前排序值相同的行；同一时刻先记 4 再记 7，第一条可能直接显示 11。
+
+需要每个账户或分组单独累计时，在窗口内加相应的 `PARTITION BY`；最终结果也按合同显式排序，不靠窗口排序决定显示顺序。若业务要求同一时刻的记录共享该时刻累计值，不改成逐行窗口；也可先按时刻聚合再算累计。验收用相同时间戳、不同金额、至少两个分组与反向插入顺序，核对每一行而不只检查最终合计。参见 [PostgreSQL 窗口函数](https://www.postgresql.org/docs/17/tutorial-window.html) 与 [SQLite 窗口函数](https://www.sqlite.org/windowfunctions.html)。
+
 ## 正例指针
 
 - `backend/examples/golden/service-slice.md`「3. 仓储收敛查询实现」：查询组装收敛在数据层，业务层只传过滤结构。
