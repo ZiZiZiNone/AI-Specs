@@ -83,6 +83,14 @@ ORDER BY o.id;
 
 用目标数据库验收最终查询：同一订单两笔相同金额、多个发货记录时，笔数、独立求和和发货次数均正确；另测订单没有任何明细、只有不合格付款、仅有一侧明细。不要把样例正确当作大数据量性能证据。行为参考：[PostgreSQL 表表达式](https://www.postgresql.org/docs/17/queries-table-expressions.html)、[SQLite 聚合函数](https://sqlite.org/lang_aggfunc.html)。
 
+## 相邻统计窗口不重复计入边界
+
+当到达边界的记录应归入下一段（例如逐日报表），查询采用开始含、结束不含：`occurred_at >= :start AND occurred_at < :end`，占位符按驱动绑定。相邻窗口使用同一个边界值作为上一段结束和下一段开始；`BETWEEN` 包含两端，会在两个窗口都计入恰好落在边界的记录。不要把结束时间改成「减一毫秒」；列和参数的精度不同时可能漏数据。
+
+边界参数与字段必须使用同一时间含义和兼容类型。按当地自然日统计时，先在业务时区分别确定两个日界，再转换为查询所用的时间点；不要假定下一日界等于开始时间加 24 小时。如果业务明确包含末端或要查询一个封闭区间，则遵守该合同，不改用半开区间。
+
+用目标数据库执行查询，核对开始点、紧邻结束前、恰好结束、连续两窗口无重叠且并集不漏、无数据，以及业务允许的时间精度。若提供本地日界，另验夏令时变化日。见 [PostgreSQL 比较运算](https://www.postgresql.org/docs/17/functions-comparison.html) 与 [SQLite BETWEEN](https://sqlite.org/lang_expr.html#the_between_operator)。
+
 ## 正例指针
 
 - `backend/examples/golden/service-slice.md`「3. 仓储收敛查询实现」：查询组装收敛在数据层，业务层只传过滤结构。
