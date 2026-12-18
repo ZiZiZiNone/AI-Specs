@@ -176,4 +176,24 @@ $runner->assertTrue(
     'valid integer paging still uses the service bounds',
 );
 
+// 10. 超过末页仍返回空列表；不得为该页计算可能溢出的偏移。
+foreach ([
+    ['u-types', 1, 2, 1, 1, 1],
+    ['u-types', 2, 2, 1, 1, 0],
+    ['u-types', PHP_INT_MAX, 2, 1, 1, 0],
+    ['u-types', PHP_INT_MAX, 100, 1, 1, 0],
+    ['u-empty', PHP_INT_MAX, 100, 0, 0, 0],
+] as [$userId, $pageNo, $size, $total, $totalPages, $itemCount]) {
+    try {
+        $result = $controller->list(['userId' => $userId, 'page' => $pageNo, 'pageSize' => $size]);
+        $runner->assertTrue(
+            $result['page'] === ['page' => $pageNo, 'pageSize' => $size, 'total' => $total, 'totalPages' => $totalPages]
+                && count($result['items']) === $itemCount,
+            'paging preserves metadata and item count',
+        );
+    } catch (TypeError $error) {
+        $runner->assertTrue(false, 'paging must not pass a floating-point offset to array_slice');
+    }
+}
+
 exit($runner->summary());
