@@ -103,14 +103,15 @@ def main() -> int:
                 steps.append((label, [tsc_bin, "-p", str(root / rel), "--noEmit"], None))
 
     node_bin = shutil.which("node")
+    node_tests = [node_bin, "--test", "--test-reporter", Path(__file__).with_name("node-reference-reporter.mjs").as_uri()]
     if node_bin and "vue3" in selected:
-        steps.append(("Vue 3 参考切片测试 (@/ loader)", [node_bin, "--no-warnings", "--loader", loader, "--test", str(root / "frontend/frameworks/vue3/test/tests/vue3-slice.test.mjs")], {"AI_SPEC_ALIAS_ROOT": str(root / "frontend/frameworks/vue3/test/src")}))
+        steps.append(("Vue 3 参考切片测试 (@/ loader)", [*node_tests, "--no-warnings", "--loader", loader, str(root / "frontend/frameworks/vue3/test/tests/vue3-slice.test.mjs")], {"AI_SPEC_ALIAS_ROOT": str(root / "frontend/frameworks/vue3/test/src")}))
     if node_bin and "miniprogram" in selected:
-        steps.append(("小程序参考切片测试 (@/ loader)", [node_bin, "--no-warnings", "--loader", loader, "--test", str(root / "frontend/frameworks/miniprogram/test/tests/miniprogram-slice.test.mjs")], {"AI_SPEC_ALIAS_ROOT": str(root / "frontend/frameworks/miniprogram/test/miniprogram")}))
+        steps.append(("小程序参考切片测试 (@/ loader)", [*node_tests, "--no-warnings", "--loader", loader, str(root / "frontend/frameworks/miniprogram/test/tests/miniprogram-slice.test.mjs")], {"AI_SPEC_ALIAS_ROOT": str(root / "frontend/frameworks/miniprogram/test/miniprogram")}))
     if node_bin and "react" in selected:
-        steps.append(("React/Next.js 参考切片测试 (@/ loader)", [node_bin, "--no-warnings", "--loader", loader, "--test", str(root / "frontend/frameworks/react/test/tests/react-slice.test.mjs")], {"AI_SPEC_ALIAS_ROOT": str(root / "frontend/frameworks/react/test/src")}))
+        steps.append(("React/Next.js 参考切片测试 (@/ loader)", [*node_tests, "--no-warnings", "--loader", loader, str(root / "frontend/frameworks/react/test/tests/react-slice.test.mjs")], {"AI_SPEC_ALIAS_ROOT": str(root / "frontend/frameworks/react/test/src")}))
     if node_bin and "typescript" in selected:
-        steps.append(("Node/TS 后端参考切片测试", [node_bin, "--test", str(root / "backend/typescript/test/tests/order.test.mjs")], None))
+        steps.append(("Node/TS 后端参考切片测试", [*node_tests, str(root / "backend/typescript/test/tests/order.test.mjs")], None))
 
     bash = ["bash", "-c"]
     if os.name == "nt" and (git := shutil.which("git")):
