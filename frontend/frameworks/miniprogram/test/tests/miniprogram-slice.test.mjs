@@ -291,3 +291,33 @@ test('miniprogram treats a second 401 as unauthorized and never refreshes twice 
     [true, undefined, undefined, 'saved result', 2, 1],
   ]);
 });
+
+test('miniprogram rejects malformed successful page data without committing it and retries the same page', async () => {
+  const malformed = [
+    null, { ok: true }, { ok: true, data: { items: [] } },
+    { ok: true, data: { items: 'wrong', page: { totalPages: 2 } } },
+    ...['2', -1, 1.5, Infinity].map(totalPages => ({ ok: true, data: { items: [], page: { totalPages } } })),
+  ];
+  for (const response of malformed) {
+    const requests = [];
+    const patches = [];
+    const pager = createMiniPagination(async (page) => {
+      requests.push(page);
+      if (requests.length === 2) return response;
+      return { ok: true, data: { items: page === 1 ? ['keep'] : [], page: { totalPages: 2 } } };
+    });
+    const setData = (patch) => patches.push(patch);
+    assert.deepEqual(await pager.loadNext(setData), { ok: true });
+    assert.deepEqual(await pager.loadNext(setData), { ok: false });
+    assert.deepEqual(pager.data.listPages, [['keep']]);
+    assert.equal(pager.data.page, 1);
+    assert.equal(pager.data.hasMore, true);
+    assert.equal(pager.data.loadingMore, false);
+    assert.equal(pager.data.errorMessage, '返回的分页数据格式不正确，请重试');
+    assert.equal(Object.hasOwn(patches.at(-1), 'listPages[1]'), false);
+    assert.deepEqual(await pager.loadNext(setData), { ok: true });
+    assert.deepEqual(requests, [1, 2, 2]);
+    assert.deepEqual(pager.data.listPages, [['keep'], []]);
+    assert.equal(pager.data.errorMessage, null);
+  }
+});
