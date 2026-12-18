@@ -108,11 +108,11 @@ export function useRequestGuard() {
   let latestToken = 0;
 
   function start() {
-    // 发起新请求前先真正中断上一在途请求（单飞覆盖）
-    activeController?.abort();
+    const previous = activeController;
     const controller = new AbortController();
     activeController = controller;
     const token = ++latestToken;
+    previous?.abort();
 
     return {
       signal: controller.signal,
@@ -125,9 +125,10 @@ export function useRequestGuard() {
   }
 
   function abortAll(): void {
-    activeController?.abort();
+    const previous = activeController;
     activeController = null;
     latestToken += 1;
+    previous?.abort();
   }
 
   onScopeDispose(abortAll);
@@ -137,6 +138,7 @@ export function useRequestGuard() {
 
 **规则**：
 - 每次发起请求前 `start()`，写入状态前先判 `isStale()`，过期结果直接丢弃。
+- 先更新当前控制器和序号，再取消旧控制器。`abort()` 会同步触发监听器；如果监听器立即开始另一请求，它才是最新请求，外层不得覆盖它。若调用接口前已发现返回的句柄过期，就不再启动该请求。
 - 切换目标（如详情页 id 变化）时先 `abortAll()` 再加载。
 - 取消导致的失败（`code === 'CANCELED'`）**不得写入错误态**——那是预期行为，不是故障。
 
@@ -183,5 +185,5 @@ state.value = result.data.items.length > 0 ? 'success' : 'empty';
 
 ## v2.0 强制修正：KeepAlive 与真取消
 
-- `useRequestGuard.start()` 发起新请求前必须调用上一 `activeController?.abort()`，并在 `onScopeDispose` 统一 `abortAll()`。
+- 发起新请求前调用 `useRequestGuard.start()`，在 `onScopeDispose` 统一 `abortAll()`；请求归属与取消顺序见上面的「竞态与取消」。
 - **KeepAlive 陷阱**：被 `<KeepAlive>` 缓存的组件切走时不会触发 `onScopeDispose` / `onUnmounted`，轮询、定时器与订阅必须在 `onDeactivated` 中暂停/取消、在 `onActivated` 中按需恢复，且 `<KeepAlive>` 必须设置 `max` 上限防内存膨胀。

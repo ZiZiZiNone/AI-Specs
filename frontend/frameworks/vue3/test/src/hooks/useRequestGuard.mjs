@@ -6,12 +6,11 @@ export function createRequestGuard() {
   let latestToken = 0;
 
   function start() {
-    if (activeController) {
-      activeController.abort();
-    }
+    const previous = activeController;
     const controller = new AbortController();
     activeController = controller;
     const token = ++latestToken;
+    previous?.abort();
 
     return {
       signal: controller.signal,
@@ -25,11 +24,10 @@ export function createRequestGuard() {
   }
 
   function abortAll() {
-    if (activeController) {
-      activeController.abort();
-      activeController = null;
-    }
+    const previous = activeController;
+    activeController = null;
     latestToken += 1;
+    previous?.abort();
   }
 
   return { start, abortAll };
