@@ -180,3 +180,33 @@ func TestOrderList_ValidatesSortDirection(t *testing.T) {
 		})
 	}
 }
+
+func TestOrderList_ReturnsEmptyForUnreachablePage(t *testing.T) {
+	store := dao.NewMemOrderStore()
+	ctrl := controller.NewOrderController(logic.NewOrderLogic(store, store, nil, nil))
+	ctx := context.Background()
+	for _, id := range []string{"a", "b", "c", "d", "e"} {
+		if _, err := ctrl.Create(ctx, api.CreateOrderRequest{UserID: "u1", ItemID: id, IdempotencyKey: id, Quantity: 1, UnitPriceCents: 25}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	maxInt := int(^uint(0) >> 1)
+	for _, tc := range []struct {
+		name, user                      string
+		page, size, items, total, pages int
+	}{
+		{"first", "u1", 1, 4, 4, 5, 2},
+		{"last", "u1", 2, 4, 1, 5, 2},
+		{"past", "u1", 3, 4, 0, 5, 2},
+		{"large", "u1", maxInt/2 + 2, 4, 0, 5, 2},
+		{"empty", "absent", maxInt/2 + 2, 4, 0, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ctrl.List(ctx, api.ListOrdersRequest{UserID: tc.user, Page: tc.page, PageSize: tc.size})
+			if err != nil || got.Items == nil || len(got.Items) != tc.items || got.Page.Page != tc.page ||
+				got.Page.PageSize != tc.size || got.Page.Total != tc.total || got.Page.TotalPages != tc.pages {
+				t.Fatalf("unexpected list result: %#v, err=%v", got, err)
+			}
+		})
+	}
+}
