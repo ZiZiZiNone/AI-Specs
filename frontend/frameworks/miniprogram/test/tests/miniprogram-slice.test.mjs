@@ -119,14 +119,44 @@ test('miniprogram old rejection after reset cannot end the new page loading', as
   }));
   const setData = (patch) => patches.push(patch);
   const old = pager.loadNext(setData);
-  pager.reset();
+  pager.reset(setData);
   const current = pager.loadNext(setData);
   rejectOld(new Error('old failure'));
   assert.deepEqual(await old, { stale: true });
   assert.equal(pager.data.loadingMore, true);
   assert.equal(pager.data.errorMessage, null);
-  assert.equal(patches.length, 2);
+  assert.equal(patches.length, 3);
   finishNew({ ok: true, data: { items: [{ id: 'fresh' }], page: { totalPages: 1 } } });
   assert.deepEqual(await current, { ok: true });
   assert.deepEqual(pager.data.listPages, [[{ id: 'fresh' }]]);
+});
+
+test('miniprogram resetting a filter replaces rendered pages before loading the new first page', async () => {
+  let filter = 'old';
+  const visible = { listPages: /** @type {string[][]} */ ([]), page: 0, hasMore: true, loadingMore: false, errorMessage: null };
+  /** @param {Record<string, unknown>} patch */
+  const setData = (patch) => {
+    for (const [key, value] of Object.entries(structuredClone(patch))) {
+      const index = /^listPages\[(\d+)\]$/.exec(key);
+      if (index) {
+        if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) throw new Error('expected a page of strings');
+        visible.listPages[Number(index[1])] = value;
+      } else {
+        Object.assign(visible, { [key]: value });
+      }
+    }
+  };
+  const pager = createMiniPagination(async (page) => ({
+    ok: true, data: { items: [`${filter}-${page}`], page: { totalPages: filter === 'old' ? 2 : 1 } },
+  }));
+  await pager.loadNext(setData);
+  await pager.loadNext(setData);
+  assert.deepEqual(visible.listPages, [['old-1'], ['old-2']]);
+  filter = 'new';
+  pager.reset(setData);
+  assert.deepEqual(visible, { listPages: [], page: 0, hasMore: true, loadingMore: false, errorMessage: null });
+  await pager.loadNext(setData);
+  assert.deepEqual(visible.listPages, [['new-1']]);
+  assert.equal(visible.page, 1);
+  assert.equal(visible.hasMore, false);
 });

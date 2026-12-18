@@ -46,9 +46,10 @@ export function createMiniPagination(fetchPage) {
     return { ok: true };
   }
 
-  function reset() {
+  function reset(setData) {
     activeToken += 1;
     Object.assign(data, initialPaginationState());
+    setData(initialPaginationState());
   }
 
   return { data, loadNext, reset };
