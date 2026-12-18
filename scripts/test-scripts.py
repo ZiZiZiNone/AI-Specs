@@ -60,10 +60,12 @@ class ReferenceGatesTest(unittest.TestCase):
             with self.subTest(stack=stack), tempfile.TemporaryDirectory() as tmp:
                 home = Path(tmp) / "not-a-directory"
                 home.touch()
+                # Keep an existing Rustup toolchain locatable when HOME is replaced.
+                rustup_home = os.environ.get("RUSTUP_HOME", str(Path.home() / ".rustup"))
                 result = subprocess.run(
                     [sys.executable, str(SCRIPTS_DIR / "check-all.py"), "--stack", stack],
                     env={**os.environ, "HOME": str(home), "USERPROFILE": str(home), "TEMP": tmp, "TMP": tmp, "TMPDIR": tmp,
-                         "PYTHONIOENCODING": "utf-8"},
+                         "RUSTUP_HOME": rustup_home, "PYTHONIOENCODING": "utf-8"},
                     capture_output=True, encoding="utf-8", check=False,
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
