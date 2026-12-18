@@ -142,6 +142,52 @@ test('ticketForm clears fixed errors, strips hidden fields, guards blur, and loc
   assert.deepEqual(receivedPayload.attachments, ['a.png']);
 });
 
+test('ticketForm requires a real boolean callback choice before submitting', async () => {
+  for (const title of ['合成工单甲', '合成工单乙']) {
+    let calls = 0;
+    /** @type {Array<{needCallback: boolean, contactPhone?: string}>} */
+    const submitted = [];
+    const form = createTicketFormController(
+      { title, description: '', needCallback: false, contactPhone: '10000000000' },
+      async (payload) => {
+        calls += 1;
+        submitted.push(payload);
+        return { ok: true };
+      },
+    );
+
+    for (const wrong of ['false', 'true', '', 0, 1, null, undefined, [], {}]) {
+      form.setField('needCallback', wrong);
+      const outcome = await form.submit();
+      assert.equal(outcome.ok, false);
+      assert.ok(form.state.errors.needCallback);
+      assert.equal('contactPhone' in form.state.errors, false);
+      assert.equal(calls, 0);
+    }
+
+    form.setField('needCallback', true);
+    for (const wrong of ['', 10000000000, true, [], {}, '123']) {
+      form.setField('contactPhone', wrong);
+      assert.equal((await form.submit()).ok, false);
+      assert.ok(form.state.errors.contactPhone);
+      assert.equal(calls, 0);
+    }
+
+    form.setField('needCallback', false);
+    assert.equal((await form.submit()).ok, true);
+    assert.equal(submitted.at(-1)?.needCallback, false);
+    assert.equal('contactPhone' in (submitted.at(-1) ?? {}), false);
+    assert.deepEqual(form.state.errors, {});
+
+    form.setField('needCallback', true);
+    form.setField('contactPhone', '10000000000');
+    assert.equal((await form.submit()).ok, true);
+    assert.equal(submitted.at(-1)?.needCallback, true);
+    assert.equal(submitted.at(-1)?.contactPhone, '10000000000');
+    assert.equal(calls, 2);
+  }
+});
+
 test('sessionGuard awaits single-flight ensureLoaded and prevents first-screen auth bypass', async () => {
   let fetchCount = 0;
   const session = createSessionStore(async () => {

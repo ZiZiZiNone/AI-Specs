@@ -7,7 +7,10 @@ export function validateTicketForm(values) {
   if (!values.title || !values.title.trim()) {
     errors.title = '请输入工单标题';
   }
-  if (values.needCallback && (!values.contactPhone || !/^1\d{10}$/.test(values.contactPhone.trim()))) {
+  if (typeof values.needCallback !== 'boolean') {
+    errors.needCallback = '请选择是否需要回访';
+  } else if (values.needCallback &&
+             (typeof values.contactPhone !== 'string' || !/^1\d{10}$/.test(values.contactPhone.trim()))) {
     errors.contactPhone = '请输入 11 位有效手机号';
   }
   return errors;
@@ -17,7 +20,7 @@ export function toSubmitPayload(values) {
   const payload = {
     title: values.title.trim(),
     description: (values.description ?? '').trim(),
-    needCallback: Boolean(values.needCallback),
+    needCallback: values.needCallback,
     attachments: Array.isArray(values.attachments) ? [...values.attachments] : [],
   };
   if (payload.needCallback) {
@@ -34,7 +37,7 @@ export function createTicketFormController(initialValues, submitFn) {
   function setField(field, value) {
     state.values[field] = value;
     state.dirtyFields.add(field);
-    if (field === 'needCallback' && !value) delete state.errors.contactPhone;
+    if (field === 'needCallback' && value !== true) delete state.errors.contactPhone;
   }
 
   function handleBlur(field) {
