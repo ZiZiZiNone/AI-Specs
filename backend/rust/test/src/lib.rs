@@ -117,8 +117,8 @@ impl MemoryOrderStore {
             if q.desc { ord.reverse() } else { ord }
         });
         let total = matched.len();
-        let start = ((q.page - 1) * q.page_size).min(total);
-        let end = (start + q.page_size).min(total);
+        let start = q.page.saturating_sub(1).saturating_mul(q.page_size).min(total);
+        let end = start + q.page_size.min(total - start);
         Ok(PageResult { items: matched[start..end].to_vec(), page: q.page, page_size: q.page_size, total })
     }
 }
@@ -216,5 +216,24 @@ mod tests {
         let list = svc.list(&ListQuery { user_id: "u1".into(), page: 1, page_size: 20, sort_by: "created_at".into(), desc: false }).expect("list");
         assert_eq!(list.total, 3);
         assert_eq!(svc.store.seq, 3);
+    }
+
+    #[test]
+    fn list_keeps_requested_page_and_returns_no_items_past_end() {
+        let mut svc = OrderService::new(MemoryOrderStore::default());
+        for key in ["a", "b", "c", "d", "e"] {
+            svc.create(&mk("u1", key, ""), 1_763_884_800).expect("seed order");
+        }
+        for (user, page, size, items, total) in [
+            ("u1", 1, 4, 4, 5),
+            ("u1", 2, 4, 1, 5),
+            ("u1", 3, 4, 0, 5),
+            ("u1", usize::MAX / 2 + 2, 4, 0, 5),
+            ("absent", usize::MAX, 100, 0, 0),
+        ] {
+            let q = ListQuery { user_id: user.into(), page, page_size: size, sort_by: "created_at".into(), desc: false };
+            let result = svc.list(&q).expect("list succeeds");
+            assert_eq!((result.page, result.page_size, result.items.len(), result.total), (page, size, items, total));
+        }
     }
 }
