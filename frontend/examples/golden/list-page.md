@@ -143,32 +143,48 @@ async function load(): Promise<void> {
 
 ## 5. 乐观更新与快照回滚
 
-**解决的问题**：快照必须写入前取；失败时反推原值在并发下会回滚成错误值。
+**解决的问题**：同一行连续提交时，只存快照仍不够。若第二次写入成功后第一次才返回失败，第一次的回滚会覆盖第二次的成功状态。
+
+这个示例在请求完成前不接受同一行的下一次修改。界面只禁用待提交行的优先级控件，函数入口也按行拦截重复提交；其他行仍可单独编辑。这里的接口适配层按约定返回 `Result`，包括网络失败，不以抛异常代替失败结果。
 
 来源：`hooks/useTicketActions.ts`
 
 ```typescript
+// 放在 composable 实例内，不在不同页面实例间共享。
+const pendingPriorityIds = reactive(new Set<string>());
+
 async function changePriority(id: string, priority: TicketPriority): Promise<ActionOutcome> {
+  if (pendingPriorityIds.has(id)) {
+    return { isSuccess: false, message: '这条工单正在更新，请等本次提交完成' };
+  }
+
   const index = rows.value.findIndex((row) => row.id === id);
   if (index < 0) return { isSuccess: false, message: '工单已不在当前列表中' };
 
-  const snapshot = rows.value[index].priority;   // 写入前取快照
-  const optimistic = [...rows.value];
-  optimistic[index] = { ...optimistic[index], priority };
-  rows.value = optimistic;
+  const snapshot = rows.value[index].priority;
+  pendingPriorityIds.add(id);
+  try {
+    const optimistic = [...rows.value];
+    optimistic[index] = { ...optimistic[index], priority };
+    rows.value = optimistic;
 
-  const result = await updateTicketPriority(id, priority);
-  if (result.success) return { isSuccess: true, message: '优先级已更新' };
+    const result = await updateTicketPriority(id, priority);
+    if (result.success) return { isSuccess: true, message: '优先级已更新' };
 
-  const rolledBack = [...rows.value];
-  const currentIndex = rolledBack.findIndex((row) => row.id === id);
-  if (currentIndex >= 0) {
-    rolledBack[currentIndex] = { ...rolledBack[currentIndex], priority: snapshot };
-    rows.value = rolledBack;
+    const currentIndex = rows.value.findIndex((row) => row.id === id);
+    if (currentIndex >= 0) {
+      const rolledBack = [...rows.value];
+      rolledBack[currentIndex] = { ...rolledBack[currentIndex], priority: snapshot };
+      rows.value = rolledBack;
+    }
+    return { isSuccess: false, message: result.error.message };
+  } finally {
+    pendingPriorityIds.delete(id);
   }
-  return { isSuccess: false, message: result.error.message };
 }
 ```
+
+验收：同一行首次请求未结束时再次提交，只发送一次请求；另一行可正常提交。首次失败时恢复该行、保留另一行的成功改动，并允许重试。如果失败前该行已离开列表，不把它加回去。
 
 ---
 
