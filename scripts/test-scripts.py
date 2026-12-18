@@ -48,6 +48,31 @@ class ReferenceGatesTest(unittest.TestCase):
         self.assertNotIn("php", result.stdout.lower())
 
 
+    def test_compiled_reference_uses_temporary_output(self):
+        compiled_stacks = {"java": ("javac", "java"), "rust": ("rustc",)}
+        available_stacks = [
+            stack for stack, dependencies in compiled_stacks.items()
+            if all(shutil.which(tool) for tool in dependencies)
+        ]
+        if not available_stacks:
+            self.skipTest("需要 Java 或 Rust 编译工具")
+        for stack in available_stacks:
+            with self.subTest(stack=stack), tempfile.TemporaryDirectory() as tmp:
+                home = Path(tmp) / "not-a-directory"
+                home.touch()
+                # Keep an existing Rustup toolchain locatable when HOME is replaced.
+                rustup_home = os.environ.get("RUSTUP_HOME", str(Path.home() / ".rustup"))
+                result = subprocess.run(
+                    [sys.executable, str(SCRIPTS_DIR / "check-all.py"), "--stack", stack],
+                    env={**os.environ, "HOME": str(home), "USERPROFILE": str(home), "TEMP": tmp, "TMP": tmp, "TMPDIR": tmp,
+                         "RUSTUP_HOME": rustup_home, "PYTHONIOENCODING": "utf-8"},
+                    capture_output=True, encoding="utf-8", check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("1/1 通过，0 失败，0 栈阻塞", result.stdout)
+                self.assertEqual(list(Path(tmp).glob("ai-specs-bin-*")), [])
+
+
     def test_python_reference_requires_an_executed_case(self):
         for name, source, expected in (
             ("empty", "", 1),
