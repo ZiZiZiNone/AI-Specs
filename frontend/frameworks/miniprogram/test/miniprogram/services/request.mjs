@@ -34,7 +34,10 @@ export function createMiniRequestClient({ wxApi, getToken, refreshToken }) {
 
   function ensureRefreshedToken() {
     if (!refreshingPromise) {
-      refreshingPromise = Promise.resolve().then(() => refreshToken()).finally(() => { refreshingPromise = null; });
+      refreshingPromise = Promise.resolve()
+        .then(() => refreshToken())
+        .catch(() => false)
+        .finally(() => { refreshingPromise = null; });
     }
     return refreshingPromise;
   }
