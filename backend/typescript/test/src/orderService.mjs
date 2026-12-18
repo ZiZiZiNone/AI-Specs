@@ -132,6 +132,9 @@ export class OrderService {
     if (sortOrder !== 'asc' && sortOrder !== 'desc') {
       throw new DomainError(40001, 'Unknown sort direction', { field: 'sortOrder' });
     }
+    if (!Number.isSafeInteger(page) || !Number.isSafeInteger(pageSize)) {
+      throw new DomainError(40001, 'Page and page size must be safe integers');
+    }
     const safePage = Math.max(1, page);
     const safeSize = pageSize <= 0 ? DEFAULT_PAGE_SIZE : Math.min(pageSize, MAX_PAGE_SIZE);
     return this.repo.list({ userId, page: safePage, pageSize: safeSize, sortBy, sortOrder });
