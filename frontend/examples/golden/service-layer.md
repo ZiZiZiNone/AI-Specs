@@ -54,7 +54,7 @@ export function fetchTicketDetail(
 ## 2. 超时与外部取消联动
 
 **解决的问题**：只设超时不中断底层请求，超时后请求仍在后台占用连接；
-只接外部 signal 则超时无法生效。二者需合并为一个 signal。
+只接外部 signal 则超时无法生效。二者需合并为一个 signal。 外部取消先发生时立即清除超时计时器，不能因底层稍后才结束就把取消报成超时。若超时先发生，后续外部取消不更改该次请求的中断原因。
 
 来源：`services/httpClient.ts`
 
@@ -72,7 +72,10 @@ function withTimeout(timeoutMs: number, externalSignal?: AbortSignal) {
     controller.abort();
   }, timeoutMs);
 
-  const onExternalAbort = () => controller.abort();
+  const onExternalAbort = () => {
+    clearTimeout(timer);
+    controller.abort();
+  };
   externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
 
   return {

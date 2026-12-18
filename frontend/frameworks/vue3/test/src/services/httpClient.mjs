@@ -26,12 +26,15 @@ export function withTimeout(timeoutMs, externalSignal) {
     return { signal: controller.signal, isTimeout: () => false, dispose: () => {} };
   }
   let timedOut = false;
-  const onExternalAbort = () => controller.abort();
-  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
   }, timeoutMs);
+  const onExternalAbort = () => {
+    clearTimeout(timer);
+    controller.abort();
+  };
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
 
   return {
     signal: controller.signal,
