@@ -256,3 +256,28 @@ test('ticket form honors HTTP and business failures instead of treating a resolv
     assert.equal(form.state.isSubmitting, false);
   }
 });
+
+test('httpClient keeps the first cancellation cause when transport cleanup finishes later', async () => {
+  const results = [];
+  for (const first of ['external', 'timeout']) {
+    const external = new AbortController();
+    let calls = 0;
+    let sawAbort = false;
+    const result = await requestJson({
+      url: '/fixtures/tickets', method: 'POST', signal: external.signal, timeoutMs: 0,
+      fetchImpl(_url, { signal }) {
+        calls += 1;
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            sawAbort = true;
+            if (first === 'timeout') external.abort();
+            setTimeout(() => reject(new Error('transport cleanup completed')), 15);
+          }, { once: true });
+          if (first === 'external') external.abort();
+        });
+      },
+    });
+    results.push([result.error?.kind, calls, sawAbort]);
+  }
+  assert.deepEqual(results, [['CANCELED', 1, true], ['TIMEOUT', 1, true]]);
+});

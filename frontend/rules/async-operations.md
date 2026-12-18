@@ -465,33 +465,7 @@ return { state, list, total, errorMessage, reload: load };
 - 超时必须**真正中断请求**，不能只是不再等待
 - 超时与外部取消须合并为同一个 signal，并可区分二者
 
-**示例**
-来源：`frontend/examples/golden/service-layer.md`「超时与外部取消联动」：合并为一个 signal，isTimeout 区分故障与预期取消。
-
-```typescript
-// ✅ 超时与外部取消联动：合并为一个 signal，isTimeout 用于区分故障与预期取消
-function withTimeout(timeoutMs: number, externalSignal?: AbortSignal) {
-  const controller = new AbortController();
-  let timedOut = false;
-
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, timeoutMs);
-
-  const onExternalAbort = () => controller.abort();
-  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
-
-  return {
-    signal: controller.signal,
-    isTimeout: () => timedOut,
-    dispose: () => {
-      clearTimeout(timer);
-      externalSignal?.removeEventListener('abort', onExternalAbort);
-    },
-  };
-}
-```
+实现和取消先后顺序见 [超时与外部取消联动](../examples/golden/service-layer.md#2-超时与外部取消联动)。
 
 ```typescript
 // ❌ 只设超时不中断：超时后请求仍在后台占用连接，结果回来还可能覆盖新状态
