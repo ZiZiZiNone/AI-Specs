@@ -118,7 +118,7 @@ test('ticketForm clears fixed errors, strips hidden fields, guards blur, and loc
       submitCalls += 1;
       receivedPayload = payload;
       await new Promise((r) => setTimeout(r, 20));
-      return { id: 't-1' };
+      return { ok: true, data: { id: 't-1' } };
     },
   );
 
@@ -220,4 +220,39 @@ test('useRequestGuard invalidates the old request before notifying abort listene
   assert.equal(newest.signal.aborted, false);
   guard.abortAll();
   assert.equal(newest.signal.aborted, true);
+});
+
+test('ticket form honors HTTP and business failures instead of treating a resolved result as success', async () => {
+  for (const scenario of [
+    { status: 503, body: { code: 7, message: '暂时无法保存' }, kind: 'HTTP_ERROR' },
+    { status: 200, body: { code: 'TITLE_TAKEN', message: '工单标题已存在' }, kind: 'BIZ_ERROR' },
+  ]) {
+    const responses = [scenario, { status: 201, body: { code: 0, data: { id: 't-2' } } }];
+    const form = createTicketFormController(
+      { title: '待保存工单', description: '该内容应在失败后保留', needCallback: false, attachments: [] },
+      (payload) => requestJson({
+        method: 'POST', url: '/fixtures/tickets', body: JSON.stringify(payload),
+        async fetchImpl() {
+          const response = responses.shift();
+          if (!response) throw new Error('unexpected duplicate request');
+          return new Response(JSON.stringify(response.body), { status: response.status });
+        },
+      }),
+    );
+
+    const first = await form.submit();
+    assert.equal(first.ok, false);
+    assert.deepEqual(first.error, {
+      kind: scenario.kind, status: scenario.status, code: scenario.body.code, message: scenario.body.message,
+    });
+    assert.equal(responses.length, 1, 'the failed write must not be sent twice');
+    assert.equal(form.state.isSubmitting, false);
+    assert.equal(form.state.values.description, '该内容应在失败后保留');
+
+    const second = await form.submit();
+    assert.equal(second.ok, true);
+    assert.deepEqual(second.data, { id: 't-2' });
+    assert.equal(responses.length, 0);
+    assert.equal(form.state.isSubmitting, false);
+  }
 });
