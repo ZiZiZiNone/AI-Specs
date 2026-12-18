@@ -98,6 +98,15 @@ ORDER BY o.id;
 
 用目标数据库执行查询，核对开始点、紧邻结束前、恰好结束、连续两窗口无重叠且并集不漏、无数据，以及业务允许的时间精度。若提供本地日界，另验夏令时变化日。见 [PostgreSQL 比较运算](https://www.postgresql.org/docs/17/functions-comparison.html) 与 [SQLite BETWEEN](https://sqlite.org/lang_expr.html#the_between_operator)。
 
+## 报表比例保留小数，区分零和无分母
+
+当报表要求显示小数比例（例如已完成件数 ÷ 总件数），不要先用两个整数做除法再转类型。先转换一个操作数，再做除法：
+
+- PostgreSQL：`CAST(done AS numeric) / NULLIF(total, 0)`。若要固定小数位，按业务规则在输出时舍入。
+- SQLite：近似比例可用 `CAST(done AS REAL) / NULLIF(total, 0)`。`CAST(done AS NUMERIC)` 可能仍保留整数，不能靠它避免整除。若业务要求精确，保留分子和分母，用已核实的十进制计算规则求值；不要把易维护的近似比例写法用于精确结算。
+
+此例约定分母为零或未知时比例不可计算，返回 `NULL`。不能把它和「分母为正、已完成件数为零」混成同一个 0；若产品明确规定替代值，再在接口或展示边界统一转换。验收从实际报表查询核对部分完成（如 1/3）、全部完成、真实的零、分母为零及分母未知。参考 [PostgreSQL 算术运算](https://www.postgresql.org/docs/17/functions-math.html)、[PostgreSQL NULLIF](https://www.postgresql.org/docs/17/functions-conditional.html) 和 [SQLite 运算与类型转换](https://www.sqlite.org/lang_expr.html)。
+
 ## 正例指针
 
 - `backend/examples/golden/service-slice.md`「3. 仓储收敛查询实现」：查询组装收敛在数据层，业务层只传过滤结构。
