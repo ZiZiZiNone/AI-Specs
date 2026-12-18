@@ -29,7 +29,8 @@ class OrderService:
 
     def create(self, data: OrderInput) -> OrderRecord:
         if (not data.user_id.strip() or not data.item_id.strip() or
-                not data.idempotency_key.strip() or data.quantity <= 0 or data.unit_price_cents <= 0):
+                not data.idempotency_key.strip() or type(data.quantity) is not int or
+                type(data.unit_price_cents) is not int or data.quantity <= 0 or data.unit_price_cents <= 0):
             raise InvalidInputError("Invalid order parameters")
         now_ts = self._clock()
         total_cents = data.quantity * data.unit_price_cents
