@@ -35,5 +35,11 @@
 
 用目标 Java 启动独立进程，至少在英语和土耳其语默认地区（如 `-Duser.language=tr`）运行相同入口，核对大小写混用的合法标记、未知值、空值，以及合同只允许 ASCII 时的非 ASCII 输入。见 [Java String.toLowerCase](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html#toLowerCase())。
 
+## 只有缺值才执行后备操作
+
+`Optional` 已有值时，若要避免读取文件、查询或重新计算等后备动作，用 `value.orElseGet(() -> loadFallback())`。调用 `value.orElse(loadFallback())` 会先求参数值，即使已有结果也会执行后备动作；后备读取失败甚至会让本来可以成功的路径报错。已有常量或已计算好的默认值仍可用 `orElse(defaultValue)`。非空的空字符串如属于合法值，不为触发回退而改成 `Optional.empty()`。
+
+验收走实际读取入口，核对有值时后备调用零次，缺值时执行一次，并分别测后备资源正常和不可用。只有缺值分支需要后备资源；其失败按业务合同处理，不悄悄吞掉。参见 [Java Optional.orElseGet](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Optional.html#orElseGet(java.util.function.Supplier))。
+
 ## 检查清单
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
