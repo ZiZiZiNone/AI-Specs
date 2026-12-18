@@ -65,3 +65,26 @@ test('Node/TS order service rejects unsupported sort directions instead of defau
       (error) => error instanceof DomainError && error.errorCode === 40001);
   }
 });
+
+test('Node/TS order list rejects invalid paging inputs while retaining integer defaults and bounds', () => {
+  const store = new MemoryOrderStore();
+  const svc = new OrderService(store, store, () => 1763884800);
+  for (const itemId of ['a', 'b', 'c', 'd', 'e']) {
+    svc.create({ userId: 'u1', itemId, quantity: 1, unitPriceCents: 100, idempotencyKey: itemId });
+  }
+
+  const controls = /** @type {Array<[{ page?: number, pageSize?: number }, number[]]>} */ ([
+    [{}, [1, 20, 5]], [{ page: 2, pageSize: 2 }, [2, 2, 2]],
+    [{ page: 0, pageSize: 0 }, [1, 20, 5]], [{ pageSize: 101 }, [1, 100, 5]],
+  ]);
+  for (const [query, expected] of controls) {
+    const result = svc.list(query);
+    assert.deepEqual([result.page.page, result.page.pageSize, result.items.length], expected);
+  }
+  for (const field of ['page', 'pageSize']) {
+    for (const invalid of [true, false, 1.25, '2', null, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+      assert.throws(() => svc.list({ [field]: invalid }),
+        (error) => error instanceof DomainError && error.errorCode === 40001);
+    }
+  }
+});
