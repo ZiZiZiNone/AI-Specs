@@ -210,3 +210,52 @@ func TestOrderList_ReturnsEmptyForUnreachablePage(t *testing.T) {
 		})
 	}
 }
+
+func TestTransact_CancelBeforeCommitDiscardsStagedOrderAndKey(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		cancelBeforeCommit bool
+	}{
+		{"cancel-before-commit", true},
+		{"cancel-after-commit", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := dao.NewMemOrderStore()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			now := time.Date(2026, 12, 18, 8, 0, 0, 0, time.UTC)
+			order := model.Order{
+				UserID: "shop", ItemID: "notebook", IdempotencyKey: "draft",
+				Quantity: 1, UnitPriceCents: 250, TotalCents: 250,
+				CreatedAt: now, IdemExpiresAt: now.Add(time.Hour),
+			}
+			err := store.Transact(ctx, func(inner context.Context) error {
+				if err := store.Insert(inner, &order); err != nil {
+					return err
+				}
+				if tc.cancelBeforeCommit {
+					cancel()
+				}
+				return nil
+			})
+			cancel()
+			svc := logic.NewOrderLogic(store, store, nil, func() time.Time { return now })
+			list, listErr := svc.List(context.Background(), api.ListOrdersRequest{UserID: "shop"})
+			record, keyErr := store.FindByIdempotencyKey(context.Background(), "shop", "draft", now)
+			if listErr != nil {
+				t.Fatalf("read after transaction: %v", listErr)
+			}
+			if tc.cancelBeforeCommit {
+				if !errors.Is(err, context.Canceled) || len(list.Items) != 0 || !errors.Is(keyErr, model.ErrNotFound) || store.Rollbacks != 1 {
+					t.Fatalf("canceled before commit: err=%v items=%d keyErr=%v rollbacks=%d", err, len(list.Items), keyErr, store.Rollbacks)
+				}
+				req := api.CreateOrderRequest{UserID: "shop", ItemID: "notebook", IdempotencyKey: "draft", Quantity: 1, UnitPriceCents: 250}
+				if _, retryErr := svc.Create(context.Background(), req); retryErr != nil {
+					t.Fatalf("canceled transaction must not leave a key behind: %v", retryErr)
+				}
+			} else if err != nil || len(list.Items) != 1 || keyErr != nil || record.ID != order.ID || store.Rollbacks != 0 {
+				t.Fatalf("canceled after commit: err=%v items=%d keyErr=%v rollbacks=%d", err, len(list.Items), keyErr, store.Rollbacks)
+			}
+		})
+	}
+}
