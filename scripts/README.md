@@ -13,3 +13,5 @@
 - `scripts/pre-commit.sh`：可直接挂载到 `.git/hooks/pre-commit` 的本地提交门禁脚本
 - `scripts/check-dogfood.py`：狗食原则自检（FE-005 禁墓碑注释、参考代码单函数 ≤50 行 / 参数 ≤4 个、全库 100% 路径基准覆盖）
 - `scripts/node-alias-loader.mjs`：零依赖 Node.js 18+ `@/` 别名解析器（供前端参考切片测试使用）
+
+TypeScript、Vue 3、React 和小程序的参考测试至少要有一个未跳过且通过的用例。空文件、全部跳过、待实现用例，或只有子用例均未运行的分组，都不能通过；原生测试失败也仍会阻塞。

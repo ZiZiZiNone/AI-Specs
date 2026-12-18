@@ -2,6 +2,7 @@
 """规范门禁脚本自身的单元测试套件（零外部依赖 unittest）。"""
 import importlib.util
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -77,6 +78,29 @@ class ReferenceGatesTest(unittest.TestCase):
                 self.assertNotIn("php", result.stdout.lower())
                 if name in ("empty", "only-skipped", "skipped-subtests"):
                     self.assertIn("没有实际执行", result.stderr)
+
+
+    @unittest.skipUnless(shutil.which("node"), "需要 Node.js 实跑参考测试报告器")
+    def test_node_reference_requires_a_passing_leaf_case(self):
+        reporter = (SCRIPTS_DIR / "node-reference-reporter.mjs").as_uri()
+        for name, source, expected in (
+            ("empty", "", 1),
+            ("skip", "test.skip('skip', () => {});", 1),
+            ("todo", "test.todo('todo');", 1),
+            ("group", "test('group', async t => { await t.test('child', {skip: true}, () => {}); });", 1),
+            ("mixed", "test('group', async t => { await t.test('yes', () => {}); await t.test('skip', {skip: true}, () => {}); });", 0),
+            ("later-sibling", "test('group', async t => { await t.test('skip', {skip: true}, () => {}); }); test('yes', () => {});", 0),
+            ("failure", "test('pass', () => {}); test('fail', () => { throw new Error('fixture'); });", 1),
+        ):
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as tmp:
+                suite = Path(tmp) / "fixture.mjs"
+                suite.write_text("import { test } from 'node:test';\n" + source, encoding="utf-8")
+                result = subprocess.run(
+                    ["node", "--test", "--test-reporter", reporter, str(suite)],
+                    capture_output=True, encoding="utf-8", check=False,
+                )
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                self.assertEqual("没有实际执行" in result.stdout, name in {"empty", "skip", "todo", "group"})
 
 
 class GovernanceScriptsTest(unittest.TestCase):
