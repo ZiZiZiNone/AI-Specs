@@ -6,6 +6,8 @@
 
 示例订单的数量和分单位单价只接受正的内建 `int`，不接受布尔值、浮点数或数字字符串；这些值在写入前按参数错误拒绝。纯内存示例不设置 64 位上限。对接固定宽度数据库或较窄的接口时，应按该边界校验结果。参见 [Python 内建数值类型](https://docs.python.org/3/library/stdtypes.html#numeric-types-int-float-complex)。
 
+列表排序方向只接受 `asc`（升序）或 `desc`（降序）。省略排序方向时才默认升序；传入空串或其他值会返回参数错误 `40001`。
+
 ## 运行验证命令
 ```bash
 python3 -m unittest discover -s backend/python/test/tests -v
