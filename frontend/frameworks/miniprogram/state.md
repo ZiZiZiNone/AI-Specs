@@ -9,21 +9,11 @@ data 归属到小程序实现的映射、setData 语义、页面间传参与全�
 
 以下三条是小程序自身语义，成立理由写在原处，便于复核。
 
-### 异步合并：setData 后立即读 data 拿到的是旧值
+### 逻辑数据与页面显示分别核对
 
-`setData` 把数据变更发往渲染层是异步过程，调用后同步读取 `this.data`
-得到的是调用前的值。依赖新值做后续判定时，用 `setData` 回调或先算好再写。
+`setData` 会更新对应的 `this.data` 并把更新提交给视图层，不能写成“调用后立即读取一定得到旧值”。直接改逻辑对象不等于向视图提交更新；算下一页时先得到目标页码，若验收的是页面显示，要检查实际视图。参见[微信小程序官方类型声明中的 setData 说明](https://github.com/wechat-miniprogram/api-typings/blob/master/types/wx/lib.wx.component.d.ts)。
 
-```typescript
-// ❌ 读到的是旧 list，翻页条件永远错一位
-this.setData({ page: this.data.page + 1 })
-this.loadList(this.data.page)
-
-// ✅ 先算后写，判定用算好的值
-const nextPage = this.data.page + 1
-this.setData({ page: nextPage })
-this.loadList(nextPage)
-```
+切换筛选条件时，清空旧分页并提交完整空列表与初始页码。平常加载下一页只写该页路径；覆盖第一格不能删除旧查询剩余的第二格及后续页。验收先加载旧条件两页，再切到只有一页的新条件，检查清空后和新请求成功后的页面状态；原请求迟到也不能把旧列表写回。
 
 ### 默认整体替换，路径更新为例外（已定 2026-09-03）
 
