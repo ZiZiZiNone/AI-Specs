@@ -113,3 +113,41 @@ func TestTransact_PanicTriggersRollback(t *testing.T) {
 		panic("boom")
 	})
 }
+
+func TestOrderCreate_RejectsOutOfRangeTotalBeforeWrite(t *testing.T) {
+	store := dao.NewMemOrderStore()
+	ctrl := controller.NewOrderController(logic.NewOrderLogic(store, store, nil, nil))
+	ctx := context.Background()
+	const limit = int64(1<<63 - 1)
+	for _, tc := range []struct {
+		key      string
+		quantity int
+		price    int64
+		want     int64
+		rejected bool
+	}{
+		{"normal", 2, 25, 50, false},
+		{"exact", 1, limit, limit, false},
+		{"near", 2, limit / 2, limit - 1, false},
+		{"large-2", 2, limit/2 + 1, 0, true},
+		{"large-3", 3, limit/3 + 1, 0, true},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			res, err := ctrl.Create(ctx, api.CreateOrderRequest{
+				UserID: "u1", ItemID: "sku-1", Quantity: tc.quantity,
+				UnitPriceCents: tc.price, IdempotencyKey: tc.key,
+			})
+			if tc.rejected {
+				if !errors.Is(err, model.ErrInvalidInput) {
+					t.Fatalf("want invalid input, got total=%v err=%v", res.TotalCents, err)
+				}
+			} else if err != nil || res.TotalCents != tc.want {
+				t.Fatalf("want total=%v, got total=%v err=%v", tc.want, res.TotalCents, err)
+			}
+		})
+	}
+	list, err := ctrl.List(ctx, api.ListOrdersRequest{UserID: "u1"})
+	if err != nil || list.Page.Total != 3 {
+		t.Fatalf("want exactly three stored orders, got total=%d err=%v", list.Page.Total, err)
+	}
+}

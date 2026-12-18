@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -45,7 +46,7 @@ func validateCreateReq(req api.CreateOrderRequest) error {
 	return nil
 }
 
-func (l *OrderLogic) createWithinTx(txCtx context.Context, req api.CreateOrderRequest, now time.Time) (model.Order, error) {
+func (l *OrderLogic) createWithinTx(txCtx context.Context, req api.CreateOrderRequest, totalCents int64, now time.Time) (model.Order, error) {
 	payloadHash := model.ComputePayloadHash(model.PayloadInput{
 		UserID: req.UserID, ItemID: req.ItemID, Quantity: req.Quantity,
 		UnitPriceCents: req.UnitPriceCents, CouponCode: req.CouponCode,
@@ -66,7 +67,7 @@ func (l *OrderLogic) createWithinTx(txCtx context.Context, req api.CreateOrderRe
 
 	ord := &model.Order{
 		UserID: req.UserID, ItemID: req.ItemID, Quantity: req.Quantity,
-		UnitPriceCents: req.UnitPriceCents, TotalCents: int64(req.Quantity) * req.UnitPriceCents,
+		UnitPriceCents: req.UnitPriceCents, TotalCents: totalCents,
 		CouponCode: req.CouponCode, Status: "created", IdempotencyKey: req.IdempotencyKey,
 		PayloadHash: payloadHash, IdemExpiresAt: now.Add(l.ttl), CreatedAt: now,
 	}
@@ -80,10 +81,15 @@ func (l *OrderLogic) Create(ctx context.Context, req api.CreateOrderRequest) (ap
 	if err := validateCreateReq(req); err != nil {
 		return api.OrderResponse{}, err
 	}
+	quantity := int64(req.Quantity)
+	if req.UnitPriceCents > math.MaxInt64/quantity {
+		return api.OrderResponse{}, fmt.Errorf("order total exceeds integer range: %w", model.ErrInvalidInput)
+	}
+	totalCents := quantity * req.UnitPriceCents
 	now := l.nowFn().UTC()
 	var result model.Order
 	err := l.tx.Transact(ctx, func(txCtx context.Context) error {
-		ord, txErr := l.createWithinTx(txCtx, req, now)
+		ord, txErr := l.createWithinTx(txCtx, req, totalCents, now)
 		if txErr != nil {
 			return txErr
 		}

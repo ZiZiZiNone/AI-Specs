@@ -82,12 +82,15 @@ impl MemoryOrderStore {
         if self.find_by_key(&input.user_id, &input.idempotency_key, now_ts).is_some() {
             return Err(DomainError::Conflict("duplicate idempotency key"));
         }
+        let total_cents = i64::from(input.quantity)
+            .checked_mul(input.unit_price_cents)
+            .ok_or(DomainError::InvalidInput("order total exceeds integer range"))?;
         self.seq += 1;
         let rec = OrderRecord {
             seq: self.seq,
             id: format!("ord-{}", self.seq),
             user_id: input.user_id.clone(),
-            total_cents: i64::from(input.quantity) * input.unit_price_cents,
+            total_cents,
             payload_hash: input.payload_hash(),
             idem_expires_at: now_ts + DEFAULT_TTL_SEC,
         };
@@ -188,5 +191,30 @@ mod tests {
         let list = svc.list(&ListQuery { user_id: "u1".into(), page: 1, page_size: 500, sort_by: "created_at".into(), desc: false }).expect("list ok");
         assert_eq!(list.page_size, MAX_PAGE_SIZE);
         assert_eq!(svc.list(&ListQuery { user_id: "u1".into(), page: 1, page_size: 20, sort_by: "evil".into(), desc: false }).err(), Some(DomainError::InvalidInput("unknown sort field")));
+    }
+
+    #[test]
+    fn out_of_range_totals_are_rejected_without_storing_or_advancing_sequence() {
+        let mut svc = OrderService::new(MemoryOrderStore::default());
+        let now = 1_763_884_800;
+        for (key, quantity, unit_price, expected) in [
+            ("normal", 2, 25, Some(50)),
+            ("exact", 1, i64::MAX, Some(i64::MAX)),
+            ("near", 2, i64::MAX / 2, Some(i64::MAX - 1)),
+            ("large-2", 2, i64::MAX / 2 + 1, None),
+            ("large-3", 3, i64::MAX / 3 + 1, None),
+        ] {
+            let mut input = mk("u1", key, "");
+            input.quantity = quantity;
+            input.unit_price_cents = unit_price;
+            let result = svc.create(&input, now);
+            match expected {
+                Some(total) => assert_eq!(result.expect("valid total").total_cents, total),
+                None => assert_eq!(result.err(), Some(DomainError::InvalidInput("order total exceeds integer range"))),
+            }
+        }
+        let list = svc.list(&ListQuery { user_id: "u1".into(), page: 1, page_size: 20, sort_by: "created_at".into(), desc: false }).expect("list");
+        assert_eq!(list.total, 3);
+        assert_eq!(svc.store.seq, 3);
     }
 }
