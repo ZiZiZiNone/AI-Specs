@@ -92,8 +92,15 @@ public final class OrderSliceTest {
         }
 
         OrderRecord create(OrderInput in) {
-            if (in.userId().isBlank() || in.itemId().isBlank() || in.idempotencyKey().isBlank() || in.quantity() <= 0) {
+            if (in.userId().isBlank() || in.itemId().isBlank() || in.idempotencyKey().isBlank() ||
+                in.quantity() <= 0 || in.unitPriceCents() <= 0) {
                 throw new DomainException(40001, "Invalid input");
+            }
+            long totalCents;
+            try {
+                totalCents = Math.multiplyExact((long) in.quantity(), in.unitPriceCents());
+            } catch (ArithmeticException overflow) {
+                throw new DomainException(40001, "Order total exceeds integer range");
             }
             long now = clock.getAsLong();
             OrderRecord existing = store.findByKey(in.userId(), in.idempotencyKey(), now);
@@ -103,7 +110,7 @@ public final class OrderSliceTest {
                 }
                 return existing;
             }
-            return store.insert(in, in.quantity() * in.unitPriceCents(), now, TTL_SEC);
+            return store.insert(in, totalCents, now, TTL_SEC);
         }
 
         PageResult list(ListQuery q) {
@@ -115,6 +122,36 @@ public final class OrderSliceTest {
 
     private static void assertTrue(boolean cond, String msg) {
         if (!cond) throw new AssertionError("FAIL: " + msg);
+    }
+
+    private static void verifyExactTotals() {
+        long now = 1763884800L;
+        MemoryOrderStore store = new MemoryOrderStore();
+        OrderService svc = new OrderService(store, () -> now);
+        record Case(String key, int quantity, long price, Long expected) {}
+        List<Case> cases = List.of(
+            new Case("normal", 2, 25, 50L),
+            new Case("upper", 1, Long.MAX_VALUE, Long.MAX_VALUE),
+            new Case("near", 2, Long.MAX_VALUE / 2, Long.MAX_VALUE - 1),
+            new Case("zero", 1, 0, null),
+            new Case("negative", 1, -25, null),
+            new Case("overflow-2", 2, Long.MAX_VALUE / 2 + 1, null),
+            new Case("overflow-3", 3, Long.MAX_VALUE / 3 + 1, null)
+        );
+        List<String> wrong = new ArrayList<>();
+        for (Case value : cases) {
+            OrderInput input = new OrderInput("u1", "sku", value.quantity(), value.price(), value.key(), "");
+            try {
+                long total = svc.create(input).totalCents();
+                if (value.expected() == null || total != value.expected()) wrong.add(value.key() + ": total=" + total);
+            } catch (DomainException error) {
+                if (value.expected() != null || error.errorCode != 40001 ||
+                    store.findByKey("u1", value.key(), now) != null) wrong.add(value.key() + ": invalid rejection");
+            }
+        }
+        PageResult list = svc.list(new ListQuery("u1", 1, 20, "created_at", "asc"));
+        if (list.page().total() != 3) wrong.add("stored=" + list.page().total());
+        assertTrue(wrong.isEmpty(), "exact totals: " + wrong);
     }
 
     public static void main(String[] args) {
@@ -140,6 +177,7 @@ public final class OrderSliceTest {
 
         PageResult page = svc.list(new ListQuery("u1", 1, 500, "created_at", "asc"));
         assertTrue(page.page().pageSize() == 100, "pageSize > 100 clamps to 100");
-        System.out.println("Java tests passed=5 failed=0");
+        verifyExactTotals();
+        System.out.println("Java tests passed=6 failed=0");
     }
 }
