@@ -43,6 +43,8 @@ class OrderService:
             return self._repo.insert(data, total_cents, now_ts, DEFAULT_IDEMPOTENCY_TTL)
 
     def list_orders(self, query: ListOrdersQuery) -> dict[str, object]:
+        if query.sort_order not in ("asc", "desc"):
+            raise InvalidInputError("Unknown sort direction", {"field": "sortOrder"})
         safe_page = max(1, query.page)
         safe_size = DEFAULT_PAGE_SIZE if query.page_size <= 0 else min(query.page_size, MAX_PAGE_SIZE)
         return self._repo.list_orders(ListOrdersQuery(

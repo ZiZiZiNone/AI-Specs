@@ -70,6 +70,26 @@ class OrderServiceTest(unittest.TestCase):
         with self.assertRaises(InvalidInputError):
             svc.list_orders(ListOrdersQuery(user_id="u1", sort_by="drop_table"))
 
+    def test_list_defaults_only_when_sort_direction_is_omitted(self) -> None:
+        store = MemoryOrderStore()
+        svc = OrderService(store, store)
+        svc.create(OrderInput("u1", "first", 1, 200, "k1"))
+        svc.create(OrderInput("u1", "second", 1, 100, "k2"))
+
+        for field, ascending in (("created_at", ["first", "second"]), ("total_cents", ["second", "first"])):
+            for query, expected in (
+                (ListOrdersQuery(sort_by=field), ascending),
+                (ListOrdersQuery(sort_by=field, sort_order="asc"), ascending),
+                (ListOrdersQuery(sort_by=field, sort_order="desc"), ascending[::-1]),
+            ):
+                with self.subTest(query=query):
+                    self.assertEqual([item.item_id for item in svc.list_orders(query)["items"]], expected)
+            for invalid in ("", "descending", "ASC", " desc ", 1):
+                with self.subTest(field=field, invalid=invalid):
+                    with self.assertRaises(InvalidInputError) as rejected:
+                        svc.list_orders(ListOrdersQuery(sort_by=field, sort_order=cast(str, invalid)))
+                    self.assertEqual(rejected.exception.error_code, 40001)
+
     def test_nested_transaction_rejected_and_rollback_counted(self) -> None:
         store = MemoryOrderStore()
         with self.assertRaises(NestedTransactionError):
