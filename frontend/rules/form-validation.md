@@ -242,14 +242,18 @@ if (!result.success) {
 { pattern: /^https?:\/\/.+/, message: '请输入正确的网址' }
 ```
 
-### 长度验证
-```typescript
-{ min: 6, max: 20, message: '长度为6-20个字符' }
+### 长度验证：先约定计数单位
 
-// 判定标准
-- 字符串：按字符数（不是字节数）
-- 数组：按元素个数
-```
+字符串的「字符」不是统一单位。例如 `👩‍💻` 通常显示为 1 个可见字符，包含 3 个 Unicode 码点、5 个 UTF-16 代码单元和 11 个 UTF-8 字节。数组按元素个数计数。
+
+| 字段约定 | JavaScript 中怎么数 |
+| --- | --- |
+| 用户看到的字符（字素簇） | 用 [`Intl.Segmenter`](https://tc39.es/ecma402/#sec-intl.segmenter) 的 `granularity: 'grapheme'`；分开计数提示和提交校验时复用同一个函数 |
+| Unicode 码点 | 用字符串迭代器，例如 `[...value].length`；它不合并组合重音或相连的表情 |
+| UTF-16 代码单元 | 用 `value.length`；不要把它当可见字符数或字节数 |
+| UTF-8 字节 | 用 [`TextEncoder`](https://encoding.spec.whatwg.org/#interface-textencoder) 编码后读 `byteLength`；只在接口确实按 UTF-8 字节限制时使用 |
+
+字段同时有可见字符上限和接口字节上限时分别检查，并提示是哪项超限。不能用原生 `maxlength` 代替可见字符或 UTF-8 字节校验。先确认目标端支持所用的分段能力；不支持时不要悄悄切换计数单位。用同一组合成样例核对计数提示、提交及服务端约定：至少包含 ASCII、中文、单个表情、组合重音、连接表情、恰好到上限和超出上限。
 
 ### 范围验证
 ```typescript
