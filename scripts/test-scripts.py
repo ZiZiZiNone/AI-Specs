@@ -51,6 +51,12 @@ class ReferenceGatesTest(unittest.TestCase):
         for name, source, expected in (
             ("empty", "", 1),
             ("only-skipped", "@unittest.skip('fixture')\n    def test_one(self): self.fail()\n", 1),
+            ("skipped-subtests", "def test_one(self):\n        for value in (1, 2):\n"
+             "            with self.subTest(value=value): self.skipTest('fixture')\n", 1),
+            ("mixed-subtests", "def test_one(self):\n        for value in (1, 2):\n"
+             "            with self.subTest(value=value):\n"
+             "                if value == 1: self.skipTest('fixture')\n"
+             "                self.assertEqual(value, 2)\n", 0),
             ("one-pass", "def test_one(self): self.assertEqual(2 + 2, 4)\n", 0),
             ("one-fail", "def test_one(self): self.fail('fixture')\n", 1),
         ):
@@ -69,7 +75,7 @@ class ReferenceGatesTest(unittest.TestCase):
                 self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
                 self.assertEqual("[PASS] Python" in result.stdout, expected == 0)
                 self.assertNotIn("php", result.stdout.lower())
-                if name in ("empty", "only-skipped"):
+                if name in ("empty", "only-skipped", "skipped-subtests"):
                     self.assertIn("没有实际执行", result.stderr)
 
 
