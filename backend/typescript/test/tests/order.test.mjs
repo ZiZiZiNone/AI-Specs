@@ -47,3 +47,21 @@ test('Node/TS order service accepts exact positive cents and rejects invalid amo
   assert.equal(store.seq, 2);
   assert.equal(store.rollbacks, 0);
 });
+
+test('Node/TS order service rejects unsupported sort directions instead of defaulting to ascending', () => {
+  const store = new MemoryOrderStore();
+  const svc = new OrderService(store, store, () => 1763884800);
+  for (const [itemId, unitPriceCents] of /** @type {Array<[string, number]>} */ ([['a', 400], ['b', 100], ['c', 100]])) {
+    svc.create({ userId: 'u1', itemId, quantity: 1, unitPriceCents, idempotencyKey: itemId });
+  }
+  const query = { userId: 'u1', sortBy: 'total_cents', pageSize: 1 };
+  for (const [sortOrder, first] of [[undefined, 'b'], ['asc', 'b'], ['desc', 'a']]) {
+    const result = svc.list({ ...query, sortOrder });
+    assert.deepEqual(result.items.map((o) => o.itemId), [first]);
+    assert.equal(result.page.total, 3);
+  }
+  for (const sortOrder of ['', 'descending', 'ASC', ' desc ']) {
+    assert.throws(() => svc.list({ ...query, sortOrder }),
+      (error) => error instanceof DomainError && error.errorCode === 40001);
+  }
+});
