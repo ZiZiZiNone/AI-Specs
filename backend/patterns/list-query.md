@@ -90,6 +90,12 @@ ORDER BY o.id;
 
 用目标数据库验收最终查询：同一订单两笔相同金额、多个发货记录时，笔数、独立求和和发货次数均正确；另测订单没有任何明细、只有不合格付款、仅有一侧明细。不要把样例正确当作大数据量性能证据。行为参考：[PostgreSQL 表表达式](https://www.postgresql.org/docs/17/queries-table-expressions.html)、[SQLite 聚合函数](https://sqlite.org/lang_aggfunc.html)。
 
+## 合并多来源明细前明确哪些行算同一笔
+
+来源覆盖不同事件、每条真实记录都必须计入时，用 `UNION ALL` 合并明细，再统计条数或金额。不要用 `UNION` 误去重：它比较的是查询输出的整行，而非业务身份。例如只选金额时，不同订单里两笔同额付款会被合成一行。
+
+若来源可能覆盖同一事件，先定义可跨来源识别的业务键，再明确相同键但字段不一致时如何处理。不能靠 `UNION` 假装已按业务键去重，也不能不检查重叠就直接汇总 `UNION ALL`。用目标数据库核对两笔同额但独立的事件、同一事件跨来源重复、冲突和空来源；需要顺序时另写最终 `ORDER BY`。参见 [PostgreSQL 集合运算](https://www.postgresql.org/docs/17/queries-union.html) 和 [SQLite 复合查询](https://sqlite.org/lang_select.html#compound_select_statements)。
+
 ## 相邻统计窗口不重复计入边界
 
 当到达边界的记录应归入下一段（例如逐日报表），查询采用开始含、结束不含：`occurred_at >= :start AND occurred_at < :end`，占位符按驱动绑定。相邻窗口使用同一个边界值作为上一段结束和下一段开始；`BETWEEN` 包含两端，会在两个窗口都计入恰好落在边界的记录。不要把结束时间改成「减一毫秒」；列和参数的精度不同时可能漏数据。
