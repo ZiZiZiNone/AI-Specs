@@ -89,7 +89,7 @@ def main() -> int:
         steps.append(("前端导入路径校验 (react/test)", [py, str(root / "scripts/check-import-path.py"), str(root / "frontend/frameworks/react/test")], None))
 
     if "python" in selected:
-        steps.append(("Python 后端参考切片测试", [py, "-m", "unittest", "discover", "-s", str(root / "backend/python/test/tests"), "-v"], None))
+        steps.append(("Python 后端参考切片测试", [py, str(Path(__file__).with_name("check-python-reference.py")), str(root / "backend/python/test/tests")], None))
 
     tsc_bin = shutil.which("tsc")
     if tsc_bin:

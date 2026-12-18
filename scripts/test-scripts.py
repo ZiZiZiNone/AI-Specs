@@ -47,6 +47,38 @@ class ReferenceGatesTest(unittest.TestCase):
         self.assertNotIn("php", result.stdout.lower())
 
 
+    def test_python_reference_requires_an_executed_case(self):
+        for name, source, expected in (
+            ("empty", "", 1),
+            ("only-skipped", "@unittest.skip('fixture')\n    def test_one(self): self.fail()\n", 1),
+            ("skipped-subtests", "def test_one(self):\n        for value in (1, 2):\n"
+             "            with self.subTest(value=value): self.skipTest('fixture')\n", 1),
+            ("mixed-subtests", "def test_one(self):\n        for value in (1, 2):\n"
+             "            with self.subTest(value=value):\n"
+             "                if value == 1: self.skipTest('fixture')\n"
+             "                self.assertEqual(value, 2)\n", 0),
+            ("one-pass", "def test_one(self): self.assertEqual(2 + 2, 4)\n", 0),
+            ("one-fail", "def test_one(self): self.fail('fixture')\n", 1),
+        ):
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as tmp:
+                tests = Path(tmp) / "backend/python/test/tests"
+                tests.mkdir(parents=True)
+                if source:
+                    (tests / "test_fixture.py").write_text(
+                        "import unittest\nclass Fixture(unittest.TestCase):\n    " + source,
+                        encoding="utf-8",
+                    )
+                result = subprocess.run(
+                    [sys.executable, str(SCRIPTS_DIR / "check-all.py"), tmp, "--stack", "python"],
+                    capture_output=True, encoding="utf-8", check=False,
+                )
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                self.assertEqual("[PASS] Python" in result.stdout, expected == 0)
+                self.assertNotIn("php", result.stdout.lower())
+                if name in ("empty", "only-skipped", "skipped-subtests"):
+                    self.assertIn("没有实际执行", result.stderr)
+
+
 class GovernanceScriptsTest(unittest.TestCase):
     def test_citations_catches_fake_id_broken_link_and_bad_section(self):
         with tempfile.TemporaryDirectory() as tmp:
