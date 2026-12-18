@@ -45,6 +45,8 @@ class OrderService:
     def list_orders(self, query: ListOrdersQuery) -> dict[str, object]:
         if query.sort_order not in ("asc", "desc"):
             raise InvalidInputError("Unknown sort direction", {"field": "sortOrder"})
+        if type(query.page) is not int or type(query.page_size) is not int:
+            raise InvalidInputError("Page and page size must be integers")
         safe_page = max(1, query.page)
         safe_size = DEFAULT_PAGE_SIZE if query.page_size <= 0 else min(query.page_size, MAX_PAGE_SIZE)
         return self._repo.list_orders(ListOrdersQuery(
