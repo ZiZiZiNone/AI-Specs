@@ -29,5 +29,11 @@
 
 验收实际从消费者走一遍新增或重排，并核对来源列表未变化；覆盖空列表、单项及有重复项的列表。参见 [Java Stream.toList](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Stream.html#toList()) 和 [Collectors.toCollection](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Collectors.html#toCollection(java.util.function.Supplier))。
 
+## 协议标记不随机器语言大小写转换
+
+如果接口合同允许 ASCII 标记大小写不敏感（例如导出格式代号 `INVOICE`），先验证允许的字符范围，再用 `toLowerCase(Locale.ROOT)` 或 `toUpperCase(Locale.ROOT)` 获得统一标记并检查允许值。无参数的大小写转换使用默认地区；同一个输入在英语和土耳其语环境可能被转换成不同值。若合同要求区分大小写，不转换；人名和本地化展示继续按实际语言处理，不套用协议标记规则。
+
+用目标 Java 启动独立进程，至少在英语和土耳其语默认地区（如 `-Duser.language=tr`）运行相同入口，核对大小写混用的合法标记、未知值、空值，以及合同只允许 ASCII 时的非 ASCII 输入。见 [Java String.toLowerCase](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html#toLowerCase())。
+
 ## 检查清单
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
