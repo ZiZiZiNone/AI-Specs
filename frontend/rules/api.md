@@ -9,7 +9,7 @@
 参数校验、响应数据转换、错误归一统一在 Service 内处理。
 
 
-1. **双层成功判定**：`httpClient` 必须先检查 HTTP 状态码，再检查信封 `payload.code === 0`；HTTP 200 但 `code !== 0` 一律映射为标准业务错误对象返回，严禁当作成功。
+1. **双层成功判定**：`httpClient` 必须先检查 HTTP 状态码，对要求信封的接口再检查 `payload.code === 0`；HTTP 200 但 `code !== 0` 一律映射为标准业务错误对象返回，严禁当作成功。
 2. **统一分页载荷**：新接口一律消费 `data.items` + `data.page.{page, pageSize, total, totalPages}`；严禁在页面或 Hook 层直接适配后端历史字段（如 `list`/`rows`），存量旧接口适配必须收敛在对应 Service 适配器内并在下表登记。
 3. **单出口错误处理**：所有 `try/catch`、超时控制、可中断退避重试收敛在 `httpClient` / Service 层，Service 层**严禁直接弹窗或 Toast**（仅返回标准化错误对象，见 `frontend/rules/error-handling.md`）。
 4. **可运行参考实现**：见 `frontend/frameworks/vue3/test/src/services/httpClient.mjs` 与 `frontend/frameworks/miniprogram/test/miniprogram/services/request.mjs`。
@@ -17,6 +17,12 @@
 ## JSON 信封无法解析时
 
 HTTP 响应已经到达但信封不是有效 JSON，不是网络断开。非成功状态先保留实际状态码，解析失败时使用通用错误提示，并仍按该状态判断是否允许退避重试。例如 GET 收到 HTML 格式的 403，不得重试；502 是否重试仍按项目策略。按契约应带信封的 2xx 若为空或无法解析，应报告响应格式错误，不能当作成功或套用网络重试。这个规则不改变已登记的无信封接口，也不把主动取消或读取超时当作格式错误。
+
+## 已登记的 204 无正文接口
+
+仅当存量接口的契约明确写明用 HTTP `204 No Content` 表示成功，且已列入下方迁移清单时，在该接口对应的 Service 适配器内按状态接受 `204`，不读取 JSON。先处理非成功状态；未约定的 2xx 不作成功。需要信封的接口收到 `204`，仍按缺信封处理。新业务接口继续遵循通用信封契约；`200` 与 JSON 中的 `data: null` 不等于无正文。
+
+用实际请求入口分别验收已登记的 `204`、要求信封时的 `204`、空 `200`、合法 `200` 信封及非成功状态。确认已完成的写操作不会因试读空正文被报为失败。参见 [RFC 9110：204 No Content](https://www.rfc-editor.org/rfc/rfc9110.html#name-204-no-content)。
 
 ## 重复查询键按多值契约读写
 
