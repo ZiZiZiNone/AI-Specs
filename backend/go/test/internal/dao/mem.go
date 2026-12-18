@@ -163,15 +163,15 @@ func paginateOrders(matched []model.Order, page, pageSize int) model.PageResult 
 	total := len(matched)
 	totalPages := 0
 	if total > 0 {
-		totalPages = (total + pageSize - 1) / pageSize
+		totalPages = (total-1)/pageSize + 1
 	}
-	start := (page - 1) * pageSize
-	if start >= total {
+	if page > totalPages {
 		return model.PageResult{Items: []model.Order{}, Total: total, Page: page, PageSize: pageSize, TotalPages: totalPages}
 	}
-	end := start + pageSize
-	if end > total {
-		end = total
+	start := (page - 1) * pageSize
+	end := total
+	if pageSize < total-start {
+		end = start + pageSize
 	}
 	items := make([]model.Order, end-start)
 	copy(items, matched[start:end])
