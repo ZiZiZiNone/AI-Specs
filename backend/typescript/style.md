@@ -34,3 +34,7 @@ const observedSeconds = rawSeconds.filter(isPresent);
 ```
 
 若业务还禁止空字符串或非有限数字，先按字段合同验证；「已提供」不等于「合法」。用实际消费结果验收缺失项被排除、合法的 `0` 或 `false` 被保留，以及全部缺失与空输入都得到空数组。参见 [ECMAScript Array.prototype.filter](https://tc39.es/ecma262/multipage/indexed-collections.html#sec-array.prototype.filter) 和 [ToBoolean](https://tc39.es/ecma262/multipage/abstract-operations.html#sec-toboolean)。
+
+选默认值也遵守同一字段合同。对于已经验证的值，只有 `null` 和 `undefined` 都代表缺失时，才用 `value ?? fallback`。如果 `null` 表示用户明确清空，就只对 `undefined` 使用默认值（例如 `value === undefined ? fallback : value`）；如果接口区分键存在与否，在解析入口先保留该区别。不要用 `value || fallback` 覆盖合法的 `0`、`false` 或 `""`，也不要把非法值都改成默认值。
+
+从读取配置或设置的入口验收未提供、显式 `null`、有效的零或空值以及不合法输入；比较消费者实际收到的值。参见 [TypeScript 空值合并](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-3-7.html#nullish-coalescing)。
