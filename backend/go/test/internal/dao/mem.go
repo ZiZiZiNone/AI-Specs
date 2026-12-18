@@ -65,6 +65,9 @@ func (s *MemOrderStore) Transact(ctx context.Context, fn func(ctx context.Contex
 	if err = fn(txCtx); err != nil {
 		return err
 	}
+	if err = txCtx.Err(); err != nil {
+		return err
+	}
 	for id, ord := range tx.stagedOrders {
 		s.orders[id] = ord
 	}
