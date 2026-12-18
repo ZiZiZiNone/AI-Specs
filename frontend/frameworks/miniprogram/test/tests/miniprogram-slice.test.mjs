@@ -253,7 +253,7 @@ test('miniprogram refresh failures return a result to every waiting request with
       client({ url: '/orders' }),
       client({ url: '/shipments' }),
     ]);
-    const expired = { ok: false, error: { kind: 'UNAUTHORIZED', code: 40101, message: '登录已过期' } };
+    const expired = { ok: false, error: { kind: 'UNAUTHORIZED', status: 401, code: 40101, message: '登录已过期' } };
     assert.deepEqual(results, Array.from({ length: 2 }, () => ({ status: 'fulfilled', value: expired })), mode);
     assert.equal(refreshes, 1);
     assert.deepEqual(calls, ['/orders', '/shipments']);
@@ -262,4 +262,32 @@ test('miniprogram refresh failures return a result to every waiting request with
     assert.equal(refreshes, 2, 'a new request may start a new refresh');
     assert.deepEqual(calls, ['/orders', '/shipments', '/orders', '/orders']);
   }
+});
+
+test('miniprogram treats a second 401 as unauthorized and never refreshes twice for one request', async () => {
+  const actual = [];
+  for (const [status, code] of [[401, 0], [403, 40301], [200, 0]]) {
+    let calls = 0;
+    let refreshes = 0;
+    const client = createMiniRequestClient({
+      wxApi: {
+        request({ success, complete }) {
+          success(++calls === 1
+            ? { statusCode: 401, data: { code: 40101 } }
+            : { statusCode: status, data: { code, data: 'saved result' } });
+          complete();
+          return { abort() {} };
+        },
+      },
+      getToken: () => '',
+      refreshToken: async () => { refreshes += 1; return true; },
+    });
+    const result = await client({ url: '/fixtures/orders' });
+    actual.push([result.ok, result.error?.kind, result.error?.status, result.data, calls, refreshes]);
+  }
+  assert.deepEqual(actual, [
+    [false, 'UNAUTHORIZED', 401, undefined, 2, 1],
+    [false, 'HTTP_ERROR', 403, undefined, 2, 1],
+    [true, undefined, undefined, 'saved result', 2, 1],
+  ]);
 });

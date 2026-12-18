@@ -46,9 +46,9 @@ export function createMiniRequestClient({ wxApi, getToken, refreshToken }) {
     const res = await executeWxRequest({ wxApi, options, token: getToken(), signal });
     if (!res.ok) return res;
 
-    if (res.statusCode === 401 && !retriedAuth) {
-      if (!(await ensureRefreshedToken())) {
-        return { ok: false, error: { kind: 'UNAUTHORIZED', code: 40101, message: '登录已过期' } };
+    if (res.statusCode === 401) {
+      if (retriedAuth || !(await ensureRefreshedToken())) {
+        return { ok: false, error: { kind: 'UNAUTHORIZED', status: 401, code: 40101, message: '登录已过期' } };
       }
       return request(options, { signal, retriedAuth: true });
     }
