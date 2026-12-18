@@ -3,19 +3,29 @@
  */
 export const MAX_PAGE_STACK = 10;
 
+function dispatch(wxApi, method, url) {
+  return new Promise((resolve, reject) => {
+    wxApi[method]({
+      url,
+      success: () => resolve(undefined),
+      fail: () => reject(new Error('页面跳转失败')),
+    });
+  });
+}
+
 export function createNavigator({ wxApi, getCurrentPagesFn, ensureAppReady, isLoggedIn }) {
   return async function navigateSafe(url, { requiresAuth = false } = {}) {
     await ensureAppReady();
     if (requiresAuth && !isLoggedIn()) {
-      wxApi.redirectTo({ url: `/pages/login/index?redirect=${encodeURIComponent(url)}` });
+      await dispatch(wxApi, 'redirectTo', `/pages/login/index?redirect=${encodeURIComponent(url)}`);
       return 'redirectTo:login';
     }
     const stackLen = getCurrentPagesFn().length;
     if (stackLen >= MAX_PAGE_STACK) {
-      wxApi.redirectTo({ url });
+      await dispatch(wxApi, 'redirectTo', url);
       return 'redirectTo:stack_full';
     }
-    wxApi.navigateTo({ url });
+    await dispatch(wxApi, 'navigateTo', url);
     return 'navigateTo';
   };
 }
