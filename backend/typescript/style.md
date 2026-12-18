@@ -20,3 +20,17 @@
 如果各槽位的对象或数组要独立修改，不用 `Array(n).fill(object)`：它会把同一个值写进每个槽位，填入对象时不会复制对象。用工厂逐个构造，例如 `Array.from({ length: n }, () => ({ values: [] }))`；每个槽位要独立的嵌套对象也在工厂内创建。填同一个数字、字符串等原始值时仍可用 `fill`；刻意共享对象时应明确这一约定。
 
 验收修改一个槽位里的可变值，确认其他槽位不变，并覆盖空数组和单槽位。参见 [ECMAScript Array.prototype.fill](https://tc39.es/ecma262/multipage/indexed-collections.html#sec-array.prototype.fill) 与 [Array.from](https://tc39.es/ecma262/multipage/indexed-collections.html#sec-array.from)。
+
+## 批量过滤时只丢弃真正缺失的值
+
+输入合同只把 `null` 和 `undefined` 当成缺失时，不能用 `filter(Boolean)`：它还会删掉零时长、明确选择的 `false` 和合法空字符串。用显式判断，既保留有效数据，也让类型检查器知道结果不含缺失值：
+
+```typescript
+function isPresent<T>(value: T): value is NonNullable<T> {
+  return value !== null && value !== undefined;
+}
+
+const observedSeconds = rawSeconds.filter(isPresent);
+```
+
+若业务还禁止空字符串或非有限数字，先按字段合同验证；「已提供」不等于「合法」。用实际消费结果验收缺失项被排除、合法的 `0` 或 `false` 被保留，以及全部缺失与空输入都得到空数组。参见 [ECMAScript Array.prototype.filter](https://tc39.es/ecma262/multipage/indexed-collections.html#sec-array.prototype.filter) 和 [ToBoolean](https://tc39.es/ecma262/multipage/abstract-operations.html#sec-toboolean)。
