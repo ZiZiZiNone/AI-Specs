@@ -113,6 +113,12 @@ ORDER BY o.id;
 
 此例约定分母为零或未知时比例不可计算，返回 `NULL`。不能把它和「分母为正、已完成件数为零」混成同一个 0；若产品明确规定替代值，再在接口或展示边界统一转换。验收从实际报表查询核对部分完成（如 1/3）、全部完成、真实的零、分母为零及分母未知。参考 [PostgreSQL 算术运算](https://www.postgresql.org/docs/17/functions-math.html)、[PostgreSQL NULLIF](https://www.postgresql.org/docs/17/functions-conditional.html) 和 [SQLite 运算与类型转换](https://www.sqlite.org/lang_expr.html)。
 
+### 用分组结果计算全体平均值
+
+目标是「每条有效记录权重相同」时，能读明细就直接用 `AVG(value)`。只留分组结果时，每组保存 `SUM(value)` 和 `COUNT(value)`；各组必须不重叠，且使用相同过滤条件和空值规则。汇总后用总和除以总有效数，沿用上面的除法类型与零分母处理。总有效数为零时返回 `NULL`，真实平均值为零时仍返回零。不要拿 `COUNT(*)` 当分母把空值也算进去。
+
+例如一组只有一个 10，另一组有三个 30；组均值再平均是 20，全体四条记录的平均值是 25。只有报表明确要求每组权重相同，才对组均值求平均，并单独约定空组是否参与。只保存已四舍五入的组均值不能精确还原全体均值；要求精确时保留未舍入的和与计数，最后再按合同舍入。以直接对明细求平均为对照，测试组大小不等、缺失值、合法零、全空值和无记录。参见 [PostgreSQL 聚合函数](https://www.postgresql.org/docs/17/functions-aggregate.html) 与 [SQLite 聚合函数](https://www.sqlite.org/lang_aggfunc.html)。
+
 ## 正例指针
 
 - `backend/examples/golden/service-slice.md`「3. 仓储收敛查询实现」：查询组装收敛在数据层，业务层只传过滤结构。
