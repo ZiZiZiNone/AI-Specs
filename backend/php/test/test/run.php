@@ -196,4 +196,43 @@ foreach ([
     }
 }
 
+// 11. 字符串字段不可自动吸收数字、布尔值和其他原始值。
+$textRepo = new MemoryOrderRepository();
+$textTx = new TransactionManager($textRepo);
+$textController = new OrderController(new OrderService($textRepo, $textTx));
+$sample = [
+    'userId' => 'shop-01', 'itemId' => '0007', 'quantity' => 1,
+    'unitPriceCents' => 25, 'idempotencyKey' => 'original',
+];
+foreach (['userId', 'itemId', 'idempotencyKey', 'couponCode', 'sortBy', 'sortOrder'] as $field) {
+    foreach ([true, 42, 3.5, null] as $index => $value) {
+        $rejected = false;
+        try {
+            if ($field === 'sortBy' || $field === 'sortOrder') {
+                $textController->list([$field => $value]);
+            } else {
+                $textController->create(array_replace(
+                    $sample,
+                    ['idempotencyKey' => "$field-$index", $field => $value],
+                ));
+            }
+        } catch (InvalidInputException $error) {
+            $rejected = $error->errorCode === 40001 && ($error->context['field'] ?? null) === $field;
+        }
+        $runner->assertTrue($rejected, "$field case $index must reject non-string input before normalization");
+    }
+}
+$saved = $textController->create($sample);
+$withCoupon = $textController->create(array_replace(
+    $sample,
+    ['idempotencyKey' => 'explicit', 'couponCode' => '0009'],
+));
+$listed = $textController->list([]);
+$runner->assertTrue(
+    $saved->itemId === '0007' && $saved->couponCode === ''
+        && $withCoupon->couponCode === '0009' && $listed['page']['total'] === 2
+        && $textTx->rollbacks === 0,
+    'omitted optional text uses defaults and numeric-looking string IDs remain unchanged',
+);
+
 exit($runner->summary());
