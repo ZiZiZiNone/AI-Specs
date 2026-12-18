@@ -1,3 +1,4 @@
+from dataclasses import replace
 import sys
 import unittest
 from pathlib import Path
@@ -59,6 +60,38 @@ class OrderServiceTest(unittest.TestCase):
 
         result = svc.list_orders(ListOrdersQuery(user_id="u1"))
         self.assertEqual(result["page"]["total"], 2)
+
+    def test_order_validates_text_before_opening_transaction(self) -> None:
+        class CountingStore(MemoryOrderStore):
+            opened = 0
+
+            def transaction(self):
+                self.opened += 1
+                return super().transaction()
+
+        store = CountingStore()
+        svc = OrderService(store, store, clock=lambda: 1763884800)
+        for user_id, item_id in (("reader-1", "纸书"), ("walker-2", "车票")):
+            valid = OrderInput(user_id, item_id, 1, 100, "key-1")
+            by_field = {
+                field: (None, False, 17, b"text", [], "", " \t")
+                for field in ("user_id", "item_id", "idempotency_key")
+            }
+            by_field["coupon_code"] = (None, False, 17, b"text", [])
+            for field, values in by_field.items():
+                for value in values:
+                    with self.subTest(user_id=user_id, field=field, value=value):
+                        opened = store.opened
+                        with self.assertRaises(InvalidInputError) as rejected:
+                            svc.create(replace(valid, **{field: value}))
+                        self.assertEqual(rejected.exception.error_code, 40001)
+                        self.assertEqual(store.opened, opened)
+
+        self.assertEqual(svc.list_orders(ListOrdersQuery())["page"]["total"], 0)
+        persisted = svc.create(OrderInput(" u ", "货品 ", 1, 100, " k ", " 春 "))
+        self.assertEqual((persisted.user_id, persisted.item_id, persisted.coupon_code), (" u ", "货品 ", " 春 "))
+        self.assertEqual(svc.create(OrderInput(" u ", "货品 ", 1, 100, " k ", " 春 ")).id, persisted.id)
+        self.assertEqual(svc.create(OrderInput("u", "货品", 1, 100, "k")).coupon_code, "")
 
     def test_list_clamps_page_size_and_rejects_unknown_sort(self) -> None:
         store = MemoryOrderStore()
