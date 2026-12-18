@@ -114,6 +114,9 @@ public final class OrderSliceTest {
         }
 
         PageResult list(ListQuery q) {
+            if (!"asc".equals(q.sortOrder()) && !"desc".equals(q.sortOrder())) {
+                throw new DomainException(40001, "Unknown sort direction");
+            }
             int safePage = Math.max(1, q.page());
             int safeSize = q.pageSize() <= 0 ? 20 : Math.min(q.pageSize(), MAX_PAGE_SIZE);
             return store.list(new ListQuery(q.userId(), safePage, safeSize, q.sortBy(), q.sortOrder()));
@@ -154,6 +157,35 @@ public final class OrderSliceTest {
         assertTrue(wrong.isEmpty(), "exact totals: " + wrong);
     }
 
+    private static void verifySortDirection() {
+        OrderService svc = new OrderService(new MemoryOrderStore(), () -> 1763884800L);
+        String first = svc.create(new OrderInput("u1", "first", 1, 200, "k1", "")).id();
+        String second = svc.create(new OrderInput("u1", "second", 1, 100, "k2", "")).id();
+
+        List<String> wrong = new ArrayList<>();
+        for (String field : List.of("created_at", "total_cents")) {
+            List<String> ascending = field.equals("created_at") ? List.of(first, second) : List.of(second, first);
+            for (String direction : List.of("asc", "desc")) {
+                List<String> actual = svc.list(new ListQuery("u1", 1, 20, field, direction))
+                    .items().stream().map(OrderRecord::id).toList();
+                List<String> expected = direction.equals("asc")
+                    ? ascending : List.of(ascending.get(1), ascending.get(0));
+                if (!actual.equals(expected)) wrong.add(field + ":" + direction);
+            }
+            for (String direction : new String[] {null, "", "ASC", "descending", " desc "}) {
+                try {
+                    svc.list(new ListQuery("u1", 1, 20, field, direction));
+                    wrong.add(field + ":" + direction + " accepted");
+                } catch (DomainException error) {
+                    if (error.errorCode != 40001) wrong.add(field + ":" + direction + " wrong code");
+                } catch (NullPointerException error) {
+                    wrong.add(field + ":" + direction + " unclassified");
+                }
+            }
+        }
+        assertTrue(wrong.isEmpty(), "sort direction: " + wrong);
+    }
+
     public static void main(String[] args) {
         long[] now = {1763884800L};
         OrderService svc = new OrderService(new MemoryOrderStore(), () -> now[0]);
@@ -178,6 +210,7 @@ public final class OrderSliceTest {
         PageResult page = svc.list(new ListQuery("u1", 1, 500, "created_at", "asc"));
         assertTrue(page.page().pageSize() == 100, "pageSize > 100 clamps to 100");
         verifyExactTotals();
-        System.out.println("Java tests passed=6 failed=0");
+        verifySortDirection();
+        System.out.println("Java tests passed=7 failed=0");
     }
 }
