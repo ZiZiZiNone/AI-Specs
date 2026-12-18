@@ -33,6 +33,10 @@ test/                # 独立可运行单测与集成测试
 - **列表**：`array_filter` 保留原键。删除元素产生断号后，在序列化边界用 `array_values` 重排为从 0 开始的连续下标，保持顺序，让空列表仍是 `[]`。
 - **映射**：保留原键，不调用 `array_values`。若直接用 `json_encode` 且契约要求对象，可仅在该映射的序列化边界转为对象；即使输入为空或键恰好为 `0, 1, ...`，也应返回对象，不把它变成列表。序列化器已有形状保证时，不重复转换。
 
+两组记录需要按键覆盖时，先确认键是业务标识，不是列表位置。已验证的增量允许添加新键、且同键整条记录以后者为准时，用 `array_replace($base, $updates)`。例如货位 17 的新记录仍放在键 17，键 42 的旧记录不受影响。`array_merge` 会给整数键重新编号，不能用于这种映射；它适合追加普通列表。若合同禁止新增键或要求逐字段合并，先检查允许的键或按合同合并字段，不用整条覆盖代替。
+
+映射合并的测试应按原键读取实际输出：覆盖不连续整数键、同键替换、只存在于一侧的键和空输入。若合同允许 `null`，还要区分键仍存在且值为 `null` 与键不存在。参见 [array_replace](https://www.php.net/manual/en/function.array-replace.php) 和 [array_merge](https://www.php.net/manual/en/function.array-merge.php)。
+
 验收读取实际 JSON，区分数组和对象。在 PHP 测试中可用 `json_decode($body, false, 512, JSON_THROW_ON_ERROR)` 检查类型；关联数组模式会把对象也解成 PHP 数组。列表至少测“筛掉中间元素、保留合法零值或布尔值、空列表”；映射至少测“保留键、连续数字键、空对象”。见 PHP 手册的 [array_filter](https://www.php.net/manual/en/function.array-filter.php) 、[json_encode](https://www.php.net/manual/en/function.json-encode.php) 和 [json_decode](https://www.php.net/manual/en/function.json-decode.php)。
 
 ## 检查清单
