@@ -40,7 +40,7 @@ const emit = defineEmits<{ submit: [payload: TicketSubmitPayload]; close: [] }>(
 controllers.add(controller);
 fetch(url); // 未传 signal
 
-// ✅ 正例：发起新请求前先 activeController?.abort()，并将 signal 透传给请求
+// ✅ 正例：发起新请求前调用请求守卫，并将 signal 透传给请求
 import { createRequestGuard } from '@/hooks/useRequestGuard.mjs';
 const { signal, isStale } = guard.start();
 const res = await requestJson({ fetchImpl: fetch, url, signal });

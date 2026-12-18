@@ -185,3 +185,39 @@ test('httpClient retains HTTP status when JSON is invalid and does not retry inv
     assert.equal(calls, expected);
   }
 });
+
+test('useRequestGuard keeps the newest request when abort starts another synchronously', () => {
+  const guard = createRequestGuard();
+  const first = guard.start();
+  let newest = first;
+  first.signal.addEventListener('abort', () => { newest = guard.start(); });
+  const second = guard.start();
+  assert.notEqual(newest, first);
+  assert.equal(first.isStale(), true);
+  assert.equal(second.isStale(), true);
+  assert.equal(second.signal.aborted, true);
+  assert.equal(newest.isStale(), false);
+  first.done();
+  second.done();
+  guard.abortAll();
+  assert.equal(newest.signal.aborted, true);
+  assert.equal(newest.isStale(), true);
+});
+
+test('useRequestGuard invalidates the old request before notifying abort listeners', () => {
+  const guard = createRequestGuard();
+  const first = guard.start();
+  let staleWhenAborted = false;
+  let newest = first;
+  first.signal.addEventListener('abort', () => {
+    staleWhenAborted = first.isStale();
+    newest = guard.start();
+  });
+  guard.abortAll();
+  assert.equal(staleWhenAborted, true);
+  assert.notEqual(newest, first);
+  assert.equal(newest.isStale(), false);
+  assert.equal(newest.signal.aborted, false);
+  guard.abortAll();
+  assert.equal(newest.signal.aborted, true);
+});

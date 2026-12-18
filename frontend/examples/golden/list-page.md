@@ -137,40 +137,7 @@ async function load(): Promise<void> {
 **解决的问题**：仅靠 AbortController 无法覆盖"请求已返回但结果已过期"，
 需配合序号判定。封装一次，供列表/详情/记录共用。
 
-来源：`hooks/useRequestGuard.ts`
-
-```typescript
-export function useRequestGuard() {
-  let activeController: AbortController | null = null;
-  let latestToken = 0;
-
-  function start() {
-    // 发起新请求前先真正中断上一在途请求（单飞覆盖）
-    activeController?.abort();
-    const controller = new AbortController();
-    activeController = controller;
-    const token = ++latestToken;
-
-    return {
-      signal: controller.signal,
-      // 纯查询：不提前清空 activeController，保证 abortAll() 仍可中止当前请求
-      isStale: () => token !== latestToken,
-      done: () => {
-        if (activeController === controller) activeController = null;
-      },
-    };
-  }
-
-  function abortAll(): void {
-    activeController?.abort();
-    activeController = null;
-    latestToken += 1;
-  }
-
-  onScopeDispose(abortAll);
-  return { start, abortAll };
-}
-```
+统一实现见 [Vue composable 的竞态与取消](../../frameworks/vue3/composable.md#竞态与取消)。列表、详情与记录页复用该实现，不在页面另写请求归属。
 
 ---
 
@@ -258,7 +225,7 @@ async function handleSubmit(): Promise<void> {
 
 ## v2.0 关键修复说明（已同步至可运行切片 `frontend/frameworks/vue3/test/`）
 
-1. **`useRequestGuard.start()` 真正取消旧请求**：发起新请求前必须先调用 `activeController?.abort()` 中断上一在途请求，再创建新 `AbortController` 并递增单调 `token`，避免旧请求滞留与 `controllers` 泄漏。
+1. **`useRequestGuard.start()` 真正取消旧请求**：发起新请求前调用统一守卫，让它更新请求归属并中断上一在途请求；收到结果后检查句柄是否仍有效。
 2. **刷新成功清空 `errorMessage`**：当刷新态重新请求成功时，必须将 `errorMessage` 重置为 `null`，避免旧错误条长期残留。
 3. **翻页为空保持 `success` 态**：仅当 `page === 1 && items.length === 0` 时进入 `empty` 态；`page > 1` 返回空数组时保持 `success` 并提示“没有更多数据”。
 4. **统一契约载荷与多值 Query 防护**：分页响应严格读取 `result.data.items` 与 `result.data.page.total`；解析 `route.query` 时兼容 `string | string[] | null`（取首值并校验合法正整数），禁止不安全强转。
