@@ -29,7 +29,7 @@
 ## 统一导航入口
 
 所有跳转走 `src/utils/navigate.ts`，不散写 `wx.navigateTo`。
-入口内做三件事：拼 url、调守卫 logic 判定、失败时转登录页。
+入口拼接 URL、调用守卫判定；目标要求登录而用户未登录时，才改为跳转登录页。
 
 ```typescript
 // ✅ 统一入口：调用方传路由名与参数，不拼字符串
@@ -38,6 +38,10 @@ export async function goTicketDetail(id: string) {
   await navigateTo({ url: `/pages/ticket/detail/index?id=${id}`, needLogin: true, allowed })
 }
 ```
+
+### 跳转完成与失败
+
+调用 `wx.navigateTo` 或 `wx.redirectTo` 不代表跳转成功。用回调形式时，入口等到 `success` 才向调用方确认成功；收到 `fail` 则报告跳转失败，不执行成功后的页面动作。页栈已满时预先选 `redirectTo`；已经选定的跳转失败不等于页栈已满，不能自动再发一次。验收普通跳转、满栈替换各自的延迟成功及失败。参见 [微信小程序官方 API 类型声明](https://github.com/wechat-miniprogram/api-typings/blob/master/types/wx/lib.wx.api.d.ts)。
 
 ### 跳转参数
 

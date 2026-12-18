@@ -65,8 +65,8 @@ test('miniprogram pagination sets loadingMore before async fetch, blocks re-entr
 test('miniprogram navigateSafe falls back to redirectTo at 10-layer stack and blocks unauthenticated cold start', async () => {
   const calls = [];
   const wxApi = {
-    navigateTo: (o) => calls.push(['navigateTo', o.url]),
-    redirectTo: (o) => calls.push(['redirectTo', o.url]),
+    navigateTo: (o) => { calls.push(['navigateTo', o.url]); o.success(); },
+    redirectTo: (o) => { calls.push(['redirectTo', o.url]); o.success(); },
   };
 
   const navFull = createNavigator({
@@ -159,4 +159,37 @@ test('miniprogram resetting a filter replaces rendered pages before loading the 
   assert.deepEqual(visible.listPages, [['new-1']]);
   assert.equal(visible.page, 1);
   assert.equal(visible.hasMore, false);
+});
+
+test('miniprogram navigation waits for native confirmation and surfaces failure', async () => {
+  for (const stackSize of [1, 10]) {
+    for (const succeeds of [true, false]) {
+      const calls = [];
+      const handlers = [];
+      const wxApi = {
+        navigateTo(options) { calls.push(['navigateTo', options.url]); handlers.push(options); },
+        redirectTo(options) { calls.push(['redirectTo', options.url]); handlers.push(options); },
+      };
+      const navigate = createNavigator({
+        wxApi,
+        getCurrentPagesFn: () => new Array(stackSize).fill({}),
+        ensureAppReady: async () => {},
+        isLoggedIn: () => true,
+      });
+      const outcome = [];
+      const pending = navigate('/pages/detail/index').then(
+        (mode) => outcome.push(mode),
+        (error) => outcome.push(error.message),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const method = stackSize === 10 ? 'redirectTo' : 'navigateTo';
+      assert.deepEqual(calls, [[method, '/pages/detail/index']]);
+      assert.deepEqual(outcome, [], 'dispatch alone is not a successful navigation');
+      if (succeeds) handlers[0].success();
+      else handlers[0].fail({ errMsg: 'internal platform diagnostic' });
+      await pending;
+      assert.deepEqual(outcome, [succeeds ? (stackSize === 10 ? 'redirectTo:stack_full' : 'navigateTo') : '页面跳转失败']);
+      assert.equal(calls.length, 1, 'failure must not cause an unrequested fallback or retry');
+    }
+  }
 });
