@@ -10,6 +10,8 @@ import shlex
 import shutil
 import subprocess
 import sys
+from contextlib import ExitStack
+from tempfile import TemporaryDirectory
 from pathlib import Path
 
 STACK_TOOLS = {
@@ -50,6 +52,11 @@ def run_step(name: str, cmd: list[str], extra_env: dict[str, str] | None, root: 
 
 def main() -> int:
     args = parse_args()
+    with ExitStack() as resources:
+        return run_checks(args, resources)
+
+
+def run_checks(args: argparse.Namespace, resources: ExitStack) -> int:
     root = args.root.resolve()
     selected = set(args.stack or STACK_TOOLS)
     missing = {
@@ -58,9 +65,13 @@ def main() -> int:
     }
     py = sys.executable
     loader = (root / "scripts/node-alias-loader.mjs").as_uri()
-    cache_bin = (Path.home() / ".cache/ai-specs-bin").as_posix()
+    cache_bin = ""
     if any(not missing.get(stack, True) for stack in ("java", "rust")):
-        os.makedirs(cache_bin, exist_ok=True)
+        try:
+            cache_bin = Path(resources.enter_context(TemporaryDirectory(prefix="ai-specs-bin-"))).as_posix()
+        except OSError as error:
+            print(f"无法创建 Java/Rust 编译输出目录：{error}", file=sys.stderr)
+            return 1
 
     steps: list[tuple[str, list[str], dict[str, str] | None]] = [
         ("COM-011 v3 引用/断链/章节/行内引文严格校验", [py, str(root / "scripts/check-citations.py"), str(root), "--strict"], None),
