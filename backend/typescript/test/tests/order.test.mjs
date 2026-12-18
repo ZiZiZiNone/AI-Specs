@@ -25,3 +25,25 @@ test('Node/TS backend order service enforces scoped idempotency, TTL, pageSize c
   assert.equal(list.page.pageSize, 100);
   assert.throws(() => svc.list({ userId: 'u1', sortBy: 'evil' }), (err) => err instanceof DomainError && err.errorCode === 40001);
 });
+
+test('Node/TS order service accepts exact positive cents and rejects invalid amounts before writing', () => {
+  const store = new MemoryOrderStore();
+  const svc = new OrderService(store, store, () => 1763884800);
+  const base = { userId: 'u1', itemId: 'sku-1', quantity: 1, unitPriceCents: 25, idempotencyKey: 'valid' };
+  assert.equal(svc.create(base).totalCents, 25);
+  assert.equal(svc.create({ ...base, unitPriceCents: Number.MAX_SAFE_INTEGER, idempotencyKey: 'limit' }).totalCents,
+    Number.MAX_SAFE_INTEGER);
+
+  const invalid = [0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1];
+  for (const field of ['quantity', 'unitPriceCents']) {
+    invalid.forEach((value, i) => {
+      assert.throws(() => svc.create({ ...base, [field]: value, idempotencyKey: `${field}-${i}` }),
+        (error) => error instanceof DomainError && error.errorCode === 40001);
+    });
+  }
+  assert.throws(() => svc.create({ ...base, quantity: 2, unitPriceCents: Number.MAX_SAFE_INTEGER, idempotencyKey: 'overflow' }),
+    (error) => error instanceof DomainError && error.errorCode === 40001);
+  assert.equal(svc.list({ userId: 'u1' }).page.total, 2);
+  assert.equal(store.seq, 2);
+  assert.equal(store.rollbacks, 0);
+});

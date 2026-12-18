@@ -107,11 +107,15 @@ export class OrderService {
 
   create(input) {
     if (!input.userId?.trim() || !input.itemId?.trim() || !input.idempotencyKey?.trim() ||
-        input.quantity <= 0 || input.unitPriceCents <= 0) {
+        !Number.isSafeInteger(input.quantity) || input.quantity <= 0 ||
+        !Number.isSafeInteger(input.unitPriceCents) || input.unitPriceCents <= 0) {
       throw new DomainError(40001, 'Invalid order parameters');
     }
-    const nowTs = this.clock();
     const totalCents = input.quantity * input.unitPriceCents;
+    if (!Number.isSafeInteger(totalCents)) {
+      throw new DomainError(40001, 'Order total exceeds the exact integer range');
+    }
+    const nowTs = this.clock();
     return this.tx.run(() => {
       const existing = this.repo.findByKey(input.userId, input.idempotencyKey, nowTs);
       if (existing) {
