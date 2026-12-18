@@ -49,11 +49,13 @@ export function createMiniRequestClient({ wxApi, getToken, refreshToken }) {
       }
       return request(options, { signal, retriedAuth: true });
     }
-    if (res.statusCode >= 400 || res.data?.code !== 0) {
+    const httpFailed = res.statusCode < 200 || res.statusCode >= 300;
+    if (httpFailed || res.data?.code !== 0) {
       return {
         ok: false,
         error: {
-          kind: res.statusCode >= 400 ? 'HTTP_ERROR' : 'BIZ_ERROR',
+          kind: httpFailed ? 'HTTP_ERROR' : 'BIZ_ERROR',
+          ...(httpFailed ? { status: res.statusCode } : {}),
           code: res.data?.code ?? res.statusCode,
           message: res.data?.message ?? '请求失败',
         },
