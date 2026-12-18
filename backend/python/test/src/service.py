@@ -28,9 +28,13 @@ class OrderService:
         self._clock = clock or (lambda: int(time.time()))
 
     def create(self, data: OrderInput) -> OrderRecord:
-        if (not data.user_id.strip() or not data.item_id.strip() or
-                not data.idempotency_key.strip() or type(data.quantity) is not int or
-                type(data.unit_price_cents) is not int or data.quantity <= 0 or data.unit_price_cents <= 0):
+        required_text = (data.user_id, data.item_id, data.idempotency_key)
+        if any(not isinstance(value, str) or not value.strip() for value in required_text):
+            raise InvalidInputError("User, item and idempotency key must be non-blank text")
+        if not isinstance(data.coupon_code, str):
+            raise InvalidInputError("Coupon code must be text")
+        if (type(data.quantity) is not int or type(data.unit_price_cents) is not int or
+                data.quantity <= 0 or data.unit_price_cents <= 0):
             raise InvalidInputError("Invalid order parameters")
         now_ts = self._clock()
         total_cents = data.quantity * data.unit_price_cents
