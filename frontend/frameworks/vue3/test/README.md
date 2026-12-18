@@ -9,6 +9,8 @@
 - `src/logic/ticketValidation.logic.mjs`：全量错误替换（无旧错残留）、`toSubmitPayload` 剔除隐藏字段、`isSubmitting` 防重入锁、`handleBlur` 仅 dirty/已提交时报错。提交结果沿用请求封装的 `ok` 和 `error`；请求返回失败时保留输入，可由用户再次提交
 - `src/router/sessionGuard.mjs`：单飞 `ensureLoaded()` 彻底消除首屏刷新权限绕过漏洞
 
+工单回访开关使用布尔值，初始值为 `false`；字符串 `"false"` 不等于关闭回访。传入非布尔值时显示字段错误，不调用保存。只有开关为 `true` 时才要求电话字段是 11 位有效格式的字符串；关闭时不验证也不提交电话字段。
+
 ## 运行验证命令
 
 ```bash
