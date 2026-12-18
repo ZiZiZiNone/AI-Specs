@@ -105,8 +105,10 @@ final class MemoryOrderRepository implements OrderRepositoryInterface
         });
 
         $total = count($matched);
-        $totalPages = $total > 0 ? (int) ceil($total / $query->pageSize) : 0;
-        $items = array_slice($matched, ($query->page - 1) * $query->pageSize, $query->pageSize);
+        $totalPages = $total > 0 ? intdiv($total - 1, $query->pageSize) + 1 : 0;
+        $items = $query->page > $totalPages
+            ? []
+            : array_slice($matched, ($query->page - 1) * $query->pageSize, $query->pageSize);
         return [
             'items' => $items,
             'page' => ['page' => $query->page, 'pageSize' => $query->pageSize, 'total' => $total, 'totalPages' => $totalPages],
