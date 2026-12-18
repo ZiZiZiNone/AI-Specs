@@ -109,3 +109,25 @@ test('Node/TS order records are read-only across creation, list, and replay', ()
     [[false, false, false], 200, 200, true],
   ]);
 });
+
+test('Node/TS order rejects non-text order fields before writing', () => {
+  for (const itemId of ['notebook', 'tote']) {
+    const store = new MemoryOrderStore();
+    const svc = new OrderService(store, store, () => 1763884800);
+    const base = { userId: 'customer', itemId, quantity: 1, unitPriceCents: 150, idempotencyKey: 'original' };
+    for (const field of ['userId', 'itemId', 'idempotencyKey', 'couponCode']) {
+      const wrongTypes = [0, false, [], {}];
+      const invalid = field === 'couponCode' ? wrongTypes : [...wrongTypes, null, undefined, '', '  '];
+      for (const value of invalid) {
+        assert.throws(() => svc.create({ ...base, [field]: value }),
+          (error) => error instanceof DomainError && error.errorCode === 40001);
+      }
+    }
+    assert.equal(store.seq, 0);
+    assert.equal(store.rollbacks, 0);
+    assert.equal(svc.create({ ...base, couponCode: null }).couponCode, '');
+    assert.equal(svc.create(base).couponCode, '');
+    assert.equal(svc.create({ ...base, idempotencyKey: 'other', couponCode: 'SUMMER' }).couponCode, 'SUMMER');
+    assert.equal(store.seq, 2);
+  }
+});
