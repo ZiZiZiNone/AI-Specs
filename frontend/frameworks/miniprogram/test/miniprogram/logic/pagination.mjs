@@ -18,7 +18,12 @@ export function createMiniPagination(fetchPage) {
     data.errorMessage = null;
     setData({ loadingMore: true, errorMessage: null });
 
-    const res = await fetchPage(nextPage);
+    let res;
+    try {
+      res = await fetchPage(nextPage);
+    } catch {
+      res = { ok: false, error: { message: '加载失败，请重试' } };
+    }
     if (token !== activeToken) return { stale: true };
     data.loadingMore = false;
 

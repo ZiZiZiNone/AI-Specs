@@ -4,7 +4,7 @@
 
 零第三方依赖的 Node.js 18+ 原生测试切片，验证小程序核心生产难点：
 - `miniprogram/services/request.mjs`：`wx.request` 封装、`AbortSignal` 取消绑定与 `complete` 自动解绑、并发 `401` 单飞 `wx.login` 静默续期与重放队列
-- `miniprogram/logic/pagination.mjs`：二维分页切片、先置 `loadingMore: true` 与防重入锁、单飞请求守卫防后发先至
+- `miniprogram/logic/pagination.mjs`：二维分页切片、先置 `loadingMore: true` 与防重入锁、单飞请求守卫防后发先至、失败释放当前页加载锁后可重试
 - `miniprogram/utils/navigate.mjs`：10 层页面栈自动降级 `wx.redirectTo`、冷启动 `ensureAppReady()` 守卫
 
 ## 运行验证命令
