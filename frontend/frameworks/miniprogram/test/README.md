@@ -7,7 +7,7 @@
 - `miniprogram/logic/pagination.mjs`：二维分页切片、先置 `loadingMore: true` 与防重入锁、单飞请求守卫防后发先至、失败释放当前页加载锁后可重试，切换筛选时用 `reset(setData)` 提交空页面快照
 - `miniprogram/utils/navigate.mjs`：10 层页面栈自动降级 `wx.redirectTo`、冷启动 `ensureAppReady()` 守卫
 
-请求封装示例只把最终收到的 HTTP 2xx 且业务码为 0 判为成功；非 2xx 保留 HTTP 状态。测试模拟小程序回调，不代表真机的重定向行为。
+请求封装示例只把最终收到的 HTTP 2xx 且业务码为 0 判为成功；非 2xx 保留 HTTP 状态。续期由注入的 `refreshToken` 管理登录态；返回失败或抛错时，等待中的请求都收到未授权结果，不重发原请求。测试使用模拟回调，不代表真机的重定向或登录行为。
 
 ## 运行验证命令
 

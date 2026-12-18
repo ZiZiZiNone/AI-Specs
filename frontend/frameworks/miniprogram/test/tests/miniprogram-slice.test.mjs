@@ -220,3 +220,46 @@ test('miniprogram treats only 2xx with business code zero as request success', a
     }
   }
 });
+
+test('miniprogram refresh failures return a result to every waiting request without replay', async () => {
+  for (const mode of ['false', 'throw', 'reject']) {
+    let token = 'expired';
+    let refreshes = 0;
+    const calls = [];
+    const client = createMiniRequestClient({
+      wxApi: {
+        request({ url, header, success, complete }) {
+          calls.push(url);
+          success(header.Authorization === 'Bearer fresh'
+            ? { statusCode: 200, data: { code: 0, data: url } }
+            : { statusCode: 401, data: { code: 40101 } });
+          complete();
+          return { abort() {} };
+        },
+      },
+      getToken: () => token,
+      refreshToken() {
+        if (++refreshes > 1) {
+          token = 'fresh';
+          return true;
+        }
+        if (mode === 'throw') throw new Error('internal renewal error');
+        if (mode === 'reject') return Promise.reject(new Error('internal renewal error'));
+        return false;
+      },
+    });
+
+    const results = await Promise.allSettled([
+      client({ url: '/orders' }),
+      client({ url: '/shipments' }),
+    ]);
+    const expired = { ok: false, error: { kind: 'UNAUTHORIZED', code: 40101, message: '登录已过期' } };
+    assert.deepEqual(results, Array.from({ length: 2 }, () => ({ status: 'fulfilled', value: expired })), mode);
+    assert.equal(refreshes, 1);
+    assert.deepEqual(calls, ['/orders', '/shipments']);
+
+    assert.deepEqual(await client({ url: '/orders' }), { ok: true, data: '/orders' });
+    assert.equal(refreshes, 2, 'a new request may start a new refresh');
+    assert.deepEqual(calls, ['/orders', '/shipments', '/orders', '/orders']);
+  }
+});
