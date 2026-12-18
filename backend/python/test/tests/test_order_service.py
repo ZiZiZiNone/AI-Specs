@@ -1,6 +1,7 @@
 import sys
 import unittest
 from pathlib import Path
+from typing import cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -35,6 +36,29 @@ class OrderServiceTest(unittest.TestCase):
         now[0] += DEFAULT_IDEMPOTENCY_TTL + 60
         o3 = svc.create(OrderInput("u1", "sku-1", 2, 500, "k1"))
         self.assertNotEqual(o3.id, o1.id)
+
+    def test_order_rejects_non_integer_counts_and_cents_without_writing(self) -> None:
+        store = MemoryOrderStore()
+        svc = OrderService(store, store, clock=lambda: 1763884800)
+        exact = svc.create(OrderInput("u1", "sku-1", 2, 25, "normal"))
+        self.assertEqual(exact.total_cents, 50)
+        wide = svc.create(OrderInput("u1", "sku-1", 3, 10**24, "wide"))
+        self.assertEqual(wide.total_cents, 3 * 10**24)
+
+        for field in ("quantity", "unit_price_cents"):
+            for value in (True, False, 1.5, "25", float("nan"), float("inf"), 0, -1):
+                with self.subTest(field=field, value=value):
+                    # Emulate a runtime value that bypassed the static type annotation.
+                    quantity = cast(int, value) if field == "quantity" else 1
+                    price = cast(int, value) if field == "unit_price_cents" else 25
+                    key = f"{field}:{value!r}"
+                    with self.assertRaises(InvalidInputError) as rejected:
+                        svc.create(OrderInput("u1", "sku-1", quantity, price, key))
+                    self.assertEqual(rejected.exception.error_code, 40001)
+                    self.assertIsNone(store.find_by_key("u1", key, 1763884800))
+
+        result = svc.list_orders(ListOrdersQuery(user_id="u1"))
+        self.assertEqual(result["page"]["total"], 2)
 
     def test_list_clamps_page_size_and_rejects_unknown_sort(self) -> None:
         store = MemoryOrderStore()
