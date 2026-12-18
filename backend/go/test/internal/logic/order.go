@@ -106,6 +106,9 @@ func (l *OrderLogic) Create(ctx context.Context, req api.CreateOrderRequest) (ap
 }
 
 func (l *OrderLogic) List(ctx context.Context, req api.ListOrdersRequest) (api.ListOrdersResponse, error) {
+	if req.SortOrder != "" && req.SortOrder != "asc" && req.SortOrder != "desc" {
+		return api.ListOrdersResponse{}, fmt.Errorf("invalid sort direction: %w", model.ErrInvalidInput)
+	}
 	page := req.Page
 	if page < 1 {
 		page = 1

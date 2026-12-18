@@ -129,6 +129,9 @@ export class OrderService {
   }
 
   list({ userId = '', page = 1, pageSize = DEFAULT_PAGE_SIZE, sortBy = 'created_at', sortOrder = 'asc' }) {
+    if (sortOrder !== 'asc' && sortOrder !== 'desc') {
+      throw new DomainError(40001, 'Unknown sort direction', { field: 'sortOrder' });
+    }
     const safePage = Math.max(1, page);
     const safeSize = pageSize <= 0 ? DEFAULT_PAGE_SIZE : Math.min(pageSize, MAX_PAGE_SIZE);
     return this.repo.list({ userId, page: safePage, pageSize: safeSize, sortBy, sortOrder });

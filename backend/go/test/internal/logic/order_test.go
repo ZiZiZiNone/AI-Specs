@@ -151,3 +151,32 @@ func TestOrderCreate_RejectsOutOfRangeTotalBeforeWrite(t *testing.T) {
 		t.Fatalf("want exactly three stored orders, got total=%d err=%v", list.Page.Total, err)
 	}
 }
+
+func TestOrderList_ValidatesSortDirection(t *testing.T) {
+	store := dao.NewMemOrderStore()
+	ctrl := controller.NewOrderController(logic.NewOrderLogic(store, store, nil, nil))
+	ctx := context.Background()
+	for _, seed := range []struct {
+		key   string
+		cents int64
+	}{{"a", 400}, {"b", 100}, {"c", 100}} {
+		_, err := ctrl.Create(ctx, api.CreateOrderRequest{
+			UserID: "u1", ItemID: seed.key, IdempotencyKey: seed.key, Quantity: 1, UnitPriceCents: seed.cents,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ direction, first string }{{"", "b"}, {"asc", "b"}, {"desc", "a"}, {"descending", ""}, {"ASC", ""}, {" desc ", ""}} {
+		t.Run(tc.direction, func(t *testing.T) {
+			got, err := ctrl.List(ctx, api.ListOrdersRequest{UserID: "u1", SortBy: "total_cents", SortOrder: tc.direction, PageSize: 1})
+			if tc.first == "" {
+				if !errors.Is(err, model.ErrInvalidInput) {
+					t.Fatalf("want invalid sort direction, got result=%#v err=%v", got, err)
+				}
+			} else if err != nil || len(got.Items) != 1 || got.Items[0].ItemID != tc.first || got.Page.Total != 3 {
+				t.Fatalf("want first item %q and total 3, got result=%#v err=%v", tc.first, got, err)
+			}
+		})
+	}
+}
