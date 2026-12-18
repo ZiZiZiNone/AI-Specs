@@ -90,6 +90,24 @@ class OrderServiceTest(unittest.TestCase):
                         svc.list_orders(ListOrdersQuery(sort_by=field, sort_order=cast(str, invalid)))
                     self.assertEqual(rejected.exception.error_code, 40001)
 
+    def test_list_rejects_non_integer_pagination_before_querying(self) -> None:
+        store = MemoryOrderStore()
+        svc = OrderService(store, store)
+        for number in range(5):
+            svc.create(OrderInput("u1", f"sku-{number}", 1, 100, f"k-{number}"))
+
+        for page, page_size, expected in ((2, 2, (2, 2, 2)), (0, 0, (1, 20, 5)), (1, 101, (1, 100, 5))):
+            with self.subTest(page=page, page_size=page_size):
+                result = svc.list_orders(ListOrdersQuery(page=page, page_size=page_size))
+                self.assertEqual((result["page"]["page"], result["page"]["pageSize"], len(result["items"])), expected)
+        for field in ("page", "page_size"):
+            for invalid in (True, False, 1.25, "2", None, float("nan"), float("inf")):
+                with self.subTest(field=field, invalid=invalid):
+                    query = ListOrdersQuery(**{field: cast(int, invalid)})
+                    with self.assertRaises(InvalidInputError) as rejected:
+                        svc.list_orders(query)
+                    self.assertEqual(rejected.exception.error_code, 40001)
+
     def test_nested_transaction_rejected_and_rollback_counted(self) -> None:
         store = MemoryOrderStore()
         with self.assertRaises(NestedTransactionError):
