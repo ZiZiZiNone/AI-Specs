@@ -12,5 +12,7 @@
 
 ## 运行验证命令
 ```bash
-python3 -m unittest discover -s backend/python/test/tests -v
+python3 scripts/check-all.py --stack python
 ```
+
+看见 `1/1` 通过且命令成功退出，才表示运行了参考用例并通过。没有发现用例或用例全部跳过时，门禁会报失败。

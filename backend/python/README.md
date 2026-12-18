@@ -15,4 +15,4 @@
 - `backend/python/transaction.md`：Unit of Work / ContextManager 事务边界
 - `backend/python/testing.md`：`pytest`/`unittest` 确定性测试与时钟注入
 - `backend/python/fastapi/README.md`：FastAPI + Pydantic v2 专属约束
-- `backend/python/test/`：零依赖可运行 Python 订单参考切片（`python3 -m unittest discover -s backend/python/test/tests -v`）
+- `backend/python/test/`：零依赖可运行 Python 订单参考切片（`python3 scripts/check-all.py --stack python`）
