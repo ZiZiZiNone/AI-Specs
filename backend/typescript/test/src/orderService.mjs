@@ -62,11 +62,11 @@ export class MemoryOrderStore {
       throw new DomainError(40901, 'Duplicate idempotency key', { userId: input.userId });
     }
     this.seq += 1;
-    const ord = {
+    const ord = Object.freeze({
       seq: this.seq, id: `ord-${this.seq}`, userId: input.userId, itemId: input.itemId,
       quantity: input.quantity, totalCents, couponCode: input.couponCode ?? '',
       status: 'created', payloadHash: computePayloadHash(input), idemExpiresAt: nowTs + ttlSeconds,
-    };
+    });
     const sk = `${input.userId}:${input.idempotencyKey}`;
     if (this.inTx) {
       this.stagedOrders.set(ord.id, ord);

@@ -88,3 +88,24 @@ test('Node/TS order list rejects invalid paging inputs while retaining integer d
     }
   }
 });
+
+test('Node/TS order records are read-only across creation, list, and replay', () => {
+  const store = new MemoryOrderStore();
+  const svc = new OrderService(store, store, () => 1763884800);
+  const cases = [];
+  for (const [userId, itemId, unitPriceCents] of /** @type {Array<[string, string, number]>} */ ([
+    ['shop-one', 'notebook', 400], ['shop-two', 'pencil', 100],
+  ])) {
+    const input = { userId, itemId, quantity: 2, unitPriceCents, idempotencyKey: 'initial' };
+    const created = svc.create(input);
+    const listed = svc.list({ userId }).items[0];
+    const replayed = svc.create(input);
+    const acceptedEdits = [created, listed, replayed].map((record) => Reflect.set(record, 'totalCents', 1));
+    const reread = svc.list({ userId }).items[0];
+    cases.push([acceptedEdits, reread.totalCents, svc.create(input).totalCents, reread.id === created.id]);
+  }
+  assert.deepEqual(cases, [
+    [[false, false, false], 800, 800, true],
+    [[false, false, false], 200, 200, true],
+  ]);
+});
