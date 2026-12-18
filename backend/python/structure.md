@@ -32,3 +32,9 @@ app/
 两路输入按位置配对且合同要求等长时，使用 `zip(left, right, strict=True)`。默认 `zip` 在较短输入结束时停止，会丢弃较长输入的剩余项。严格模式在迭代到长度不一致时才抛出 `ValueError`；仅构造迭代器或只读前几项，不能证明等长。若配对依据是业务键而不是位置，先按键校验并配对，等长不能证明对齐。
 
 若合同要求整批成功才写入，先完整验证再提交：小批量可先在内存物化；大批量可写入可丢弃的临时结果，或使用能回滚整个批次的事务。不能在循环中逐项提交，再依赖严格模式撤回已生效的写入。用实际入口验收等长、左边多一项、右边多一项，以及允许的空批次；不等长时确认旧结果不变。参见 [Python 标准库 zip 文档](https://docs.python.org/3/library/functions.html#zip)。
+
+## 按两个时间点计算实际经过时间
+
+当合同要计算两个已确定时间点之间的实际经过时间（如停机时长），Python 应先确认两个 `datetime` 都有可用的时区偏移，再用 `astimezone(timezone.utc)` 分别转为 UTC 后相减。若两个带时区对象共用同一个 `tzinfo`，直接相减会按当地钟表字段计算，可能忽略夏令时切换或重复时刻的 `fold` 差异。用 `replace(tzinfo=timezone.utc)` 改标签不是时区转换。
+
+这是时间点的计算规则，不适用于按当地钟表排班或按日历日收费。未确定偏移的当地时间要先按业务规则解析跳过或重复时刻；不默认套用服务器时区。验收覆盖普通时段、春季跳时、秋季回拨（相同钟表读数属于两个不同时间点），以及起终点相同；若接口接收无偏移值，还应核实按合同拒绝或显式解析。参见 [Python datetime 运算](https://docs.python.org/3.13/library/datetime.html#datetime-objects) 与 [zoneinfo 的 fold](https://docs.python.org/3.13/library/zoneinfo.html#using-zoneinfo)。
