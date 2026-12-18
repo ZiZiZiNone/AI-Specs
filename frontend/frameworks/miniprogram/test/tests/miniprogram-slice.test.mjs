@@ -193,3 +193,30 @@ test('miniprogram navigation waits for native confirmation and surfaces failure'
     }
   }
 });
+
+test('miniprogram treats only 2xx with business code zero as request success', async () => {
+  for (const [statusCode, code, expected] of [
+    [200, 0, 'success'], [201, 0, 'success'], [200, 7, 'BIZ_ERROR'],
+    [302, 0, 'HTTP_ERROR'], [304, 0, 'HTTP_ERROR'], [404, 7, 'HTTP_ERROR'], [503, 7, 'HTTP_ERROR'],
+  ]) {
+    const client = createMiniRequestClient({
+      wxApi: {
+        request({ success, complete }) {
+          success({ statusCode, data: { code, data: { done: true } } });
+          complete();
+          return { abort() {} };
+        },
+      },
+      getToken: () => '',
+      refreshToken: async () => { throw new Error('unexpected refresh'); },
+    });
+    const result = await client({ url: '/fixtures/orders' });
+    if (expected === 'success') {
+      assert.deepEqual(result, { ok: true, data: { done: true } });
+    } else {
+      assert.equal(result.ok, false, `HTTP ${statusCode}, business code ${code}`);
+      assert.equal(result.error.kind, expected);
+      if (expected === 'HTTP_ERROR') assert.equal(result.error.status, statusCode);
+    }
+  }
+});
