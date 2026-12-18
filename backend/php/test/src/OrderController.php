@@ -15,8 +15,8 @@ final class OrderController
         return $this->service->create(new OrderInput(
             userId: (string) ($payload['userId'] ?? ''),
             itemId: (string) ($payload['itemId'] ?? ''),
-            quantity: (int) ($payload['quantity'] ?? 0),
-            unitPriceCents: (int) ($payload['unitPriceCents'] ?? 0),
+            quantity: self::readInteger($payload, 'quantity'),
+            unitPriceCents: self::readInteger($payload, 'unitPriceCents'),
             idempotencyKey: (string) ($payload['idempotencyKey'] ?? ''),
             couponCode: (string) ($payload['couponCode'] ?? ''),
         ));
@@ -30,10 +30,20 @@ final class OrderController
     {
         return $this->service->list(new ListOrdersQuery(
             userId: (string) ($query['userId'] ?? ''),
-            page: (int) ($query['page'] ?? 1),
-            pageSize: (int) ($query['pageSize'] ?? OrderService::DEFAULT_PAGE_SIZE),
+            page: self::readInteger($query, 'page', 1),
+            pageSize: self::readInteger($query, 'pageSize', OrderService::DEFAULT_PAGE_SIZE),
             sortBy: (string) ($query['sortBy'] ?? 'created_at'),
             sortOrder: (string) ($query['sortOrder'] ?? 'asc'),
         ));
+    }
+
+    /** @param array<string, mixed> $input */
+    private static function readInteger(array $input, string $field, ?int $default = null): int
+    {
+        $value = array_key_exists($field, $input) ? $input[$field] : $default;
+        if (!is_int($value)) {
+            throw new InvalidInputException('Expected integer input', ['field' => $field]);
+        }
+        return $value;
     }
 }

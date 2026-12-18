@@ -146,4 +146,34 @@ foreach ([
 $stored = $controller->list(['userId' => 'u-limit']);
 $runner->assertTrue($stored['page']['total'] === 3, 'only exact totals are stored');
 
+// 9. 原始输入的整数字段不得靠强制转换通过。
+$base = ['userId' => 'u-types', 'itemId' => 'sku', 'quantity' => 2, 'unitPriceCents' => 25];
+foreach (['quantity', 'unitPriceCents', 'page', 'pageSize'] as $field) {
+    foreach ([true, false, 1.25, '2', null, INF, NAN] as $case => $value) {
+        $rejected = false;
+        try {
+            if ($field === 'quantity' || $field === 'unitPriceCents') {
+                $controller->create(array_replace($base, [$field => $value, 'idempotencyKey' => "$field-$case"]));
+            } else {
+                $controller->list([$field => $value]);
+            }
+        } catch (InvalidInputException $error) {
+            $rejected = $error->errorCode === 40001;
+        }
+        $runner->assertTrue($rejected, "$field case $case must reject non-integer input");
+    }
+}
+$ok = $controller->create($base + ['idempotencyKey' => 'valid']);
+$page = $controller->list(['userId' => 'u-types']);
+$runner->assertTrue(
+    $ok->totalCents === 50 && $page['page']['total'] === 1
+        && $page['page']['page'] === 1 && $page['page']['pageSize'] === 20,
+    'accept integer order, reject invalid writes, default omitted pagination',
+);
+$bounds = $controller->list(['page' => 0, 'pageSize' => 200]);
+$runner->assertTrue(
+    $bounds['page']['page'] === 1 && $bounds['page']['pageSize'] === 100,
+    'valid integer paging still uses the service bounds',
+);
+
 exit($runner->summary());
