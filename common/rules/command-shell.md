@@ -36,6 +36,31 @@ prepare_and_publish() {
 
 验收用调用方实际采用的写法运行整个函数，分别让每个必要步骤失败；核对退出码非零且未进入发布，再测完整成功路径。见 [Bash 手册：The Set Builtin](https://www.gnu.org/software/bash/manual/bash.pdf#page=81)。
 
+## 并行步骤逐个检查退出状态
+
+把必需步骤放到后台时，紧接每次 `&` 保存 `$!`。Bash 和 dash 的无参数 `wait` 不会把子任务失败当作自己的退出状态；`wait "$first" "$second"` 只返回最后一个参数对应的状态，也可能掩盖前一步失败。需要所有步骤成功时，在启动它们的同一个 Shell 中逐个等待：
+
+```sh
+prepare_catalog &
+catalog_pid=$!
+prepare_index &
+index_pid=$!
+
+status=0
+for pid in "$catalog_pid" "$index_pid"; do
+  if wait "$pid"; then
+    :
+  else
+    step_status=$?
+    [ "$status" -ne 0 ] || status=$step_status
+  fi
+done
+[ "$status" -eq 0 ] || exit "$status"
+publish
+```
+
+只在两步独立、都不直接发布成品时并行启动。一个失败后仍回收其他已启动的任务；示例按等待顺序保留首个失败状态，不是假定失败会自动取消其他任务。验收分别让前一步、后一步、两步都失败，核对返回非零且旧成品不变，最后测全成功。参见 [Bash wait 手册](https://www.gnu.org/software/bash/manual/html_node/Job-Control-Builtins.html#index-wait)。
+
 ## 逐行读取允许缺少末尾换行的文件
 
 如果导入格式接受最后一行不以换行结束，普通的 `while read` 可能丢掉已读到的最后一条：遇到 EOF 时 `read` 返回非零，即使变量里已有文本。对小型、普通的文本文件，可用：
