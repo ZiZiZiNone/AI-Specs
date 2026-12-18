@@ -52,7 +52,8 @@ export function createTicketFormController(initialValues, submitFn) {
     state.isSubmitting = true;
     try {
       const payload = toSubmitPayload(state.values);
-      return { ok: true, payload, result: await submitFn(payload) };
+      // Service 已归一化业务和 HTTP 结果；Promise 完成不等于保存成功。
+      return await submitFn(payload);
     } finally {
       state.isSubmitting = false;
     }

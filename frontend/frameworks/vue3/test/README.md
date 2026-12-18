@@ -6,7 +6,7 @@
 - `src/hooks/useRequestGuard.mjs`：单飞覆盖式 `start()` 真取消上一在途 `AbortController` + 单调序号防后发先至 + `abortAll()`；先更新请求归属，再触发同步取消回调，避免回调发出的新请求被旧流程覆盖
 - `src/services/httpClient.mjs`：HTTP 200 业务码 `code !== 0` 判定、`withTimeout` 预判已 abort、可被 `AbortSignal` 立即中断的退避重试、POST 禁自动重试
 - `src/logic/ticketQuery.logic.mjs`：URL Query 序列化/解析互逆、筛选/排序/pageSize 变更回第 1 页、批量删除动态页码修正
-- `src/logic/ticketValidation.logic.mjs`：全量错误替换（无旧错残留）、`toSubmitPayload` 剔除隐藏字段、`isSubmitting` 防重入锁、`handleBlur` 仅 dirty/已提交时报错
+- `src/logic/ticketValidation.logic.mjs`：全量错误替换（无旧错残留）、`toSubmitPayload` 剔除隐藏字段、`isSubmitting` 防重入锁、`handleBlur` 仅 dirty/已提交时报错。提交结果沿用请求封装的 `ok` 和 `error`；请求返回失败时保留输入，可由用户再次提交
 - `src/router/sessionGuard.mjs`：单飞 `ensureLoaded()` 彻底消除首屏刷新权限绕过漏洞
 
 ## 运行验证命令
