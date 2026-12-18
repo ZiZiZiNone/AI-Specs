@@ -38,3 +38,9 @@ app/
 当合同要计算两个已确定时间点之间的实际经过时间（如停机时长），Python 应先确认两个 `datetime` 都有可用的时区偏移，再用 `astimezone(timezone.utc)` 分别转为 UTC 后相减。若两个带时区对象共用同一个 `tzinfo`，直接相减会按当地钟表字段计算，可能忽略夏令时切换或重复时刻的 `fold` 差异。用 `replace(tzinfo=timezone.utc)` 改标签不是时区转换。
 
 这是时间点的计算规则，不适用于按当地钟表排班或按日历日收费。未确定偏移的当地时间要先按业务规则解析跳过或重复时刻；不默认套用服务器时区。验收覆盖普通时段、春季跳时、秋季回拨（相同钟表读数属于两个不同时间点），以及起终点相同；若接口接收无偏移值，还应核实按合同拒绝或显式解析。参见 [Python datetime 运算](https://docs.python.org/3.13/library/datetime.html#datetime-objects) 与 [zoneinfo 的 fold](https://docs.python.org/3.13/library/zoneinfo.html#using-zoneinfo)。
+
+## 分块文本输入跨块保留解码状态
+
+如果输入是流，读取到的一块字节不一定以字符结束。普通文本文件优先用指定编码的文本模式读取；必须自行处理字节块时，为整条流保留一个增量解码器，例如 `codecs.getincrementaldecoder("utf-8")(errors="strict")`。非末块使用 `decode(chunk, final=False)`；确认流结束后再用 `decode(b"", final=True)` 终结，检查是否缺失了最后几个字节。不要对每块单独 `decode()`；同一个合法字符跨块就可能报错或被替换。
+
+合同要求无损或拒绝损坏内容时，不使用 `errors="replace"` 静默改数据；允许替换的显示场景也要按合同处理。严格解码在流尾仍可能失败，若业务要求整份输入必须全部成功，不在确认解码完成前提交已读部分。用实际入口验收：同一份中文、表情和换行按多种字节块大小读取，结果一致；空输入、非法字节和截断的末尾分别符合合同。参见 [Python 增量解码器](https://docs.python.org/3.13/library/codecs.html#codecs.IncrementalDecoder) 与 [文本 I/O](https://docs.python.org/3.13/library/io.html#io.TextIOWrapper)。
