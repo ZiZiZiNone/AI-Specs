@@ -25,19 +25,18 @@ export function createServerActionGuard({ getSession, validateInput, canOperate,
  */
 export function createEffectGuard() {
   let active = null;
-  let seq = 0;
 
   function begin() {
-    active?.abort();
+    const previous = active;
     const controller = new AbortController();
     active = controller;
-    const token = ++seq;
+    previous?.abort();
     return {
       signal: controller.signal,
-      isCurrent: () => token === seq,
+      isCurrent: () => active === controller && !controller.signal.aborted,
       cleanup: () => {
-        controller.abort();
         if (active === controller) active = null;
+        controller.abort();
       },
     };
   }

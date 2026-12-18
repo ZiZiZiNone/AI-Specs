@@ -33,3 +33,36 @@ test('React effect guard aborts previous request on re-run and on unmount cleanu
   r2.cleanup();
   assert.equal(r2.signal.aborted, true);
 });
+
+test('React effect cleanup also ignores late success and failure from work that does not stop', async () => {
+  for (const fails of [false, true]) {
+    const request = createEffectGuard().begin();
+    const changes = [];
+    const work = Promise.resolve()
+      .then(() => {
+        if (fails) throw new Error('late failure');
+        return 'late success';
+      })
+      .then(
+        (result) => { if (request.isCurrent()) changes.push(result); },
+        (error) => { if (request.isCurrent()) changes.push(error.message); },
+      )
+      .finally(() => { if (request.isCurrent()) changes.push('settled'); });
+
+    request.cleanup();
+    await work;
+    assert.equal(request.signal.aborted, true);
+    assert.equal(request.isCurrent(), false);
+    assert.deepEqual(changes, []);
+  }
+});
+
+test('React old effect cleanup does not invalidate the active request', () => {
+  const guard = createEffectGuard();
+  const old = guard.begin();
+  const current = guard.begin();
+  old.cleanup();
+  assert.equal(old.isCurrent(), false);
+  assert.equal(current.isCurrent(), true);
+  assert.equal(current.signal.aborted, false);
+});
