@@ -277,6 +277,13 @@ if (!result.success) {
 
 ---
 
+
+### 界面锁定不等于提交字段
+
+构造原生表单提交数据或 `new FormData(form)` 时，普通禁用控件不会进入表单数据。业务要求“不能编辑但必须随表单提交”时，支持 `readonly` 的已命名文本控件可以设为只读；下拉框等不支持 `readonly` 的控件，保持显示锁定，并在统一提交入口从表单模型写入约定值。若走原生提交，也可用同一来源维护一个已命名的隐藏字段。单值字段只写一次；不能把隐藏或只读当作服务端校验。
+
+用实际提交路径检查发送的键和值：必须提交的锁定字段恰有一份；业务约定省略的禁用字段仍不存在；合法空串和 `0` 不被当成缺省。参见 [HTML 表单数据构造](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-the-entry-list) 和 [HTML readonly](https://html.spec.whatwg.org/multipage/input.html#the-readonly-attribute)。
+
 ## 特殊场景处理
 
 ### 异步验证
