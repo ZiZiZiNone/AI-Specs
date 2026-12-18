@@ -98,6 +98,10 @@ export class MemoryOrderStore {
   }
 }
 
+function isNonBlankText(value) {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
 export class OrderService {
   constructor(repo, tx, clock = () => Math.floor(Date.now() / 1000)) {
     this.repo = repo;
@@ -106,7 +110,8 @@ export class OrderService {
   }
 
   create(input) {
-    if (!input.userId?.trim() || !input.itemId?.trim() || !input.idempotencyKey?.trim() ||
+    if (!isNonBlankText(input.userId) || !isNonBlankText(input.itemId) || !isNonBlankText(input.idempotencyKey) ||
+        (input.couponCode != null && typeof input.couponCode !== 'string') ||
         !Number.isSafeInteger(input.quantity) || input.quantity <= 0 ||
         !Number.isSafeInteger(input.unitPriceCents) || input.unitPriceCents <= 0) {
       throw new DomainError(40001, 'Invalid order parameters');
