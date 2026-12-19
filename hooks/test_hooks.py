@@ -310,10 +310,11 @@ class HooksAdapterTest(unittest.TestCase):
 
     def test_post_edit_zero_token_on_pass_and_blocks_repeated_bad_import(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "package.json").write_text('{"dependencies":{"vue":"3"}}', encoding="utf-8")
             ok_file = Path(tmp) / "Good.ts"
             ok_file.write_text("import { api } from '@/services/api.ts';\n", encoding="utf-8")
             c_ok, o_ok, e_ok = adapter.dispatch(
-                {"session_id": self.sid, "tool_name": "Write", "tool_input": {"file_path": str(ok_file)}},
+                {"cwd": tmp, "session_id": self.sid, "tool_name": "Write", "tool_input": {"file_path": str(ok_file)}},
                 "PostToolUse",
             )
             self.assertEqual((c_ok, o_ok, e_ok), (0, "", ""))
@@ -322,7 +323,7 @@ class HooksAdapterTest(unittest.TestCase):
             bad_file.write_text("import { api } from '../services/api';\n", encoding="utf-8")
             for _ in range(3):
                 c_bad, o_bad, e_bad = adapter.dispatch(
-                    {"session_id": self.sid, "tool_name": "Write", "tool_input": {"file_path": str(bad_file)}},
+                    {"cwd": tmp, "session_id": self.sid, "tool_name": "Write", "tool_input": {"file_path": str(bad_file)}},
                     "PostToolUse",
                 )
                 self.assertEqual(c_bad, 2)
@@ -331,11 +332,31 @@ class HooksAdapterTest(unittest.TestCase):
                 bad_file.write_text(bad_file.read_text(encoding="utf-8") + "\n", encoding="utf-8")
 
             c_open, _, e_open = adapter.dispatch(
-                {"session_id": self.sid, "tool_name": "Write", "tool_input": {"file_path": str(bad_file)}},
+                {"cwd": tmp, "session_id": self.sid, "tool_name": "Write", "tool_input": {"file_path": str(bad_file)}},
                 "PostToolUse",
             )
             self.assertEqual(c_open, 2)
             self.assertIn("多次被拦", e_open)
+
+    def test_import_gate_uses_the_changed_files_own_frontend_scope(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "package.json").write_text('{"dependencies":{"vue":"3"}}', encoding="utf-8")
+            server = root / "server"
+            server.mkdir()
+            manifest = server / "package.json"
+            manifest.write_text('{"dependencies":{"express":"5"}}', encoding="utf-8")
+            handler = server / "handler.ts"
+            handler.write_text('import "./model.js";', encoding="utf-8")
+            ui = root / "view.ts"
+            ui.write_text('import "./model.js";', encoding="utf-8")
+            state = ss.default_state()
+            self.assertEqual(adapter.check_written_file(str(handler), state, root), [])
+            self.assertEqual(adapter.check_written_file(str(ui), state, root)[0][0], "FE-IMPORT")
+            manifest.write_text('{"dependencies":{"react":"19","express":"5"}}', encoding="utf-8")
+            self.assertEqual(adapter.check_written_file(str(handler), state, root), [])
+            manifest.write_text('{"dependencies":{"react":"19"}}', encoding="utf-8")
+            self.assertEqual(adapter.check_written_file(str(handler), state, root)[0][0], "FE-IMPORT")
 
     def test_stop_gate_blocks_untested_edits_and_passes_after_test_command(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
