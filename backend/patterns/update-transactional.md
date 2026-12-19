@@ -38,6 +38,23 @@
 
 用目标数据库执行「第一项成功、第二项在第二条写入失败、第三项成功」，提交后核对只有第一与第三项、失败项没有残留；另测全部成功但外层最后回滚，确认释放保存点没有让任何项提前持久化。参见 [PostgreSQL ROLLBACK TO SAVEPOINT](https://www.postgresql.org/docs/17/sql-rollback-to.html) 与 [SQLite 保存点](https://sqlite.org/lang_savepoint.html)。
 
+## 用来源表更新时，先保证每个目标只匹配一行
+
+在 PostgreSQL 和 SQLite 的 `UPDATE ... FROM` 中，同一个目标行若匹配多个来源行，不会为每条来源执行一次更新，也不保证选择哪条。若合同要求累计一批已验证的入库变动，先按目标键合成一行，再用同一个键更新：
+
+```sql
+UPDATE inventory AS target
+SET quantity = target.quantity + changes.delta
+FROM (
+    SELECT item_id, SUM(quantity_delta) AS delta
+    FROM accepted_movements
+    GROUP BY item_id
+) AS changes
+WHERE target.item_id = changes.item_id;
+```
+
+示例假定数量非空、汇总可表示、每条已接收变动都应累计，且无匹配时保持原值。若合同是每个目标只接受一个来源值，就用来源表的唯一约束或预先拒绝重复，不为掩盖冲突而取任意第一条或求和。按租户或其他字段区分目标时，聚合和连接都含同一完整键。通过目标数据库写后读回多条匹配、改变来源顺序、单条、无匹配和空批次；不能只看更新了几行。参见 [PostgreSQL UPDATE](https://www.postgresql.org/docs/17/sql-update.html#SQL-UPDATE-NOTES) 和 [SQLite UPDATE FROM](https://www.sqlite.org/lang_update.html#update_from)。
+
 ## 正例指针
 
 - `backend/examples/golden/service-slice.md`「2. 服务承载规则与事务边界」：闭包定界、同事务落子、冲突后外部回读。
