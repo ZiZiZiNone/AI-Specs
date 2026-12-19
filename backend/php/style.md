@@ -43,3 +43,9 @@
 接口只接受四位年份的 `YYYY-MM-DD` 日历日期时，先要求字符串，再检查完整的 ASCII 数字格式和分隔符。例如用 `\A([0-9]{4})-([0-9]{2})-([0-9]{2})\z` 取得年、月、日，然后按月、日、年的次序调用 `checkdate`。若业务还限制年份或日期区间，在保存前单独校验；如果仅需日历日期，通过后保留原值，不引入当前时刻或时区。
 
 不要只看 `DateTimeImmutable::createFromFormat` 是否返回对象：有些无效日期会溢出成下一月的有效日期。实际需要日期对象时，按所需格式解析并检查错误、警告和格式回写；不要把溢出后的结果当作原始日期已通过。用实际保存入口验收合法闰日、非法闰日、零月或零日、尾部换行及未补零字段；拒绝不得改变旧数据。参见 [PHP checkdate](https://www.php.net/manual/en/function.checkdate.php) 与 [DateTimeImmutable::createFromFormat](https://www.php.net/manual/en/datetimeimmutable.createfromformat.php)。
+
+## 按月重复时保留原始日号
+
+如果合同规定每月用原始日号、当月没有该日则用月末，从已校验的原日期取得日号。例如原日期是 1 月 31 日，2 月用 28 或 29 日，3 月恢复 31 日。不要在 31 日直接执行 `modify('+1 month')`，PHP 会把超出的天数进位到再下一个月；也不要用上一次缩短后的日号推算下一次。
+
+计算第 N 期时，先把原日期移到原月 1 日，再增加 N 个月，取得目标年月；以原日号与目标月天数（`format('t')`）的较小值作为目标日。这里是日历日期，假定 N 已按合同检查；固定天数间隔或遇假期推迟另按合同处理。验收实际读取生成的多期结果，覆盖 28/29/30 天的月份、跨年和短月后恢复原日号。参见 [PHP DateTimeImmutable::modify](https://www.php.net/manual/en/datetimeimmutable.modify.php) 与 [DateTimeInterface::format](https://www.php.net/manual/en/datetime.format.php)。
