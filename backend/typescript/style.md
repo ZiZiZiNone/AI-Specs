@@ -58,3 +58,9 @@ const observedSeconds = rawSeconds.filter(isPresent);
 按业务约定的相等规则取键；只有合同要求忽略大小写、空白等差异时，才先统一表示再查重。如果合同允许同键合并或以后项覆盖，按该约定处理，不套用拒绝规则。数据库批次也必须保持其事务和唯一性约束，内存检查不能代替并发写入约束。参见 [ECMAScript Map.prototype.set](https://tc39.es/ecma262/multipage/keyed-collections.html#sec-map.prototype.set) 和 [Map.prototype.has](https://tc39.es/ecma262/multipage/keyed-collections.html#sec-map.prototype.has)。
 
 通过实际导入入口检查相邻及隔行重复、内容相同的重复、合法空字段和无重复批次；验收拒绝后旧索引未被替换，且合法批次的条数和字段都正确。空批按合同单独验收。
+
+## 有顺序的业务列表用数组传递
+
+如果返回列表必须保留扫描、登记等输入顺序，直接从有序数组生成响应；同时需要按编号查找且要按录入顺序遍历时，用 `Map` 建索引，再以 `[...index.values()]` 生成响应数组。不要把列表转成以业务编号为键的普通对象，再用 `Object.values` 还原顺序。普通对象会把符合数组索引规则的字符串键先按数值升序枚举。例如按 `"10"`、`"2"`、`"01"` 录入，枚举顺序会变成 `"2"`、`"10"`、`"01"`。
+
+仅需要按编号查询且结果没有顺序约定时，不必替换现有对象接口。用 `Map` 前明确是否允许重复编号；要求唯一时先查重。需要按业务字段排序时明确比较规则，不用录入顺序代替。验收解析实际响应，比较完整条目和顺序；覆盖逆序数字形编号、前导零与字母编号、空列表。参见 [ECMAScript 普通对象键顺序](https://tc39.es/ecma262/multipage/ordinary-and-exotic-objects-behaviours.html#sec-ordinaryownpropertykeys) 与 [Map 值迭代](https://tc39.es/ecma262/multipage/keyed-collections.html#sec-map.prototype.values)。
