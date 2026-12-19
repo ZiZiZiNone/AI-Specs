@@ -40,3 +40,9 @@
 只在合同规定的计算阶段舍入。例如合同要求四舍五入到分时，用 `amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)`；其他规则应选择对应舍入方式。按业务上界设置足够的运算精度，不能让中间运算先无意舍入。如果合同要求拒绝多余小数位，就直接校验拒绝，而不是自动舍入。
 
 从导入到结算或导出验证正负临界值、零、金额上界和不合法输入，直接比较最终金额。需要精确到分但接收更细精度时，至少验证一个二进制近似会改变舍入结果的中点，如 `2.675`。参见 [Python Decimal 构造](https://docs.python.org/3.13/library/decimal.html#decimal.Decimal) 与 [quantize](https://docs.python.org/3.13/library/decimal.html#decimal.Decimal.quantize)。
+
+## 日期必须是固定格式时校验原文
+
+如果接口或导入文件只接受 `YYYY-MM-DD` 形式的日历日期，先确认输入是字符串，再用 `date.fromisoformat(text)` 校验日期，并要求 `parsed.isoformat() == text`。单靠解析成功不够：Python 3.11 起它也接受 `YYYYMMDD` 和 ISO 周日期；这些是有效日期表示，却不符合这个接口的固定格式。若业务允许多种日期表示，按原合同解析或规范化，不加这一限制。含时刻或时区的字段属于不同合同，不能按日期截断。
+
+从实际保存或导入入口验收合法闰日、无效日历日、紧凑日期、ISO 周日期和带时刻的文本；拒绝时不得把输入悄悄改成另一种表示后写入。参见 [Python date.fromisoformat](https://docs.python.org/3.13/library/datetime.html#datetime.date.fromisoformat) 与 [date.isoformat](https://docs.python.org/3.13/library/datetime.html#datetime.date.isoformat)。
