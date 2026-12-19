@@ -20,6 +20,19 @@
 
 给已有表收紧约束时，先查出存量空值并按业务约定修复或排除，这一步不默认把空值补成 0；按现有迁移规则，使用目标引擎与版本验证变更。验收分别写入显式 0、负值、显式 `NULL` 和省略字段，从数据库读回确认实际结果。参见 [PostgreSQL 约束](https://www.postgresql.org/docs/17/ddl-constraints.html) 与 [SQLite CREATE TABLE](https://sqlite.org/lang_createtable.html#check_constraints)。
 
+## 只对满足条件的行强制唯一
+
+当合同允许同一库位有多条历史分配、但只允许一条生效分配时，在支持部分索引的 PostgreSQL 和 SQLite 中，用部分唯一索引。示例假定库位编号 `bin_id` 与状态 `state` 均不能为空，且 `live` 是唯一计入的状态：
+
+```sql
+CREATE UNIQUE INDEX allocations_one_live_per_bin
+    ON allocations (bin_id) WHERE state = 'live';
+```
+
+它同时约束新插入和更新为生效状态的记录。仅由应用先查再写不能代替数据库约束；全表唯一也不符合需求，会挡住合法历史。同一库位更换生效记录且要求原子完成时，在同一事务中先结束旧分配，再启用新分配；失败时回滚。若业务要求至少有一条生效记录，或编号可空且空值也要参与唯一判断，不能只依靠此例。
+
+在存量表先用同一条件筛选后按库位分组，查出 `COUNT(*) > 1` 的冲突并按业务规则处理；实际建索引仍须成功才算约束已生效。上例展示约束形状，不是生产上线命令；已有大表按本页迁移要求选实际建索引方式。验收同时覆盖第二条生效记录的插入、从历史改为生效、不同库位各一条、合法的多条历史、结束旧记录后替换，以及存量冲突时拒绝建索引。参见 [PostgreSQL 部分索引](https://www.postgresql.org/docs/17/indexes-partial.html) 与 [SQLite 部分索引](https://www.sqlite.org/partialindex.html)。
+
 ## 检查清单
 
 - [ ] Schema 变更已纳入版本化迁移脚本并附回滚方案
