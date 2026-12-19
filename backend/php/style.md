@@ -31,3 +31,9 @@
 ## 检查清单
 
 - [ ] 单方法无超长嵌套，无 `global` 变量
+
+## 一次填入多个纯文本占位符
+
+合同要求只替换原模板中的占位符、不给替换结果再套一轮时，用双参数 `strtr($template, $valuesByMarker)`，其中键是模板约定的非空标记，值是已验证的文本。它优先匹配更长的键，也不会再次查找新写入的值。数组形式的 `str_replace` 会按顺序在上一步结果上继续替换，某个值恰好含后续标记时会改变原值。确需分步转换时则明确执行顺序，不用单次替换代替；这两种做法都不替代 HTML 等输出编码。
+
+从实际导出入口比较字面结果，覆盖重复标记、无匹配、合同允许的空值、替换值含另一个标记；若允许标记重叠，再测长短键。参见 [PHP strtr](https://www.php.net/manual/en/function.strtr.php) 和 [str_replace](https://www.php.net/manual/en/function.str-replace.php)。
