@@ -43,36 +43,24 @@ list.value[index].priority = 'urgent';
 ### reactive
 - 仅用于**需要按字段读写**的场景，典型是表单值对象。
 - 理由：表单要支持 `values[field] = value` 的字段级写入，用 ref 需处处 `.value` 且整体
-  替换会让受控组件失焦。
+  替换会让字段级更新更繁琐。
 - 解构必须用 `toRefs`，否则丢失响应性。
-- **禁止嵌套 reactive**：不要把已经是 reactive/ref 的对象再包一层 `reactive({...})`，
-  会产生两个代理身份，写入与读取可能走不同代理导致读到旧值。
+- 普通 `reactive` 对象可嵌套。访问已有可变响应式对象时会重用同一代理，不会因为外层也是 `reactive` 就出现第二份字段值。只需组织已有状态而不追踪外层属性替换时，用普通对象；外层属性本身也要响应赋值时，再使用响应式容器。
+- 区分普通对象属性和集合元素：深层 `reactive` 对象的属性会自动解包 ref；响应式数组元素或 `Map` 的值不会自动解包，需要 `.value`。这不等于容器返回的 ref 一定与原 ref 引用相等。
 
 ```typescript
-// ✅ 表单值按字段写入
-const values = reactive<TicketFormValues>(createEmptyFormValues());
-values[field] = value;
+const values = reactive({ route: "R1" });
+const errors = ref<string[]>([]);
 
-// ✅ 组装视图模型用 computed，不再包 reactive
-const viewModel = computed(() => ({
-  values,
-  errors,
-  isSubmitting: isSubmitting.value,
-}));
+// 仅组织已有状态，保留 errors 的 ref 接口
+const viewModel = { values, errors };
+
+// 需要追踪替换才让容器响应；页面仍读同一个 values 代理
+const state = reactive({ values, errors });
+// state.values === values；state.errors 已解包，无须 .value
 ```
 
-```typescript
-// ❌ 嵌套 reactive：values 被二次代理，写入与模板读取可能不是同一代理
-const viewModel = reactive({
-  values,
-  isSubmitting: computed(() => isSubmitting.value),
-});
-```
-
-「嵌套 reactive」这一条属机制类结论（依据 Vue 的代理身份语义），
-成立理由已写明，可用一个最小复现验证。
-
-> 见 `frontend/examples/golden/README.md`「示例教什么、不教什么」。
+验收让页面直接读取已有状态，再分别通过原代理和外层对象更新字段，核对两次渲染；如果外层还装有 ref，另验读取和赋值是否按合同解包。参见 [Vue 代理与原对象](https://vuejs.org/guide/essentials/reactivity-fundamentals.html#reactive-proxy-vs-original) 和 [ref 解包细节](https://vuejs.org/guide/essentials/reactivity-fundamentals.html#additional-ref-unwrapping-details)。
 
 ### computed
 - 派生值一律 computed，不冗余存一份（见 `frontend/rules/store.md`「派生值实时计算（selector/计算属性），不冗余存一份」）。
@@ -137,7 +125,7 @@ watch(
 
 - [ ] 基本类型用 ref，整体替换的引用类型用 shallowRef
 - [ ] reactive 仅用于按字段读写的表单值
-- [ ] 无嵌套 reactive（未对已响应式对象二次包装）
+- [ ] 外层响应式容器用于跟踪实际赋值；ref 解包符合消费方合同
 - [ ] reactive 解构用了 toRefs
 - [ ] shallowRef 的更新是整体赋值，无深层字段修改
 - [ ] 派生值用 computed，未冗余存储
