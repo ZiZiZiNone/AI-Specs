@@ -28,6 +28,14 @@
 
 保持数据按同一规则排序。只需要判断存在时可以用 `binary_search`；同键有多条且要读全时用 `equal_range`，不把第一条当成唯一记录。验收覆盖空列表、首末两侧缺失、有效键之间的缺失、合法零值和允许的重复键。参见 [C++ lower_bound](https://eel.is/c++draft/lower.bound)。
 
+## 可选布尔值要区分未提供与显式关闭
+
+C++17 起，`std::optional<bool>` 可以表示未提供、`false`、`true`。用 `if (setting)` 或 `setting.has_value()` 判断的是**是否提供**，不是是否开启；装着 `false` 时也会进入分支。
+
+如果缺失代表继承已有值，用 `setting.value_or(current)`，显式 `false` 会覆盖原先的 `true`。如果缺失需要保留成单独结果或记录为「未修改」，先用 `has_value()` 分流，只在确认有值后读取 `*setting`。接口只有开、关两种状态且不会区分遗漏时，直接使用 `bool`。
+
+用实际设置入口分别提交未提供、`false` 和 `true`，重新读回结果；至少验证原先开启时能显式关闭、原先关闭时能显式开启、遗漏时两种原状态均不改变。参见 [C++ optional 的观察接口](https://eel.is/c++draft/optional.observe)。
+
 ## 按条件删除 vector 元素
 
 当任务要求缩短 `std::vector` 时，只调用 `std::remove_if` 不够。它把保留项移到前段并返回新的逻辑末尾，不改变容器大小，也不能把返回位置之后的元素当成删除结果读取。只需要处理保留区间、不要求改动大小时，可以使用这个区间，不必擦除；前提是允许原容器内容被重排。
