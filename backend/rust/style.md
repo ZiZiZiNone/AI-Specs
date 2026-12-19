@@ -17,6 +17,12 @@
 
 验收分别输入有值与缺值，断言业务结果，同时核对备用动作分别执行零次和一次；合法的 0 等已有值不能触发备用动作。参见 [Rust Option::unwrap_or](https://doc.rust-lang.org/std/option/enum.Option.html#method.unwrap_or) 和 [unwrap_or_else](https://doc.rust-lang.org/std/option/enum.Option.html#method.unwrap_or_else)。
 
+## 保留同一业务编号首次出现的记录
+
+如果条目必须按原顺序输出，同一编号只保留第一次出现的完整记录，用 `HashSet` 记录已见编号，并按列表原顺序保留新编号。例如编号是可复制的整数时：`let mut seen = HashSet::new(); rows.retain(|row| seen.insert(row.id));`。集合只用于判断是否见过，不从集合枚举输出。对已确认同键相邻的输入，可直接用 `dedup_by_key`；它不能去掉相隔的重复项。若不要求保留全局原顺序，也可按键排序后去重，仍须保证选中的是合同要求保留的记录。
+
+通过实际消费或导出结果验收相邻重复、隔项重复、唯一项、空输入和首末同键但字段不同；比较完整记录及输出顺序。合同若要求拒绝重复或保留最后一条，不能套用首条优先。参见 [Rust Vec::retain](https://doc.rust-lang.org/std/vec/struct.Vec.html#method.retain)、[dedup_by_key](https://doc.rust-lang.org/std/vec/struct.Vec.html#method.dedup_by_key) 与 [HashSet::insert](https://doc.rust-lang.org/std/collections/struct.HashSet.html#method.insert)。
+
 ## 检查清单
 - [ ] 生产路径零 `.unwrap()` / `.expect()`，零 `unsafe`
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
