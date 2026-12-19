@@ -18,6 +18,12 @@ internal/
 ## 依赖方向红线
 - 严格单向：`controller → service/logic → dao/model`，`internal/` 防止外部项目耦合内部实现；`dao` 绝不反向依赖 `logic` 或 `api`。
 
+## 查询参数必须完整有效时检查解析错误
+
+如果接口合同要求请求的整个查询串都能解析（例如筛选参数写错时必须提示，而不是按部分条件查），在 HTTP 入口用 `values, err := url.ParseQuery(r.URL.RawQuery)`。有错误时按合同返回请求错误，不使用同时返回的部分值。单用 `r.URL.Query()` 会丢掉无法解析的键值对，可能把有错的筛选变成成功响应，甚至只按剩余条件查询。
+
+解码成功后仍按字段合同验证允许的键、重复项、空值和范围。允许忽略不合要求项的接口按其约定处理，不把严格拒绝套到所有接口。从实际 HTTP 入口验收正常编码、可重复参数、编码后的分隔符、空值、只有坏参数和好坏参数混合；需要整串有效时核对拒绝后没有进入查询逻辑。参见 [Go url.URL.Query](https://pkg.go.dev/net/url#URL.Query) 和 [url.ParseQuery](https://pkg.go.dev/net/url#ParseQuery)。
+
 ## JSON 列表：空数组不是 null，也不是字段缺失
 
 当接口承诺列表字段必定返回 JSON 数组时，在组装响应时把 nil 切片映射成非 nil 的空切片，不必为此改变仓储内部的数据表示。Go 标准库 `encoding/json`（v1）默认把 nil 切片编码为 `null`，把非 nil 的空切片编码为 `[]`；列表字段加 `omitempty` 会省略两种空值，不能用它实现“字段一定存在且为空数组”。这里说的是普通列表切片；`[]byte` 不按普通数组编码，自定义序列化也要按实际项目验收。
