@@ -17,6 +17,21 @@ fmt.Printf("login user=%s token=%s
 ", user, token)
 ```
 
+## 在操作退出时计算耗时
+
+若要覆盖提前返回和正常结束，入口记录 `start := time.Now()`，用无参延迟函数在退出时计算并记录耗时：
+
+```go
+start := time.Now()
+defer func() {
+    observeDuration(time.Since(start))
+}()
+```
+
+不要写成 `defer observeDuration(time.Since(start))`：调用延后了，但参数在登记 `defer` 时就已求值，测不到等待或处理的时间。如果只记录成功分支，直接在成功时计算即可。若对资源关闭也要计时，安排计时记录在关闭之后；多个 `defer` 按登记的逆序执行。
+
+验收用可控时钟推进一段确定时间，从实际操作入口断言正常和提前返回各记录一次正确耗时；再测合法的零耗时，不靠真实休眠判定。参见 [Go 延迟语句](https://go.dev/ref/spec#Defer_statements) 与 [time.Since](https://pkg.go.dev/time#Since)。
+
 ## 检查清单
 
 - [ ] 无 `fmt.Print*` / 全局裸 `log.Printf` 混入业务代码
