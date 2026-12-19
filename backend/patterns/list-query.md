@@ -125,6 +125,12 @@ ORDER BY o.id;
 
 需要每个账户或分组单独累计时，在窗口内加相应的 `PARTITION BY`；最终结果也按合同显式排序，不靠窗口排序决定显示顺序。若业务要求同一时刻的记录共享该时刻累计值，不改成逐行窗口；也可先按时刻聚合再算累计。验收用相同时间戳、不同金额、至少两个分组与反向插入顺序，核对每一行而不只检查最终合计。参见 [PostgreSQL 窗口函数](https://www.postgresql.org/docs/17/tutorial-window.html) 与 [SQLite 窗口函数](https://www.sqlite.org/windowfunctions.html)。
 
+## 拼接组内文本时给聚合本身排序
+
+如果每组拼接后的文本必须遵守业务顺序，把排序写在聚合调用中，不只写在查询末尾。以 PostgreSQL 17 和支持该语法的 SQLite 为例：`string_agg(label, ' / ' ORDER BY step, id)`。外层 `ORDER BY` 只排列分组结果，不能决定组内文本顺序。按业务顺序键排序，再用组内唯一且非空的键打破并列；允许排序字段为空时明确它排在哪边。
+
+验收从实际报表读取完整字符串，打乱插入顺序，覆盖顺序键并列、应保留的重复文字、空文本或 `NULL`（按合同分别处理）和无记录。若输出不要求组内顺序，不额外为它排序。参见 [PostgreSQL 聚合函数](https://www.postgresql.org/docs/17/functions-aggregate.html) 和 [SQLite 聚合函数](https://www.sqlite.org/lang_aggfunc.html)。
+
 ## 正例指针
 
 - `backend/examples/golden/service-slice.md`「3. 仓储收敛查询实现」：查询组装收敛在数据层，业务层只传过滤结构。
