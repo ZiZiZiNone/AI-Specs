@@ -24,6 +24,10 @@
 
 验收覆盖有效值与相邻无效值、`0` 与 `"0"`、有前导零的码及不允许的类型。保留合同指定的类型，不一律转为整数或字符串。参见 [PHP in_array](https://www.php.net/manual/en/function.in-array.php)。
 
+只判断是否存在，用 `in_array`；需要得到匹配键时，用 `array_search($value, $items, true)`。只在返回值严格等于 `false` 时视为未找到；不能用 `if ($key)` 或 `== false`，因为合法的键可能是 `0` 或空字符串。它只返回第一个匹配键；若合同要处理全部匹配，不能只处理一次搜索结果。
+
+从实际更新或删除入口验收首项（键 `0`）、合同允许的空字符串键、找不到时不改原数组、同值多项及同形不同类型的值。参见 [PHP array_search](https://www.php.net/manual/en/function.array-search.php)。
+
 ## 检查清单
 
 - [ ] 单方法无超长嵌套，无 `global` 变量
