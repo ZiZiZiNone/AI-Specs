@@ -131,6 +131,8 @@ Bash 或 POSIX Shell 写命令包装器、需要把调用方参数原样传给�
 
 若输出是要替换的成品，按下一节先重定向到目标文件系统上的临时文件，检查生产命令退出状态再发布；不能为了字节保真直接覆盖旧文件。用真实入口逐字节核对空输出、无末尾换行、一条和多条末尾换行、允许的 NUL；另确认生产命令失败时旧成品不变。参见 [GNU Bash 命令替换](https://www.gnu.org/software/bash/manual/bash.pdf#page=42)。
 
+如果数据已经是合法的 Shell 文本变量，且输出契约要求按原样打印该值后附加一个换行，用 `printf '%s\n' "$value"`；不附加换行时用 `printf '%s' "$value"`。不要用 `echo "$value"`：加引号只保护参数边界，不能阻止 `echo` 把 `-n` 当成选项，或在某些 Shell 中解释反斜杠。让格式串保持常量，把值作为参数，不要把值本身作为格式。通过实际脚本输出核对空值、以连字符开头、百分号、反斜杠和含换行文本。参见 [GNU Coreutils echo：变量内容的可移植输出](https://www.gnu.org/software/coreutils/manual/html_node/echo-invocation.html)。
+
 ## 发布文件
 
 如果读取者不能看到半成品，先把结果写到目标所在文件系统的临时文件。确认所有步骤成功、文件内容和权限符合要求后，再用原子重命名替换目标。不支持原子替换时报告失败，不回退为复制覆盖。使用支持相应选项的 GNU `mv` 时，可用 `mv --no-copy -T -- "$temp" "$target"` 拒绝复制回退并把目标当作文件路径。[GNU mv 手册](https://www.gnu.org/software/coreutils/manual/html_node/mv-invocation.html)
