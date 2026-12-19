@@ -15,6 +15,12 @@
 
 验收同时断言结果顺序、原数组内容和两个数组不是同一个对象；覆盖 `2` 与 `10`、负值、小数、重复值及空数组。若输入还允许缺失值、`NaN` 或无穷值，先定义这些值的处理规则，不能套用上述有限数值前提。参见 [ECMAScript 的 sort](https://tc39.es/ecma262/multipage/indexed-collections.html#sec-array.prototype.sort) 与 [toSorted](https://tc39.es/ecma262/multipage/indexed-collections.html#sec-array.prototype.tosorted)。
 
+## 按业务键删除前区分未找到和首项
+
+需要原地删除一条已匹配记录时，先用 `findIndex` 定位；下标小于 0 时走合同规定的未找到分支，不改集合。只有找到才调用 `splice(index, 1)`。直接把 `-1` 传给 `splice` 会删除非空数组的最后一项；`if (index)` 也不正确，因为首项下标 0 为假而 -1 为真。若合同要求生成新列表并删除所有匹配项，可用 `filter`，但不要把它用于只删除一条且可能有多项匹配的合同。
+
+从实际删除入口验收首、中、末、目标不存在及空列表；查看删后列表，并按合同核对未找到时的状态及旧数据未变。参见 [ECMAScript Array.findIndex](https://tc39.es/ecma262/multipage/indexed-collections.html#sec-array.prototype.findindex) 与 [Array.splice](https://tc39.es/ecma262/multipage/indexed-collections.html#sec-array.prototype.splice)。
+
 ## 数组中的可变元素要分别创建
 
 如果各槽位的对象或数组要独立修改，不用 `Array(n).fill(object)`：它会把同一个值写进每个槽位，填入对象时不会复制对象。用工厂逐个构造，例如 `Array.from({ length: n }, () => ({ values: [] }))`；每个槽位要独立的嵌套对象也在工厂内创建。填同一个数字、字符串等原始值时仍可用 `fill`；刻意共享对象时应明确这一约定。
