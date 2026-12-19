@@ -41,6 +41,12 @@
 
 用目标 Java 启动独立进程，至少在英语和土耳其语默认地区（如 `-Duser.language=tr`）运行相同入口，核对大小写混用的合法标记、未知值、空值，以及合同只允许 ASCII 时的非 ASCII 输入。见 [Java String.toLowerCase](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html#toLowerCase())。
 
+## 严格布尔文本先校验允许值
+
+配置或导入字段如果只接受文本 `true` 和 `false`，在输入边界分别识别两个合法值，其他值按合同报错。不要单用 `Boolean.parseBoolean` 或 `Boolean.valueOf(String)` 校验：它们忽略大小写识别 `true`，而把 `false`、拼错、空串和 `null` 都判为假。对区分大小写的合同，用 `"true".equals(value)` 和 `"false".equals(value)` 分支，剩余分支拒绝。若合同允许大小写变化、去空格或缺省，分别按合同处理，不让非法非空文本触发缺省。布尔类型已经由解析器严格校验时，不转回字符串重验。
+
+从实际配置加载或导入入口验证两个合法值、缺字段、空串、未知值及合同规定的大小写和空白。整份配置或批次必须全部合法时，验证拒绝不会覆盖旧结果。参见 [Java Boolean.parseBoolean](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Boolean.html#parseBoolean(java.lang.String))。
+
 ## 只有缺值才执行后备操作
 
 `Optional` 已有值时，若要避免读取文件、查询或重新计算等后备动作，用 `value.orElseGet(() -> loadFallback())`。调用 `value.orElse(loadFallback())` 会先求参数值，即使已有结果也会执行后备动作；后备读取失败甚至会让本来可以成功的路径报错。已有常量或已计算好的默认值仍可用 `orElse(defaultValue)`。非空的空字符串如属于合法值，不为触发回退而改成 `Optional.empty()`。
