@@ -699,7 +699,20 @@ def handle_pre_tool(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, st
     return 0, "", ""
 
 
-def scan_single_file(fp: str, workspace: Path | None = None) -> list[tuple[str, str]]:
+def needs_import_gate(fp: str, root: Path) -> bool:
+    if not fp.endswith(FRONTEND_EXTS):
+        return False
+    scoped = engineering.scope_for(root, (fp,))
+    routes = [route for project, paths in scoped.items() for route in project.routes(paths)]
+    return bool(routes) and all(route in (engineering.VUE, engineering.REACT, engineering.MINIPROGRAM)
+                                for route in routes)
+
+
+def source_gate_key(fp: str, imports: bool) -> str:
+    return f"{fp}::imports:{int(imports)}"
+
+
+def scan_single_file(fp: str, workspace: Path, imports: bool) -> list[tuple[str, str]]:
     """按扩展名懒加载对应 L2 校验器，返回 [(ruleId, compact_msg)]。"""
     issues: list[tuple[str, str]] = []
     p = Path(fp)
@@ -715,7 +728,7 @@ def scan_single_file(fp: str, workspace: Path | None = None) -> list[tuple[str, 
             if p.name.endswith(exts) and pattern.search(line):
                 issues.append((rule_id, f"[BLOCK {rule_id}] {p.name}:{i} {desc} -> 按 common/rules/security.md 修复"))
 
-    if p.name.endswith(FRONTEND_EXTS):
+    if imports:
         imp = load_script_module("check_import_path", "check-import-path.py")
         try:
             for finding in imp.scan_file(p, workspace):
@@ -1101,7 +1114,7 @@ def handle_post_tool(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, s
     for path in dict.fromkeys(paths):
         if path:
             fp = str((Path(ctx["cwd"]) / path.strip()).resolve())
-            issues.extend(check_written_file(fp, state))
+            issues.extend(check_written_file(fp, state, workspace_root(ctx, state)))
     return format_block(state, "edit", issues) if issues else (0, "", "")
 
 
@@ -1110,7 +1123,7 @@ def invalidate_verification(state: dict[str, Any]) -> None:
     state["pending_verification"] = {key: row for key, row in state["pending_verification"].items() if row[1].startswith("rules:")}
 
 
-def check_written_file(fp: str, state: dict[str, Any]) -> list[tuple[str, str]]:
+def check_written_file(fp: str, state: dict[str, Any], preferred_scope: Path | None = None) -> list[tuple[str, str]]:
     if Path(fp).name in {engineering.CHECKS_DECLARATION, kotlin_verify.DECLARATION}:
         invalidate_verification(state)
     genre = state["writing_files"].get(fp) or state.get("writing_genre")
@@ -1127,12 +1140,14 @@ def check_written_file(fp: str, state: dict[str, Any]) -> list[tuple[str, str]]:
         invalidate_verification(state)
 
     h = ss.file_sha256(fp)
-    cache_key = f"{fp}::{genre}" if is_writing else fp
+    known_root = (state.get("workspace") or {}).get("root")
+    root = Path(known_root or preferred_scope or Path(fp).parent).resolve()
+    imports = not is_writing and needs_import_gate(fp, root)
+    cache_key = f"{fp}::{genre}" if is_writing else source_gate_key(fp, imports)
     if h and state["checked_hashes"].get(cache_key) == h:
         return []
-    workspace = (state.get("workspace") or {}).get("root")
     issues = scan_writing_file(fp, genre) if is_writing else (
-        scan_single_file(fp, Path(workspace) if workspace else None) if is_source(fp) else []
+        scan_single_file(fp, root, imports) if is_source(fp) else []
     )
     if not issues and h:
         state["checked_hashes"][cache_key] = h
@@ -1263,13 +1278,16 @@ def handle_stop(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, s
                 if issues:
                     return format_block(state, "edit", issues)
     dirty = state.get("dirty_files") or []
+    root = workspace_root(ctx, state)
     for fp in dirty if not state["cancelled"] else ():
         digest = ss.file_sha256(fp)
-        if digest and state["checked_hashes"].get(fp) != digest:
-            issues = scan_single_file(fp, workspace_root(ctx, state)) if is_source(fp) else []
+        imports = needs_import_gate(fp, root)
+        cache_key = source_gate_key(fp, imports)
+        if digest and state["checked_hashes"].get(cache_key) != digest:
+            issues = scan_single_file(fp, root, imports) if is_source(fp) else []
             if issues:
                 return format_block(state, "edit", issues)
-            state["checked_hashes"][fp] = digest
+            state["checked_hashes"][cache_key] = digest
             invalidate_verification(state)
 
     collect_verification(ctx, state, entries)

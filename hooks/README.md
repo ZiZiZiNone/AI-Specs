@@ -2,7 +2,7 @@
 
 路径基准为规范库根 <SPEC_ROOT>。见 `README.md`「路径基准」。
 
-本目录提供 Python 3.10+ 适配器。JS、TS、Vue 文件的导入检查另外需要已由宿主准备的工具，见 [导入检查入口](../frontend/rules/import-path.md#运行检查)。匹配到这些文件但缺少工具时，Hook 报告检查未完成；其他文件不启动导入解析器。用户沟通、进度、选型与验证依照 `common/rules/communication.md`、`common/rules/reusability.md` 和 `common/protocol/final-gate.md`。
+本目录提供 Python 3.10+ 适配器。JS、TS、Vue 文件的导入检查另外需要已由宿主准备的工具，见 [导入检查入口](../frontend/rules/import-path.md#运行检查)。Hook 仅在当前文件能归入 Vue、React 或小程序时做导入检查，缺工具则报告未完成。已确认的后端文件或尚无法区分前后端的文件不套用前端别名规则；混合目录可把已确认的前端源码目录单独交给上述命令检查，JS/TS 行为测试要求不变。用户沟通、进度、选型与验证依照 `common/rules/communication.md`、`common/rules/reusability.md` 和 `common/protocol/final-gate.md`。
 
 ## 接入
 
