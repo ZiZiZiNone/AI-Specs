@@ -296,6 +296,12 @@ if (!result.success) {
 
 用实际提交路径检查发送的键和值：必须提交的锁定字段恰有一份；业务约定省略的禁用字段仍不存在；合法空串和 `0` 不被当成缺省。若提交时会禁用整组，再验证首次载荷完整、等待中不能重复发送、失败后改值重试提交的是新值。参见 [HTML 表单数据构造](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-the-entry-list) 和 [HTML readonly](https://html.spec.whatwg.org/multipage/input.html#the-readonly-attribute)。
 
+### 批量选择：全选框的半选不等于已选
+
+全选范围是当前操作中允许选择的条目，不把禁用条目计入该范围。以原生 `input[type=checkbox]` 为例，选中数大于 0 且小于范围内条目总数时，将 DOM 属性 `input.indeterminate` 设为 `true`；其他时候设为 `false`。不存在只写进 HTML 就能生效的 `indeterminate` 特性。对非空范围，只有全部选中时才将 `checked` 设为 `true`；范围为空时禁用全选框。条目选择或范围变化后重新计算两个属性。
+
+半选只改变控件的显示状态，不会替你改变 `checked` 或提交数据。全选框只作批量操作入口时不给它提交字段名；执行或提交时使用实际选中的可操作条目。先明确作用范围是当前页还是全部结果，不能靠控件样式暗示。通过实际控件验收无选、半选、全选、可选范围为空及禁用条目，核对批量点击只影响范围内的条目、提交值和界面状态一致。参见 [HTML 复选框规范](https://html.spec.whatwg.org/multipage/input.html#checkbox-state-(type=checkbox))。
+
 ## 特殊场景处理
 
 ### 异步验证
