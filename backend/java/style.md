@@ -41,5 +41,11 @@
 
 验收走实际读取入口，核对有值时后备调用零次，缺值时执行一次，并分别测后备资源正常和不可用。只有缺值分支需要后备资源；其失败按业务合同处理，不悄悄吞掉。参见 [Java Optional.orElseGet](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Optional.html#orElseGet(java.util.function.Supplier))。
 
+## 整数排序键不用相减比较
+
+比较两个 `int` 或 `long` 排序键时，用 `Integer.compare`、`Long.compare`，或为对象用 `Comparator.comparingInt`、`comparingLong`。不要返回 `left - right`，也不要先相减再取符号：两端值都合法，差仍可能越界并把顺序反过来。
+
+有并列规则时用 `thenComparingInt` 等明确下一排序键。若只让主键降序，把 `reversed()` 接在主比较器上，再附加次比较器。用实际列表或优先队列入口核对最小值、最大值、零、并列和完整输出顺序。参见 [Java Comparator](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Comparator.html)。
+
 ## 检查清单
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
