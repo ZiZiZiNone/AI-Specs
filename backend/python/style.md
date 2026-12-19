@@ -46,3 +46,16 @@
 如果接口或导入文件只接受 `YYYY-MM-DD` 形式的日历日期，先确认输入是字符串，再用 `date.fromisoformat(text)` 校验日期，并要求 `parsed.isoformat() == text`。单靠解析成功不够：Python 3.11 起它也接受 `YYYYMMDD` 和 ISO 周日期；这些是有效日期表示，却不符合这个接口的固定格式。若业务允许多种日期表示，按原合同解析或规范化，不加这一限制。含时刻或时区的字段属于不同合同，不能按日期截断。
 
 从实际保存或导入入口验收合法闰日、无效日历日、紧凑日期、ISO 周日期和带时刻的文本；拒绝时不得把输入悄悄改成另一种表示后写入。参见 [Python date.fromisoformat](https://docs.python.org/3.13/library/datetime.html#datetime.date.fromisoformat) 与 [date.isoformat](https://docs.python.org/3.13/library/datetime.html#datetime.date.isoformat)。
+
+## 混合升降序时逐键稳定排序
+
+在内存中需要「主键降序、次键升序」时，先按次键升序，再按主键降序。例如派工表按优先级从高到低，同级按约定到达时间从早到晚：
+
+```python
+by_arrival = sorted(jobs, key=lambda job: job.arrival)
+ordered = sorted(by_arrival, key=lambda job: job.priority, reverse=True)
+```
+
+Python 的稳定排序保留本轮同键记录的相对顺序，`reverse=True` 也一样。多于两键时从最低优先级开始；所有键同方向时可直接用元组键。不要对元组键整体加 `reverse=True` 来实现混合方向，它会反转每个键。所有排序键都相等时仍保留输入顺序；若输入顺序不固定而结果必须可重现，按合同增加确定的末级键。数据库分页应在查询中完成全量排序，不对单页结果补排。参见 [Python 稳定排序](https://docs.python.org/3.13/howto/sorting.html#sort-stability-and-complex-sorts)。
+
+用真实列表或报表入口比较完整输出顺序，覆盖主键不等、主键相等但次键不等、全键相等且输入互换，以及空列表。调用方仍使用原列表时，也检查原顺序没有变化。
