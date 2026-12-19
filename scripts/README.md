@@ -8,7 +8,7 @@
 - `scripts/check-citations.py`：COM-011 引用可验伪校验（四大编号定义源、位置式引用拦截、`>` 引文逐行比对、裸路径断链、「小节标题」存在性校验、正文行内双引号摘录与 `文件路径「小节标题」：「引文」` 指定小节核验）
 - `scripts/check-spec-integrity.py`：规范库结构完整性、四大编号定义源四方一致性与硬编码本机路径泄露检测
 - `scripts/check-security-hygiene.py`：COM-013 / COM-017 通用安全基线扫描（密钥泄露、XSS 注入点、Go `http.DefaultClient`、PHP `unserialize`/`global`）
-- `scripts/check-import-path.py`：前端导入路径校验（`frontend/rules/import-path.md` 可执行形态，支持块注释跳过与 `--json`）
+- `scripts/check-import-path.py`：前端导入路径校验（`frontend/rules/import-path.md` 可执行形态，按源码语法检查；需要 Node.js、TypeScript，命中 `.vue` 才需要该项目的 Vue SFC 编译器）
 - `scripts/test-scripts.py`：校验脚本自身的单元测试套件
 - `scripts/pre-commit.sh`：可直接挂载到 `.git/hooks/pre-commit` 的本地提交门禁脚本
 - `scripts/check-dogfood.py`：狗食原则自检（FE-005 禁墓碑注释、参考代码单函数 ≤50 行 / 参数 ≤4 个、全库 100% 路径基准覆盖）

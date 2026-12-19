@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""规范门禁脚本自身的单元测试套件（零外部依赖 unittest）。"""
+"""规范门禁脚本自身的 unittest 套件；导入用例需要 Node.js 和 TypeScript。"""
 import importlib.util
 import os
 import shutil
@@ -236,6 +236,51 @@ class GovernanceScriptsTest(unittest.TestCase):
             self.assertEqual(len(fails), 2)
             self.assertTrue(any("./rel.ts" in f["spec"] for f in fails))
             self.assertTrue(any("@/utils/noext" in f["spec"] for f in fails))
+
+    def test_import_paths_follow_syntax_not_lines_or_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "entry.mts").write_text(
+                'const help = \'import "./not-code.js"\'; // require("./comment.js")\n'
+                'import {\n  item,\n} from "./model.mjs";\n'
+                '/* explanation */ export { item } from "../other.mjs";\n'
+                'const take = () => import(\n  "./fetch.mjs"\n);\n'
+                'import "@/ready/index";\n'
+                'import "@/ready/leaf.mjs";\n'
+                'import "@scope/dependency";\n'
+                'type Item = import("./types.mjs").Item;\n',
+                encoding="utf-8",
+            )
+            (Path(tmp) / "entry.cjs").write_text(
+                'require(\n  "./side-effect.cjs"\n);\nconst loaded = require("@/missing-ext");\n',
+                encoding="utf-8",
+            )
+            checked, fails = import_path.scan_dir(tmp)
+            self.assertEqual(checked, 2)
+            self.assertEqual([(f["file"], f["line"], f["spec"]) for f in fails], [
+                ("entry.cjs", 2, "./side-effect.cjs"),
+                ("entry.cjs", 4, "@/missing-ext"),
+                ("entry.mts", 4, "./model.mjs"),
+                ("entry.mts", 5, "../other.mjs"),
+                ("entry.mts", 7, "./fetch.mjs"),
+                ("entry.mts", 12, "./types.mjs"),
+            ])
+
+    def test_import_cli_cannot_pass_without_node_when_source_matches(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as no_tools:
+            root = Path(tmp)
+            (root / "notes.md").write_text('import "./example";', encoding="utf-8")
+            command = [sys.executable, str(SCRIPTS_DIR / "check-import-path.py"), tmp, "--json"]
+            env = {**os.environ, "PATH": no_tools, "PYTHONIOENCODING": "utf-8"}
+
+            def run_gate():
+                return subprocess.run(command, env=env, capture_output=True, encoding="utf-8", check=False)
+
+            empty = run_gate()
+            self.assertEqual(empty.returncode, 0, empty.stdout + empty.stderr)
+            (root / "index.ts").write_text('import "@/passed/index";', encoding="utf-8")
+            blocked = run_gate()
+            self.assertEqual(blocked.returncode, 2, blocked.stdout + blocked.stderr)
+            self.assertIn("缺少 Node.js", blocked.stdout)
 
     def test_security_hygiene_detects_secrets_and_respects_ignore(self):
         with tempfile.TemporaryDirectory() as tmp:

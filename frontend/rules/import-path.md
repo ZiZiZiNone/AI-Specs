@@ -33,6 +33,12 @@
 - Vue 链配 `allowImportingTsExtensions`（要求 `noEmit`，与 `vue-tsc --noEmit` 同构）。
   小程序链（`CommonJS` + `node` 解析 + 有 `outDir`）若未启用该选项，纯 TS 文件经同目录 `index.ts` 重导出并以 `/index` 结尾引用，不得裸名引用。是否启用检查 `tsconfig` 的 `allowImportingTsExtensions` 字段。
 
+## 运行检查
+
+在规范库根运行 `python3 scripts/check-import-path.py <业务源码目录>`。目录应选业务源码入口，例如 Vue 的 `src` 或小程序的 `miniprogram`，不是整个工作区。需要 Node.js 和已安装的 TypeScript（业务项目依赖或由 npm 安装且在 PATH 的 `tsc`）；扫描到 `.vue` 时才需要其项目的 Vue SFC 编译器（随 Vue 项目依赖安装）。
+
+检查静态、动态导入及 `require()` 的字面量路径，跨行也识别；不把注释、字符串示例、组件模板或 CSS 当作导入，也不推断运行时变量拼成的路径。退出码 0 表示已扫描的文件没有违规；1 表示发现违规；2 表示检查未完成，例如缺少解析工具或源码无法解析。使用 `--json` 时同时检查退出码；`checked: 0` 表示没有检查到源码，不是对业务项目的验收。文件路径和行号指向导入字符串所在行。
+
 ## 迁移
 
 - 增量：新代码一律 `@/`；存量文件改动时顺手把该文件内相对导入转掉，不单独立项全量重写。
