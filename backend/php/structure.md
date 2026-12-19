@@ -39,6 +39,12 @@ test/                # 独立可运行单测与集成测试
 
 验收读取实际 JSON，区分数组和对象。在 PHP 测试中可用 `json_decode($body, false, 512, JSON_THROW_ON_ERROR)` 检查类型；关联数组模式会把对象也解成 PHP 数组。列表至少测“筛掉中间元素、保留合法零值或布尔值、空列表”；映射至少测“保留键、连续数字键、空对象”。见 PHP 手册的 [array_filter](https://www.php.net/manual/en/function.array-filter.php) 、[json_encode](https://www.php.net/manual/en/function.json-encode.php) 和 [json_decode](https://www.php.net/manual/en/function.json-decode.php)。
 
+## CSV 文件显式使用同一转义规则
+
+若文件契约使用双写引号来表示字段内的引号，PHP 读写两端都显式指定 `escape: ''`：`fgetcsv($input, escape: '')` 与 `fputcsv($output, $fields, escape: '')`。分隔符、引号和行尾使用文件契约规定的值。默认反斜杠转义可能把正文字段尾部的反斜杠当成转义开头；PHP 8.4 起省略这个参数也会产生弃用提示。只有既有来源明确使用另一种格式时，才为它配置相应解析器，不无声改变已经约定的文件格式。
+
+`fgetcsv` 返回的 `[null]` 表示读到空白行，不是 `false`，也不等同于字段是空字符串。是否跳过由文件契约决定。另行校验列数与有效字段；读取失败不能当作正常空行或成功读完。用写出后重新打开的实际文件验收：引号、逗号、引号中的换行、字段末尾反斜杠、空字段、空白行和文件结束。参见 [PHP fgetcsv](https://www.php.net/manual/en/function.fgetcsv.php) 与 [PHP fputcsv](https://www.php.net/manual/en/function.fputcsv.php)。
+
 ## 检查清单
 
 - [ ] 所有文件顶部声明 `declare(strict_types=1);`
