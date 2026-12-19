@@ -21,7 +21,7 @@
 - 事务开启点唯一且在服务层，数据层只接收事务对象。
 - 失败分支全部回滚，提交前校验已通过。
 - 外部操作与提交后投递遵循 `backend/rules/core-principles.md` 的 `BE-103`。
-- 跨模块协作由服务组合多个数据单元，事务不跨用例硬包：Go 见 `backend/go/structure.md`「规则」：「跨模块调用走 service 接口，不直调对方 logic 或 dao。」；PHP 见 `backend/php/structure.md`「规则」：「跨聚合协作由服务组合多个仓储，禁止仓储相互调用。」
+- 由服务层按完整业务用例编排事务，见 `backend/rules/core-principles.md` 的 `BE-103`；跨用例不扩大事务边界。
 - 修共享业务与共享仓储时查所有调用方，见 `common/protocol/task-boundary.md`「修共享函数时必须一并改真实受影响的调用方」。
 
 ## SQLite 外键约束按连接验收

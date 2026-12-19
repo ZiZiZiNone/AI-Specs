@@ -56,7 +56,7 @@ func (s *OrderService) List(ctx context.Context, status string) ([]Order, error)
 }
 ```
 
-问题：查询实现旁落服务层；字符串拼接引入注入面；全局连接使单测必须连真实库。另含 `SELECT *`，正例须显式列白名单。另见 `backend/README.md`「分层原则（PHP / Go 共用）」：「逻辑单元不自己取数据库连接」。
+问题：查询实现旁落服务层；字符串拼接引入注入面；全局连接使单测必须连真实库。另含 `SELECT *`，正例须显式列白名单。另见 [后端依赖倒置](../../rules/core-principles.md#be-102-逻辑脱离宿主可测-must)。
 
 **正确做法**：查询组装收敛数据层，服务只传过滤结构。参见 `backend/examples/golden/service-slice.md`「3. 仓储收敛查询实现」。
 
@@ -64,7 +64,7 @@ func (s *OrderService) List(ctx context.Context, status string) ([]Order, error)
 
 ## 3. 仓储回调服务
 
-违反：`backend/go/structure.md`「规则」：「跨模块调用走 service 接口，不直调对方 logic 或 dao。」；PHP 同构问题见 `backend/php/structure.md`「规则」：「跨聚合协作由服务组合多个仓储，禁止仓储相互调用。」
+违反：[后端分层原则](../../rules/core-principles.md#be-101-薄入口与单向依赖-must)的单向依赖，数据层不回调服务层。
 
 来源：`internal/dao/order.go:90-104`
 

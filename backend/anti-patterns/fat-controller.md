@@ -4,7 +4,7 @@
 
 对齐关系见 `backend/go/structure.md` 与 `backend/php/structure.md`，本文件不自立阈值，命中症状即进入对策。
 
-对齐条目：`backend/go/structure.md`「规则」：「controller 只做参数绑定、调 service、写响应，无业务分支。」；`backend/php/structure.md`「规则」：「控制器只解析输入、调用服务、返回资源，禁止业务判断与模型直调。」
+对齐条目：[PHP / Go 共用分层原则](../README.md#分层原则php--go-共用)中的入口层职责。
 
 ## 定义
 
