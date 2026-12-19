@@ -44,3 +44,9 @@ const observedSeconds = rawSeconds.filter(isPresent);
 批量接口若要求每个下标都提供一个值，不能只用 `items.every(validate)`：它跳过不存在的下标，甚至会让全是空槽的数组通过。按下标从 `0` 到 `length - 1` 检查，先用 `Object.hasOwn(items, index)` 确认该位置由数组自身提供，再按合同验证该值。显式的 `undefined` 或 `null` 是存在的元素，是否允许由值规则决定；不把原型上继承的值当成已提供的位置。
 
 要求整批成功才保存时，先检查完整批次再写入。走实际保存入口验收：首、中、尾空槽和全空槽按合同拒绝且旧结果不变；另测显式的 `undefined`、`null`、合法的 `0`，以及合同允许的空数组。若任务本来只遍历已有元素，不必强制数组密集。参见 [ECMAScript Array.prototype.every](https://tc39.es/ecma262/multipage/indexed-collections.html#sec-array.prototype.every)。
+
+## 按原样写入替换文本
+
+把已验证的字符串按原样填入纯文本模板时，用回调返回替换值，例如 `template.replaceAll(marker, () => value)`，其中 `marker` 是模板约定的非空字符串。直接传 `value` 会按替换语法解释 `$$`、`$&` 等，即使查找用的不是正则。只替换首处时用 `replace` 的同类回调；确实需要捕获组或匹配文本展开时，才有意使用字符串替换语法。回调不会给 HTML 等输出上下文做编码。
+
+从实际导出入口比较文本，覆盖多处匹配、无匹配、空值（合同允许时）和含 `$` 的合法文本；断言输出原样保留替换值，而不是只断言替换成功。参见 [ECMAScript 的 replaceAll](https://tc39.es/ecma262/multipage/text-processing.html#sec-string.prototype.replaceall) 与 [GetSubstitution](https://tc39.es/ecma262/multipage/text-processing.html#sec-getsubstitution)。
