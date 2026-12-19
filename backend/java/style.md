@@ -29,6 +29,12 @@
 
 验收实际从消费者走一遍新增或重排，并核对来源列表未变化；覆盖空列表、单项及有重复项的列表。参见 [Java Stream.toList](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Stream.html#toList()) 和 [Collectors.toCollection](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Collectors.html#toCollection(java.util.function.Supplier))。
 
+## 保留列表分段时复制，不把视图当快照
+
+`list.subList(from, to)` 返回原列表的视图。结果若要保存、排队或交给后续调用而保持分段时的成员及顺序，就在原列表稳定时复制。例如不允许空元素且结果只读时用 `List.copyOf(list.subList(from, to))`；若允许空元素或结果需要独立编辑，先用 `new ArrayList<>(list.subList(from, to))`，再按合同决定是否限制修改。只在需要共享原列表的视图且原列表的后续用法符合视图约定时保留 `subList`。
+
+复制只隔离列表结构，不会复制可变元素；若还要保留创建时的字段值，应把元素转成业务快照。验收应在生成分段后修改原列表的元素或长度，再走消费者核对分段结果；覆盖空区间、只读或可编辑约定，以及合同允许的空元素。参见 [Java List.subList](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html#subList(int,int)) 和 [List.copyOf](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html#copyOf(java.util.Collection))。
+
 ## 协议标记不随机器语言大小写转换
 
 如果接口合同允许 ASCII 标记大小写不敏感（例如导出格式代号 `INVOICE`），先验证允许的字符范围，再用 `toLowerCase(Locale.ROOT)` 或 `toUpperCase(Locale.ROOT)` 获得统一标记并检查允许值。无参数的大小写转换使用默认地区；同一个输入在英语和土耳其语环境可能被转换成不同值。若合同要求区分大小写，不转换；人名和本地化展示继续按实际语言处理，不套用协议标记规则。
