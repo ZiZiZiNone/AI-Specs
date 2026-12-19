@@ -21,6 +21,12 @@ PHP 7.3 及以上，直接解码原始 JSON 时优先用 `json_decode($body, fal
 
 成功解码后再验证合同是否允许空值以及要求何种顶层形状。必须区分对象与列表时，不要先用关联数组模式抹平两者；例如 `{}` 与 `[]` 在关联数组模式下都可能变成空数组。验收分别用合法 `null`、`{}`、`[]`、合法数字 `0` 和畸形 JSON，确认解析错误不进入业务处理，合法值则按合同判定。参考 [PHP json_decode 手册](https://www.php.net/manual/en/function.json-decode.php)。
 
+## JSON 完整编码通过后再发布结果
+
+PHP 7.3 及以上，如果接口或文件合同要求完整 JSON，先用 `json_encode($payload, JSON_THROW_ON_ERROR)` 得到完整字符串，再开始写响应或替换文件。默认失败会返回 PHP 的 `false`（不是合法 JSON 文本 `false`）；把失败值直接交给文件写入可能清空原文件。用 `JsonException` 按合同报告编码失败，不发布空内容或猜测值。
+
+不允许丢数据时不要加 `JSON_PARTIAL_OUTPUT_ON_ERROR`：它优先于 `JSON_THROW_ON_ERROR`，部分字段可能被替换而整条写入仍成功。也不为让编码通过而擅自替换或丢弃非法 UTF-8。如果框架负责序列化，确认它也不会把失败的结果当成功发布。验收实际输出的合法 `null`、`false`、`0` 和中文；非法 UTF-8、`NaN` 或无穷须返回错误，文件导出还要重读并确认旧内容未变。参见 [PHP json_encode](https://www.php.net/manual/en/function.json-encode.php) 与 [JSON 选项](https://www.php.net/manual/en/json.constants.php)。
+
 ## 检查清单
 
 - [ ] 全部业务异常继承统一 `DomainException` 并携带业务码
