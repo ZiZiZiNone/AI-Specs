@@ -53,6 +53,12 @@
 
 有并列规则时用 `thenComparingInt` 等明确下一排序键。若只让主键降序，把 `reversed()` 接在主比较器上，再附加次比较器。用实际列表或优先队列入口核对最小值、最大值、零、并列和完整输出顺序。参见 [Java Comparator](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Comparator.html)。
 
+## 精确计算两个 int 的差值时先转 long
+
+如果业务需要两个有符号 `int` 的实际差值（例如两次校准读数的偏差），在减法之前把任一操作数转成 `long`：`long delta = (long) before - after`。若只关心偏差大小，再用 `Math.abs(delta)`。不要写 `(long) (before - after)`：减法已在 `int` 中溢出，事后无法恢复。也不要直接 `Math.abs(int差值)`：传入 `Integer.MIN_VALUE` 时仍返回负值。
+
+两个 `int` 的差一定能放进 `long`；这不适用于两个任意 `long`。输出必须是 `int` 时，在结果边界按合同处理超范围，不直接强转。只判断大小顺序时用上一节的比较方法，不另算差值。验收从实际输入核对零、负值、同值、最小与最大值组合，以及结果因超出 `int` 范围仍应输出或拒绝的路径。见 [Java Math.abs(int)](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Math.html#abs(int))。
+
 ## 分隔记录不要吞掉末尾空字段
 
 解析不支持引号和转义、按固定非空分隔符拆字段的记录时，如果空字段与缺列含义不同，用 `line.split(Pattern.quote(delimiter), -1)` 保留末尾空字段；单参数 `split` 会丢弃它们。分隔符确实是正则时不使用 `Pattern.quote`。拆分后先按合同核对字段数量，再验证字段值；不要补空字段掩盖缺列，也不要用正数上限把多余字段藏到最后一列。
