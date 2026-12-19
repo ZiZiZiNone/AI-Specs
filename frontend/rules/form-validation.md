@@ -53,6 +53,12 @@
 - 聚焦到第一个错误字段
 - 显示所有错误信息
 
+#### 代码触发也要经过同一个提交入口
+
+优先使用原生提交按钮；若对话框、工具栏等需要用代码触发提交，使用 `form.requestSubmit(submitter)`，并传入实际关联的提交按钮。这样同样执行适用的浏览器约束验证，随后由 `submit` 事件进入统一处理。不要用 `form.submit()` 代替，它不会执行交互式约束验证，也不会触发该事件。
+
+有「保存草稿」和「正式提交」等多个按钮时，在提交处理器按 `event.submitter` 区分动作；如果构建原生表单数据还需要提交按钮的字段，用 `new FormData(form, event.submitter)` 传入已确认的提交按钮。验收从实际入口检查无效输入没有提交，合法输入在按钮点击和程序触发下走同一处理，并保留各自意图。服务端仍独立校验。参见 [HTML 标准：表单提交方法](https://html.spec.whatwg.org/multipage/forms.html#dom-form-requestsubmit-dev)。
+
 ---
 
 ## 验证规则定义
