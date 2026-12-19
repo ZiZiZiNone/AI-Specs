@@ -16,3 +16,9 @@
 接收方以字符串读取；要计算时，先按合同检查十进制格式和长度，再转换为 `bigint` 并检查业务范围。若既有合同用 JSON 数字且有安全整数限制，保留数字并检查限制；不能单方把数字改成字符串，也不能从已经舍入的 `number` 恢复原位数。参见 [ECMAScript JSON 序列化](https://tc39.es/ecma262/multipage/structured-data.html#sec-serializejsonproperty) 和 [RFC 8259 数值互操作范围](https://www.rfc-editor.org/rfc/rfc8259#section-6)。
 
 从实际响应或导出入口比较字段类型和完整数字文本，至少覆盖零、合同允许的负数、`9007199254740993` 以及业务上界。通过普通客户端解析，确认没有抛序列化异常，也没有近似成相邻整数。
+
+## JSON 数值不能把无效计算伪装成缺测
+
+接口用 `null` 表示缺测、其余值必须是有限数字时，在构造响应或导出之前分别处理两种情况：只有明确缺测才填 `null`；已有计算结果用 `Number.isFinite(result)` 校验，失败按合同报错。仅检查输入不够，例如两个有限数字相除也可能得到无穷。默认 `JSON.stringify` 会把 `NaN` 和正负无穷写成 `null`，不能用序列化是否成功代替业务检查。不要全局替换所有 `null` 或悄悄改成 0。
+
+从实际响应或文件入口检查合法零、真缺测、除零、无效比值、超范围结果和正常小数。整批必须成功才发布时，有一个非有限结果就不覆盖旧数据。参见 [ECMAScript JSON 数值序列化](https://tc39.es/ecma262/multipage/structured-data.html#sec-serializejsonproperty) 和 [Number.isFinite](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-number.isfinite)。
