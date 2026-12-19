@@ -40,7 +40,11 @@ app/
 
 当合同要计算两个已确定时间点之间的实际经过时间（如停机时长），Python 应先确认两个 `datetime` 都有可用的时区偏移，再用 `astimezone(timezone.utc)` 分别转为 UTC 后相减。若两个带时区对象共用同一个 `tzinfo`，直接相减会按当地钟表字段计算，可能忽略夏令时切换或重复时刻的 `fold` 差异。用 `replace(tzinfo=timezone.utc)` 改标签不是时区转换。
 
-这是时间点的计算规则，不适用于按当地钟表排班或按日历日收费。未确定偏移的当地时间要先按业务规则解析跳过或重复时刻；不默认套用服务器时区。验收覆盖普通时段、春季跳时、秋季回拨（相同钟表读数属于两个不同时间点），以及起终点相同；若接口接收无偏移值，还应核实按合同拒绝或显式解析。参见 [Python datetime 运算](https://docs.python.org/3.13/library/datetime.html#datetime-objects) 与 [zoneinfo 的 fold](https://docs.python.org/3.13/library/zoneinfo.html#using-zoneinfo)。
+这是时间点的计算规则，不适用于按当地钟表排班或按日历日收费。未确定偏移的当地时间要先按业务规则解析跳过或重复时刻；不默认套用服务器时区。验收覆盖普通时段、春季跳时、秋季回拨（相同钟表读数属于两个不同时间点），以及起终点相同；若接口接收无偏移值，还应核实按合同拒绝或显式解析。
+
+按已确定的时间点排序、检查区间或按时间去重时，也先统一转 UTC。直接比较共用同一个 `tzinfo` 的重复时刻会忽略 `fold`，两个时间点可能在字典或集合里被当成一个；重复时刻与表示同一时间点的 UTC 值直接比较，也可能不相等。若业务键还包括设备或记录 ID，保留这些字段。用回拨前后相同钟表读数、同一时间点的两种偏移表示，以及区间端点，验证排序、去重或筛选结果。
+
+参见 [Python datetime 运算](https://docs.python.org/3.13/library/datetime.html#datetime-objects) 与 [zoneinfo 的 fold](https://docs.python.org/3.13/library/zoneinfo.html#using-zoneinfo)。
 
 ## 分块文本输入跨块保留解码状态
 
