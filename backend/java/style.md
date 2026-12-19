@@ -47,5 +47,11 @@
 
 有并列规则时用 `thenComparingInt` 等明确下一排序键。若只让主键降序，把 `reversed()` 接在主比较器上，再附加次比较器。用实际列表或优先队列入口核对最小值、最大值、零、并列和完整输出顺序。参见 [Java Comparator](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Comparator.html)。
 
+## 分隔记录不要吞掉末尾空字段
+
+解析不支持引号和转义、按固定非空分隔符拆字段的记录时，如果空字段与缺列含义不同，用 `line.split(Pattern.quote(delimiter), -1)` 保留末尾空字段；单参数 `split` 会丢弃它们。分隔符确实是正则时不使用 `Pattern.quote`。拆分后先按合同核对字段数量，再验证字段值；不要补空字段掩盖缺列，也不要用正数上限把多余字段藏到最后一列。
+
+验收从实际导入入口覆盖首、中、末空字段，以及缺列、多列和空行。若允许分隔符出现在引号或转义内容内，应使用符合该格式的解析器，不套用此写法。参见 [Java String.split](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html#split(java.lang.String,int))。
+
 ## 检查清单
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
