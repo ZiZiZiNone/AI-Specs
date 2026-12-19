@@ -296,6 +296,12 @@ if (!result.success) {
 
 用实际提交路径检查发送的键和值：必须提交的锁定字段恰有一份；业务约定省略的禁用字段仍不存在；合法空串和 `0` 不被当成缺省。若提交时会禁用整组，再验证首次载荷完整、等待中不能重复发送、失败后改值重试提交的是新值。参见 [HTML 表单数据构造](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-the-entry-list) 和 [HTML readonly](https://html.spec.whatwg.org/multipage/input.html#the-readonly-attribute)。
 
+### 保留同名控件的多值
+
+将原生表单转成 JSON 时，先按接口约定区分单值和多值。同名复选框组或多选下拉若要提交全部选中项，对该字段用 `formData.getAll(name)`；`get(name)` 只取第一项，`Object.fromEntries(formData)` 对同名项只保留最后一项。若接口本来接收表单数据，可直接提交 `FormData`，不先压成普通对象。哪些字段允许空数组、应省略或需报错，由接口约定；有值时不要用真值过滤合法空串。
+
+从真实提交入口验收无选、一选、多选，检查载荷保留约定的顺序与重复值，并确认未选和禁用控件没有被误加入。参见 [WHATWG FormData.getAll](https://xhr.spec.whatwg.org/#dom-formdata-getall)。
+
 ### 批量选择：全选框的半选不等于已选
 
 全选范围是当前操作中允许选择的条目，不把禁用条目计入该范围。以原生 `input[type=checkbox]` 为例，选中数大于 0 且小于范围内条目总数时，将 DOM 属性 `input.indeterminate` 设为 `true`；其他时候设为 `false`。不存在只写进 HTML 就能生效的 `indeterminate` 特性。对非空范围，只有全部选中时才将 `checked` 设为 `true`；范围为空时禁用全选框。条目选择或范围变化后重新计算两个属性。
