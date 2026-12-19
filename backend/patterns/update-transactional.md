@@ -2,7 +2,7 @@
 
 路径基准：本文所有裸路径相对规范库根 `<SPEC_ROOT>` 解析。见 `<SPEC_ROOT>/README.md`「路径基准」。
 
-定位：只管"同一业务用例的多表写"这一种写链路，边界唯一且在服务层。
+多表写按本页的事务规则确定边界，由服务层负责。遇到单条 SQL 的更新行为（如来源表更新、冲突时保留字段），只读对应小节；不因此给单条语句再套一个事务。
 
 ## 结构落点
 
@@ -54,6 +54,14 @@ WHERE target.item_id = changes.item_id;
 ```
 
 示例假定数量非空、汇总可表示、每条已接收变动都应累计，且无匹配时保持原值。若合同是每个目标只接受一个来源值，就用来源表的唯一约束或预先拒绝重复，不为掩盖冲突而取任意第一条或求和。按租户或其他字段区分目标时，聚合和连接都含同一完整键。通过目标数据库写后读回多条匹配、改变来源顺序、单条、无匹配和空批次；不能只看更新了几行。参见 [PostgreSQL UPDATE](https://www.postgresql.org/docs/17/sql-update.html#SQL-UPDATE-NOTES) 和 [SQLite UPDATE FROM](https://www.sqlite.org/lang_update.html#update_from)。
+
+## 插入冲突后局部更新要保留字段的提供状态
+
+同一入口可插入新行、也可在主键冲突时更新已有行，而且合同规定「省略备注则保留、传 `null` 则清空」时，在入口同时保留提供状态和字段值，绑定成两个参数。PostgreSQL 与 SQLite 的 `excluded.note` 是尝试插入的值，不能告诉你调用方是否提供过字段。只赋 `excluded.note` 会把省略当清空；用 `COALESCE(excluded.note, catalog.note)` 又会吞掉明确清空。
+
+冲突分支可用 `CASE WHEN <已提供参数> THEN excluded.note ELSE catalog.note END`。PostgreSQL 绑定布尔，SQLite 示例可绑定 1 或 0。插入分支另按合同处理：省略时要用数据库默认值就选择不列出该列的插入语句，不把绑定 `NULL` 当成启用默认值；默认值就是 `NULL` 的可空字段可显式绑定。若合同是完整替换，而不是局部更新，则按合同替换字段，不保留未提供值。
+
+用目标数据库实际写入后读回，覆盖已有行的省略、显式 `null`、合法空字符串和非空值；新行也覆盖省略与上述有效值。非法类型在执行语句前拒绝，并确认已有行不变。参见 [PostgreSQL INSERT](https://www.postgresql.org/docs/17/sql-insert.html#SQL-ON-CONFLICT) 与 [SQLite UPSERT](https://www.sqlite.org/lang_upsert.html)。
 
 ## 正例指针
 
