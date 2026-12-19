@@ -310,7 +310,7 @@ class HooksAdapterTest(unittest.TestCase):
 
     def test_post_edit_zero_token_on_pass_and_blocks_repeated_bad_import(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            ok_file = Path(tmp) / "Good.vue"
+            ok_file = Path(tmp) / "Good.ts"
             ok_file.write_text("import { api } from '@/services/api.ts';\n", encoding="utf-8")
             c_ok, o_ok, e_ok = adapter.dispatch(
                 {"session_id": self.sid, "tool_name": "Write", "tool_input": {"file_path": str(ok_file)}},
@@ -318,7 +318,7 @@ class HooksAdapterTest(unittest.TestCase):
             )
             self.assertEqual((c_ok, o_ok, e_ok), (0, "", ""))
 
-            bad_file = Path(tmp) / "Bad.vue"
+            bad_file = Path(tmp) / "Bad.ts"
             bad_file.write_text("import { api } from '../services/api';\n", encoding="utf-8")
             for _ in range(3):
                 c_bad, o_bad, e_bad = adapter.dispatch(

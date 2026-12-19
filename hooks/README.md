@@ -2,7 +2,7 @@
 
 路径基准为规范库根 <SPEC_ROOT>。见 `README.md`「路径基准」。
 
-本目录提供零第三方依赖的 Python 适配器。运行环境为 Python 3.10+。用户沟通、进度、选型与验证依照 `common/rules/communication.md`、`common/rules/reusability.md` 和 `common/protocol/final-gate.md`。
+本目录提供 Python 3.10+ 适配器。JS、TS、Vue 文件的导入检查另外需要已由宿主准备的工具，见 [导入检查入口](../frontend/rules/import-path.md#运行检查)。匹配到这些文件但缺少工具时，Hook 报告检查未完成；其他文件不启动导入解析器。用户沟通、进度、选型与验证依照 `common/rules/communication.md`、`common/rules/reusability.md` 和 `common/protocol/final-gate.md`。
 
 ## 接入
 

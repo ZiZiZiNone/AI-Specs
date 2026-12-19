@@ -699,7 +699,7 @@ def handle_pre_tool(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, st
     return 0, "", ""
 
 
-def scan_single_file(fp: str) -> list[tuple[str, str]]:
+def scan_single_file(fp: str, workspace: Path | None = None) -> list[tuple[str, str]]:
     """按扩展名懒加载对应 L2 校验器，返回 [(ruleId, compact_msg)]。"""
     issues: list[tuple[str, str]] = []
     p = Path(fp)
@@ -717,25 +717,11 @@ def scan_single_file(fp: str) -> list[tuple[str, str]]:
 
     if p.name.endswith(FRONTEND_EXTS):
         imp = load_script_module("check_import_path", "check-import-path.py")
-        in_block = False
-        for i, line in enumerate(text.splitlines(), 1):
-            s = line.strip()
-            if in_block:
-                if "*/" in s:
-                    in_block = False
-                continue
-            if s.startswith("/*"):
-                if "*/" not in s:
-                    in_block = True
-                continue
-            if s.startswith("//") or s.startswith("*"):
-                continue
-            for m in imp.RE_IMPORT.finditer(line):
-                spec = m.group(2)
-                if spec.startswith("."):
-                    issues.append(("FE-IMPORT", f"[BLOCK FE-IMPORT] {p.name}:{i} 禁用相对导入 {spec} -> 改为 @/ 绝对路径加后缀"))
-                elif not imp.at_ok(spec):
-                    issues.append(("FE-IMPORT", f"[BLOCK FE-IMPORT] {p.name}:{i} @/ 缺后缀 {spec} -> 补全扩展名或 /index"))
+        try:
+            for finding in imp.scan_file(p, workspace):
+                issues.append(("FE-IMPORT", f"[BLOCK FE-IMPORT] {p.name}:{finding['line']} {finding['reason']}"))
+        except (OSError, RuntimeError, ValueError) as error:
+            issues.append(("FE-IMPORT", f"[BLOCK FE-IMPORT] {p.name} 导入检查未完成：{error}"))
     for i, line in enumerate(text.splitlines(), 1):
         if re.search(r"旧逻辑已删|墓碑注释", line):
             issues.append(("FE-005", f"[BLOCK FE-005] {p.name}:{i} 禁止残留墓碑注释 -> 删净旧实现痕迹"))
@@ -1144,7 +1130,10 @@ def check_written_file(fp: str, state: dict[str, Any]) -> list[tuple[str, str]]:
     cache_key = f"{fp}::{genre}" if is_writing else fp
     if h and state["checked_hashes"].get(cache_key) == h:
         return []
-    issues = scan_writing_file(fp, genre) if is_writing else scan_single_file(fp) if is_source(fp) else []
+    workspace = (state.get("workspace") or {}).get("root")
+    issues = scan_writing_file(fp, genre) if is_writing else (
+        scan_single_file(fp, Path(workspace) if workspace else None) if is_source(fp) else []
+    )
     if not issues and h:
         state["checked_hashes"][cache_key] = h
     return issues
@@ -1277,7 +1266,7 @@ def handle_stop(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, str, s
     for fp in dirty if not state["cancelled"] else ():
         digest = ss.file_sha256(fp)
         if digest and state["checked_hashes"].get(fp) != digest:
-            issues = scan_single_file(fp) if is_source(fp) else []
+            issues = scan_single_file(fp, workspace_root(ctx, state)) if is_source(fp) else []
             if issues:
                 return format_block(state, "edit", issues)
             state["checked_hashes"][fp] = digest
