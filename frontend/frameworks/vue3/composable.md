@@ -26,15 +26,20 @@ export function useTicketList(query: { value: TicketListQuery }) {}
 
 **规则**：
 - composable 内部只读的响应式入参，一律标注 `Readonly<Ref<T>>`。
-  `computed()` 返回 `ComputedRef<T>`（只读），不可赋给 `Ref<T>`，用后者会导致类型不兼容。
-- composable 内部需要写入的入参，标注 `Ref<T>`，并在文档注释说明会被修改。
+  这约束的是 composable 不给 `.value` 赋值，不会让所引用的内部对象变成深度只读。
+- composable 确实需要写入时，明确需要可写状态，调用方传可写 ref 或带 setter 的 computed；只有 getter 的 computed 不符合这项契约。不要把赋给 `Ref<T>` 的类型检查通过当成可写证明；只有 getter 的 computed 在运行时不会写入来源。需要让修改路径由类型与实现共同约束时，调用方传入明确的更新函数。
 - 非响应式配置用普通对象参数（`options: { delayMs?: number }`）。
 - 禁止把整个 Store 实例作为入参；只传所需的 ref 或 computed。
 
-本条属机制类结论（依据 Vue 的 `ComputedRef` 只读性），成立理由已写在规则内，
-可用一次 `vue-tsc` 复核。
+既要做类型检查，也要从调用处验证写回确实改变了来源；只通过编译不足以证明输入可写。参见 [Vue computed 与 writable computed](https://vuejs.org/guide/essentials/computed.html#writable-computed)。
 
 > 见 `frontend/examples/golden/README.md`「示例教什么、不教什么」。
+
+### 监听 prop 的变化时传来源，不传当前值
+
+需要在 Vue 3 中随某个基本类型 prop 的变化执行副作用时，用 `watch(() => props.stationId, onStationChanged)`。不要写成 `watch(props.stationId, onStationChanged)`：传入的是当时读到的字符串或数字，不是能持续读取的响应式来源。如果调用方已把该字段传为 Ref，就直接监听这个 Ref。只是根据 prop 计算显示值时用 `computed`，不另设 watcher 同步一份状态。
+
+从父组件的实际操作入口改变 prop，确认模板更新之外，负责副作用的回调也收到新值。至少覆盖正常变化、合同允许的 `0` 或空字符串，以及重复设置同一值。首次渲染是否也执行要按需求验收，不把后续变化的监听当作初始化。参见 [Vue Watch Source Types](https://vuejs.org/guide/essentials/watchers.html#watch-source-types)。
 
 ### 入参不做业务判断
 入参进来后若需要判断/换算，下沉到 Logic，composable 只负责调用。
