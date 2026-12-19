@@ -32,3 +32,11 @@
 每个业务键只输出一行汇总、且同键记录可能不相邻时，直接按键累加。例如用 `defaultdict(int)` 汇总整数件数；如果要求输出按键排序，只对汇总结果排序，不改动输入顺序。只需要汇总值时，不为每个键保留全部原始记录；不同键数量也超出内存预算时，改用受控外部排序或数据库聚合。
 
 `itertools.groupby` 只合并连续的同键记录，输入 `A, B, A` 会分成三段。只有输入已按同一键成组，或任务本来要统计连续段时，才直接使用它；需要先排序时，排序和分组要使用同一个键，并确认允许重排。验收从输入到最终报表核对交错重复键、相邻重复键、空输入和合法零值，比较每键行数与汇总结果，不只比较全表总和。见 [Python itertools.groupby](https://docs.python.org/3/library/itertools.html#itertools.groupby)。
+
+## 从十进制原文构造 Decimal
+
+金额或费率由十进制文本提供且需精确处理时，先按字段合同校验格式、范围与小数位，再用 `Decimal(text)`。不要先转 `float` 再构造：`Decimal(float(text))` 保留的是二进制浮点数的实际值，而不是原始十进制值；`Decimal(str(float_value))` 也不能恢复已丢失的原文精度。若接口已经提供最小货币单位整数，直接按整数合同处理，不额外往返转换。
+
+只在合同规定的计算阶段舍入。例如合同要求四舍五入到分时，用 `amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)`；其他规则应选择对应舍入方式。按业务上界设置足够的运算精度，不能让中间运算先无意舍入。如果合同要求拒绝多余小数位，就直接校验拒绝，而不是自动舍入。
+
+从导入到结算或导出验证正负临界值、零、金额上界和不合法输入，直接比较最终金额。需要精确到分但接收更细精度时，至少验证一个二进制近似会改变舍入结果的中点，如 `2.675`。参见 [Python Decimal 构造](https://docs.python.org/3.13/library/decimal.html#decimal.Decimal) 与 [quantize](https://docs.python.org/3.13/library/decimal.html#decimal.Decimal.quantize)。
