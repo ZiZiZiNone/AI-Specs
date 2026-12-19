@@ -36,6 +36,15 @@ prepare_and_publish() {
 
 验收用调用方实际采用的写法运行整个函数，分别让每个必要步骤失败；核对退出码非零且未进入发布，再测完整成功路径。见 [Bash 手册：The Set Builtin](https://www.gnu.org/software/bash/manual/bash.pdf#page=81)。
 
+如果后续步骤依赖命令替换的结果，将声明、赋值、导出分开检查。Bash 和 dash 中，`local value="$(load)"`、`export value="$(load)"` 返回的是内建命令的状态，可能把 `load` 的失败当作成功。在函数里先声明（仅在支持 `local` 的 Shell 中），再单独赋值：
+
+```sh
+local value || return "$?"
+value="$(load)" || return "$?"
+```
+
+需要传给子进程时，等赋值成功后再执行 `export value`，并检查导出状态。用实际调用入口验收成功的空输出、正常值、无输出失败及输出部分内容后失败；失败时旧结果应不变。参见 [Bash 简单命令的退出状态](https://www.gnu.org/software/bash/manual/bash.pdf#page=48)。
+
 ## 并行步骤逐个检查退出状态
 
 把必需步骤放到后台时，紧接每次 `&` 保存 `$!`。Bash 和 dash 的无参数 `wait` 不会把子任务失败当作自己的退出状态；`wait "$first" "$second"` 只返回最后一个参数对应的状态，也可能掩盖前一步失败。需要所有步骤成功时，在启动它们的同一个 Shell 中逐个等待：
