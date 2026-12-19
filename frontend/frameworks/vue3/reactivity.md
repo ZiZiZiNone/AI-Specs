@@ -90,19 +90,20 @@ const viewModel = reactive({
 - 需要"进入即执行一次"时用 `immediate: true`，不要另写一次 onMounted 调用。
 - 与 `deep` 同时开启前先确认触发源是否真的会深层变化。
 
-### deep
-- **仅在触发源是 reactive 对象或含嵌套结构的 ref 时使用**。
-- 触发源是 computed 且每次返回新对象时，`deep` 无意义且会放大开销——
-  新对象引用本身已足够触发。
-- 监听查询条件这类"整体重算"的 computed，不加 deep。
+### deep 与字段变化
+
+- 只关心几个字段时，用返回基本值的 getter；多个字段可放进同一个监听源数组。这样回调能得到这些字段前一次和本次的值，不会因为无关字段变化而执行。默认调度下，同一轮同步修改可能合并为一次回调；不要用它记录每个中间状态。
+- 需要响应整棵对象里的修改时才做深度侦听。直接把 reactive 对象传给 `watch` 默认就是深度侦听；getter 返回对象时，默认只监听对象替换，确需侦听内部修改才加 `deep: true`。对同一对象的内部修改，深度回调的两个参数可能指向同一对象，旧参数不是修改前的快照。
+- 不依赖整对象深度侦听来比较修改前后。如果合同要保留复杂对象的旧值，显式保存独立的业务字段快照；只想显示是否与上次保存值有差异时，用 `computed` 对照保存快照，不用侦听器另存一份派生标志。
 
 ```typescript
-// ✅ 查询条件是 computed，引用变化即触发
-watch(query, load, { immediate: true });
-
-// ✅ 表单值是 reactive，需要 deep 才能感知字段变化
-watch(values, markDirty, { deep: true });
+watch(
+  [() => values.route, () => values.slot],
+  (current, previous) => notifyRouteChange({ current, previous }),
+);
 ```
+
+从实际表单分别验证就地改动、整体替换、无关字段和重复相同值；如果回调用到旧值，核对它确是修改前的值，不只检查回调触发次数。参见 [Vue 监听源与深度侦听](https://vuejs.org/guide/essentials/watchers.html#deep-watchers)。
 
 ### flush
 - 默认 `flush: 'pre'`，不要随意改。
@@ -141,7 +142,7 @@ watch(
 - [ ] shallowRef 的更新是整体赋值，无深层字段修改
 - [ ] 派生值用 computed，未冗余存储
 - [ ] computed 内无副作用
-- [ ] deep 仅用于 reactive 或嵌套结构，未加在返回新对象的 computed 上
+- [ ] 只关心少数字段时用字段 getter；深度侦听的旧值未当作历史快照
 - [ ] flush 保持默认，改动有说明
 - [ ] watch 内的定时器/请求有清理
 - [ ] watch 内无业务判断、无状态同步、无自触发
