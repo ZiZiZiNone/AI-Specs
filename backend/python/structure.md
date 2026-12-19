@@ -30,6 +30,12 @@ app/
 
 读取标准 JSON 时，可给 `json.loads` 传入会抛出异常的 `parse_constant`，拒绝这些非标准记号。它不会处理语法合法却超出运行时浮点范围的数字，例如 `1e400`。如果字段约定为有限数值，解析后仍按字段合同检查类型与范围，并对浮点值确认有限。验收写出的正文能被目标消费者解析；另测合法 0、缺测、非标准记号和超出范围的有限文本。参见 [Python json 标准库](https://docs.python.org/3/library/json.html) 与 [JSON 数字语法](https://www.rfc-editor.org/rfc/rfc8259#section-6)。
 
+### 导入要求对象字段名唯一时在解析时拒绝重复
+
+Python 标准库默认接受同一 JSON 对象中的重复字段名，并保留最后一个值。文件合同若要求名称唯一，例如导入整批库存数据时不允许同一条记录给出两个数量，在 `json.load` 或 `json.loads` 传入 `object_pairs_hook`。回调接收该对象按顺序排列的键值对：逐对写入新字典，写入前用 `name in result` 检查，重复则抛出明确的导入错误。回调会处理嵌套对象；普通字典已覆盖早先的值，事后不能查出重复。
+
+只比较同一个对象内解析后的字段名，不把不同记录使用同名字段算作重复。整批必须成功时，解析失败不覆盖旧结果。通过实际文件入口验收顶层、嵌套、转义后同名、重复且值相同，以及不同对象中合法的同名字段。不要把唯一性约束当成 JSON 语法检查的替代品。参见 [Python json 重复名称](https://docs.python.org/3/library/json.html#repeated-names-within-an-object) 与 [RFC 8259 对象](https://www.rfc-editor.org/rfc/rfc8259#section-4)。
+
 ## 按位置一一配对时核对长度
 
 两路输入按位置配对且合同要求等长时，使用 `zip(left, right, strict=True)`。默认 `zip` 在较短输入结束时停止，会丢弃较长输入的剩余项。严格模式在迭代到长度不一致时才抛出 `ValueError`；仅构造迭代器或只读前几项，不能证明等长。若配对依据是业务键而不是位置，先按键校验并配对，等长不能证明对齐。
