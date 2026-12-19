@@ -139,3 +139,23 @@ ORDER BY o.id;
 
 - `backend/checklists/detailed-check.md`「接口契约检查」：分页参数与上限、空页形状。
 - `backend/checklists/detailed-check.md`「性能检查」：循环内查询、索引对照。
+
+## 每组只取一条最新记录
+
+如果合同要求每个分组只返回一行，先定义哪些记录可参与，以及时间相同时谁胜出。例如「每个订单最后一次已完成的发货事件」先筛已完成事件，再组内按非空事件时间降序；时间相同时，若合同指定事件号大的优先，再按唯一事件号降序。用 `ROW_NUMBER()` 选组内第一行，时间和其他字段从该行一起取出：
+
+```sql
+WITH ranked AS (
+    SELECT order_id, event_id, event_at, carrier,
+           ROW_NUMBER() OVER (
+               PARTITION BY order_id ORDER BY event_at DESC, event_id DESC
+           ) AS row_no
+    FROM shipment_events
+    WHERE state = 'completed'
+)
+SELECT order_id, event_id, event_at, carrier
+FROM ranked
+WHERE row_no = 1;
+```
+
+只按 `MAX(event_at)` 回连，在时间并列时可能返回多行；也不要在聚合查询里顺带取未经聚合的承运人。若需求是「最新事件本身已完成」，应先在全部事件里排名，再判断第一行状态；这与「最后一次已完成」不同。需要保留无合格事件的订单时，从订单侧左连接排名结果；需要输出顺序时另加外层 `ORDER BY`。在目标库验收并列、最新但不合格、没有合格事件和空表，核对数量与所选记录的完整字段。参见 [PostgreSQL 窗口函数](https://www.postgresql.org/docs/17/tutorial-window.html) 和 [SQLite 聚合查询](https://sqlite.org/lang_select.html#bareagg)。
