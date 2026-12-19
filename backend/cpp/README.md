@@ -34,6 +34,14 @@
 
 在 C++20 及以上，优先用 `std::erase_if(items, predicate)`，需要时用其返回值取得删除数量。旧标准用 `items.erase(std::remove_if(items.begin(), items.end(), predicate), items.end())`。验收要从调用方读取容器大小和完整保留内容，覆盖全部删除、全部保留、空容器及混合输入；若业务使用删除数量，再检查返回数量。见 [C++ remove_if](https://eel.is/c++draft/alg.remove) 和 [vector 非成员擦除](https://eel.is/c++draft/vector.erasure)。
 
+## 比较有符号与无符号计数
+
+如果两个整数表示同一量纲，且必须按数学大小比较，不直接混用有符号和无符号类型的比较运算符。某些类型组合会把负数转换成很大的无符号数。例如 `std::int64_t{-1} < std::uint64_t{0}` 不会得到所需的数学结果。
+
+C++20 及以上用 `<utility>` 的 `std::cmp_less(actual, minimum)` 或与合同匹配的比较函数。旧标准先处理有符号值为负的分支，再把非负值转成它对应的无符号类型后比较，避免把大上限强转成可能装不下的有符号类型。如果负值本身非法，在入口拒绝，不能只靠比较实现校验。
+
+走实际调用入口验收负数、零、恰好相等、阈值两侧，以及超出有符号范围的无符号上限。参见 [C++ 整数比较函数](https://eel.is/c++draft/utility.intcmp) 和 [常规算术转换](https://eel.is/c++draft/expr.arith.conv)。
+
 ## 怎样确认
 
 下面的门禁仅适用于明确授权执行的 Linux Git 项目，使用 CMake 3.31 系列已核实的接口、Unix Makefiles、Debug 和直接运行的 CTest 可执行文件。它不用旧的构建目录。收录源码与测试的项目应能从 Git 工作区输入离线配置和构建。不验证任意包装脚本、共享库或间接链接；这些项目使用自己的完整验收，并说明本自动门禁未覆盖。
