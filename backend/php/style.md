@@ -37,3 +37,9 @@
 合同要求只替换原模板中的占位符、不给替换结果再套一轮时，用双参数 `strtr($template, $valuesByMarker)`，其中键是模板约定的非空标记，值是已验证的文本。它优先匹配更长的键，也不会再次查找新写入的值。数组形式的 `str_replace` 会按顺序在上一步结果上继续替换，某个值恰好含后续标记时会改变原值。确需分步转换时则明确执行顺序，不用单次替换代替；这两种做法都不替代 HTML 等输出编码。
 
 从实际导出入口比较字面结果，覆盖重复标记、无匹配、合同允许的空值、替换值含另一个标记；若允许标记重叠，再测长短键。参见 [PHP strtr](https://www.php.net/manual/en/function.strtr.php) 和 [str_replace](https://www.php.net/manual/en/function.str-replace.php)。
+
+## 固定日期字段先检验格式和日历值
+
+接口只接受四位年份的 `YYYY-MM-DD` 日历日期时，先要求字符串，再检查完整的 ASCII 数字格式和分隔符。例如用 `\A([0-9]{4})-([0-9]{2})-([0-9]{2})\z` 取得年、月、日，然后按月、日、年的次序调用 `checkdate`。若业务还限制年份或日期区间，在保存前单独校验；如果仅需日历日期，通过后保留原值，不引入当前时刻或时区。
+
+不要只看 `DateTimeImmutable::createFromFormat` 是否返回对象：有些无效日期会溢出成下一月的有效日期。实际需要日期对象时，按所需格式解析并检查错误、警告和格式回写；不要把溢出后的结果当作原始日期已通过。用实际保存入口验收合法闰日、非法闰日、零月或零日、尾部换行及未补零字段；拒绝不得改变旧数据。参见 [PHP checkdate](https://www.php.net/manual/en/function.checkdate.php) 与 [DateTimeImmutable::createFromFormat](https://www.php.net/manual/en/datetimeimmutable.createfromformat.php)。
