@@ -4,7 +4,7 @@
 
 ## 1. 大表在线 DDL 锁表防护
 - 变更前必须评估目标表数据量与 QPS；百万行以上或核心高频表严禁直接执行会触发表级拷贝/长 Metadata Lock（MDL）的原生 `ALTER TABLE`。
-- MySQL 优先确认 `ALGORITHM=INPLACE, LOCK=NONE` 兼容性，大表改结构使用 `gh-ost` / `pt-online-schema-change`；PostgreSQL 建索引必须用 `CREATE INDEX CONCURRENTLY`，新增带约束列先 `NOT VALID` 再 `VALIDATE CONSTRAINT`。
+- MySQL 优先确认 `ALGORITHM=INPLACE, LOCK=NONE` 兼容性，大表改结构使用 `gh-ost` / `pt-online-schema-change`；生产高频表在 PostgreSQL 上验证 `CREATE INDEX CONCURRENTLY`，单独调度在事务块之外。
 
 ## 2. Expand-Contract 渐进演进
 - **新增列**：优先设为 `NULL` 或轻量默认值，避免全表重写锁表；先发新 Schema，再发读写新列的应用代码。
@@ -19,6 +19,15 @@
 如果字段必须提供且值不得为负，以 PostgreSQL 和 SQLite 为例，同时声明 `NOT NULL` 与 `CHECK (quantity >= 0)`。比较遇到 SQL 的 `NULL` 会得出未知，而不是假；这两个引擎的 `CHECK` 都不会因此拒绝该行。若业务允许缺省但不允许负数，才保留字段可空。若字段有默认值，省略字段与显式写入 `NULL` 也要分别验收。
 
 给已有表收紧约束时，先查出存量空值并按业务约定修复或排除，这一步不默认把空值补成 0；按现有迁移规则，使用目标引擎与版本验证变更。验收分别写入显式 0、负值、显式 `NULL` 和省略字段，从数据库读回确认实际结果。参见 [PostgreSQL 约束](https://www.postgresql.org/docs/17/ddl-constraints.html) 与 [SQLite CREATE TABLE](https://sqlite.org/lang_createtable.html#check_constraints)。
+
+## PostgreSQL 17：按约束类型选择分步上线方式
+
+PostgreSQL 17 的 `ADD ... NOT VALID` 只适用于可延后验证的外键和 `CHECK`，不是所有约束的通用后缀。它可以先不扫描历史行，但新插入或修改仍受约束；处理历史冲突后执行 `VALIDATE CONSTRAINT`，读回验证状态，不能把成功添加但未验证当成迁移完成。
+
+- **列必须非空**：先用 `CHECK (col IS NOT NULL) NOT VALID` 阻止新的空值，修复存量并验证该检查，再 `ALTER COLUMN col SET NOT NULL`。临时检查仅在正式非空约束生效后移除。检查通过能避免部分重复扫描，不等于 DDL 不需要锁。
+- **整列唯一**：不要用 `UNIQUE NOT VALID`。先处理历史重复；在高频表按已验收的在线方式建立适用的唯一索引，并确认有效。如果还需要表约束，可用 `ADD CONSTRAINT ... UNIQUE USING INDEX ...` 接管符合条件的现有索引。部分索引、表达式索引不适用这一步；部分索引本身可以强制其条件内的唯一性。
+
+验收用目标版本验证不合格新写入、历史冲突阻止验证、修复后验证通过，以及最终约束真正拒绝非法输入。在线建索引另在符合上线条件的环境验证锁与失败恢复；索引无效不能宣称约束已上线。参见 [PostgreSQL 17 ALTER TABLE](https://www.postgresql.org/docs/17/sql-altertable.html) 和 [CREATE INDEX](https://www.postgresql.org/docs/17/sql-createindex.html)。
 
 ## 只对满足条件的行强制唯一
 
