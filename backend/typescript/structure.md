@@ -8,3 +8,11 @@
 ## 检查清单
 - [ ] 通过 `tsc --noEmit` 与自动化单元测试
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
+
+## 精确整数在 JSON 边界显式转为十进制字符串
+
+领域层用 `bigint` 计算，且 JSON 合同需要与普通 JavaScript 等客户端无损交换大整数时，在响应 DTO 中把指定字段映射为十进制字符串，例如 `{ totalUnits: result.totalUnits.toString(10) }`。默认 `JSON.stringify` 不序列化 `bigint`；先转成 `number` 则可能成功响应却改掉数值。只转换合同明确指定的字段，不改全局序列化行为。仅用于识别、不参与运算的编号可以始终用字符串。
+
+接收方以字符串读取；要计算时，先按合同检查十进制格式和长度，再转换为 `bigint` 并检查业务范围。若既有合同用 JSON 数字且有安全整数限制，保留数字并检查限制；不能单方把数字改成字符串，也不能从已经舍入的 `number` 恢复原位数。参见 [ECMAScript JSON 序列化](https://tc39.es/ecma262/multipage/structured-data.html#sec-serializejsonproperty) 和 [RFC 8259 数值互操作范围](https://www.rfc-editor.org/rfc/rfc8259#section-6)。
+
+从实际响应或导出入口比较字段类型和完整数字文本，至少覆盖零、合同允许的负数、`9007199254740993` 以及业务上界。通过普通客户端解析，确认没有抛序列化异常，也没有近似成相邻整数。
