@@ -48,3 +48,9 @@ internal/
 如果文件合同只允许一个 JSON 值，且使用 `json.Decoder` 从文件流读取，第一次 `Decode(&record)` 成功只说明首个值已解析。用同一个 decoder 再解码一次（例如解到 `json.RawMessage`）：只有返回 `io.EOF` 才表示首值后没有别的内容（允许 JSON 空白）；再次成功说明有第二个值，其他错误说明后续内容读取或解析失败。这两种失败都不能发布首条结果。不能直接读原始 reader 检查余量，因为 decoder 可能已缓冲后续字节。多个值本来就是合同的一部分时，按流格式逐条读取，不套用单值规则。
 
 完整单值和字段检查通过后才替换原结果。通过实际文件导入入口覆盖合法零值、尾部空白、第二个对象或 `null`、非法后缀、空文件及首值截断，核对失败时旧数据未被替换。如果输入已完整持有且大小受控，可直接用 `json.Unmarshal` 校验整个字节切片，不需要两次流解码。参见 [Go json.Decoder.Decode](https://pkg.go.dev/encoding/json#Decoder.Decode) 和 [json.Unmarshal](https://pkg.go.dev/encoding/json#Unmarshal)。
+
+### 完整快照解码到新值，通过后才替换
+
+文件代表完整快照时，把 JSON 解码到每次新建的零值 DTO（如 `var next Snapshot`），字段验证通过后才替换当前快照。不要解码进当前快照或浅复制它来复用里面的 map：`encoding/json` 的 `Unmarshal` 只写匹配的字段，解码到已有 map 时保留输入未提及的键；遇到部分类型错误也可能已经写入其他字段。
+
+这是完整替换的规则，不适用于故意保留未提供字段的局部更新。需要区分缺失和显式 `null` 时，按字段合同记录存在状态，不依赖零值推断。从真实文件入口验证先加载非空旧快照，再载入省略可选字段或包含空 map 的新快照，确认旧字段和旧键不会残留；另测有效零值、必填字段缺失和类型错误，失败时当前快照的标量和 map 均保持原样。参见 [Go json.Unmarshal](https://pkg.go.dev/encoding/json#Unmarshal)。
