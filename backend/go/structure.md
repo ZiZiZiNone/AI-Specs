@@ -24,6 +24,12 @@ internal/
 
 如果接口允许省略字段或用 `null` 表示其他状态，就保留该契约，不一律转换。验收从真实响应入口读取 JSON，分别检查 nil 输入、非 nil 空切片和有数据三种情况。不能只断言 Go 中 `len(items) == 0`。见 [Go encoding/json.Marshal](https://pkg.go.dev/encoding/json#Marshal)。
 
+### 可选标量区分「没值」和合法零值
+
+响应约定「没有值才省略，明确的 `false`、`0` 或空字符串必须返回」时，不在普通标量上加 `omitempty`；它会省略这些零值。可以在响应 DTO 用 `*bool`、`*int` 或 `*string` 搭配 `omitempty`：nil 表示省略，非 nil 指向的零值仍编码。必填字段则用合同规定的值类型，不加 `omitempty`。若接口还区分显式 `null`，需要额外表达状态；单个指针不能同时表达省略与 `null`。
+
+用 HTTP 入口的实际 JSON（不是 Go 字段赋值）验收缺键、每种合法零值及非零值。见 [Go encoding/json.Marshal](https://pkg.go.dev/encoding/json#Marshal)。
+
 ## 保留 CSV 记录时不要共享可复用切片
 
 读取一行后还要保存、排队或异步处理该行时，默认保留 `encoding/csv.Reader.ReuseRecord` 为 `false`，让每次读取得到独立的记录切片。若确实需要启用 `ReuseRecord`，逐行立即消费；要保留一行就必须在下一次 `Read` 前复制切片，例如 Go 1.21+ 的 `slices.Clone(record)`。直接追加到 `[][]string` 只复制切片引用，下一次读取可能把先前颜色、名称等字段改成新一行的值。
