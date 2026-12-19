@@ -30,6 +30,12 @@ internal/
 
 用 HTTP 入口的实际 JSON（不是 Go 字段赋值）验收缺键、每种合法零值及非零值。见 [Go encoding/json.Marshal](https://pkg.go.dev/encoding/json#Marshal)。
 
+### 未设置的可选时间按接口合同省略
+
+使用标准库 `encoding/json`（v1）时，值类型 `time.Time` 的 `omitempty` 不会省略零时刻，可能把未设置的时间写成 `"0001-01-01T00:00:00Z"`。如果合同以 Go 零时刻代表未设置，且最低运行版本是 Go 1.24，可用 `json:"pickedAt,omitzero"` 让零时刻不出现在响应中。旧版本不识别 `omitzero`；需要兼容时，在响应 DTO 用 `*time.Time` 配合 `omitempty`，只在确实未设置时给 nil。
+
+如果零时刻也可能是调用方明确提供的值，应保留「是否提供」的状态，不按 `IsZero()` 猜测。必填字段或需要输出显式 `null` 的字段也不套用省略规则。从实际 HTTP 响应验证未设置时键缺失、Unix 纪元仍输出、合法非零时间格式不变；如果允许显式零时刻，另测它没有被省略。参见 [Go 1.24 的 omitzero 说明](https://go.dev/doc/go1.24#encodingjsonpkgencodingjson)。
+
 ## 保留 CSV 记录时不要共享可复用切片
 
 读取一行后还要保存、排队或异步处理该行时，默认保留 `encoding/csv.Reader.ReuseRecord` 为 `false`，让每次读取得到独立的记录切片。若确实需要启用 `ReuseRecord`，逐行立即消费；要保留一行就必须在下一次 `Read` 前复制切片，例如 Go 1.21+ 的 `slices.Clone(record)`。直接追加到 `[][]string` 只复制切片引用，下一次读取可能把先前颜色、名称等字段改成新一行的值。
