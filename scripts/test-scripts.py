@@ -109,6 +109,15 @@ class ReferenceGatesTest(unittest.TestCase):
              "            with self.subTest(value=value):\n"
              "                if value == 1: self.skipTest('fixture')\n"
              "                self.assertEqual(value, 2)\n", 0),
+            ("expected-only", "@unittest.expectedFailure\n    def test_one(self): self.fail()\n", 1),
+            ("expected-plus-skip", "@unittest.expectedFailure\n    def test_one(self): self.fail()\n"
+             "    @unittest.skip('fixture')\n    def test_two(self): self.fail()\n", 1),
+            ("expected-plus-pass", "@unittest.expectedFailure\n    def test_one(self): self.fail()\n"
+             "    def test_two(self): self.assertEqual(2 + 2, 4)\n", 0),
+            ("expected-after-passing-subtest", "@unittest.expectedFailure\n    def test_one(self):\n"
+             "        with self.subTest(step=1): self.assertTrue(True)\n"
+             "        with self.subTest(step=2): self.fail()\n", 1),
+            ("unexpected-success", "@unittest.expectedFailure\n    def test_one(self): self.assertTrue(True)\n", 1),
             ("one-pass", "def test_one(self): self.assertEqual(2 + 2, 4)\n", 0),
             ("one-fail", "def test_one(self): self.fail('fixture')\n", 1),
         ):
@@ -127,7 +136,7 @@ class ReferenceGatesTest(unittest.TestCase):
                 self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
                 self.assertEqual("[PASS] Python" in result.stdout, expected == 0)
                 self.assertNotIn("php", result.stdout.lower())
-                if name in ("empty", "only-skipped", "skipped-subtests"):
+                if name in ("empty", "only-skipped", "skipped-subtests", "expected-only", "expected-plus-skip", "expected-after-passing-subtest"):
                     self.assertIn("没有实际执行", result.stderr)
 
 
