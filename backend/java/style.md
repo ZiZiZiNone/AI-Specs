@@ -65,5 +65,11 @@
 
 通过实际导入入口验收空批次、全合法、坏记录出现在前中后等情形。拒绝时检查旧结果保持不变；不能只断言返回的条数。参见 [Java Stream.count 的 API 说明](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Stream.html#count())。
 
+## 判断文件是否变化要比较内容
+
+如果导出程序只在文件**字节内容**变化时才替换旧文件，而且两份文件在比较期间不会改写，在 Java 17 及以上可用 `Files.mismatch(oldFile, candidate) == -1L`。长度相同不代表内容相同。`Files.mismatch` 返回首个不同字节的位置；一份是另一份的前缀时返回较短长度；仅内容相同时返回 `-1L`。
+
+先完成并关闭候选文件，再比较两份不同的文件。如果两份内容已经是内存中的 `byte[]`，可直接用 `Arrays.equals`，无需为比较额外写文件。读取失败按合同处理，不报告为「内容相同」，也不把比较当作原子发布。若只需要比较解析后的数据而不关心编码、换行等变化，按解析后的字段比较，不能套用字节相等。用实际导出入口验收完全相同、等长但内容不同、长短不同、空文件和无法读取，核对最终文件内容以及是否触发替换。参见 [Java Files.mismatch](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Files.html#mismatch(java.nio.file.Path,java.nio.file.Path))。
+
 ## 检查清单
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
