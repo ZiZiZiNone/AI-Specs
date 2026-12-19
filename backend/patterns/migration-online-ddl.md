@@ -42,6 +42,22 @@ CREATE UNIQUE INDEX allocations_one_live_per_bin
 
 在存量表先用同一条件筛选后按库位分组，查出 `COUNT(*) > 1` 的冲突并按业务规则处理；实际建索引仍须成功才算约束已生效。上例展示约束形状，不是生产上线命令；已有大表按本页迁移要求选实际建索引方式。验收同时覆盖第二条生效记录的插入、从历史改为生效、不同库位各一条、合法的多条历史、结束旧记录后替换，以及存量冲突时拒绝建索引。参见 [PostgreSQL 部分索引](https://www.postgresql.org/docs/17/indexes-partial.html) 与 [SQLite 部分索引](https://www.sqlite.org/partialindex.html)。
 
+## 唯一键里的空值是否占一个名额
+
+先写清空值的业务含义。例如分配表的 `scope_id` 非空、`slot_no` 可空；同一范围内每个已编号位置只允许一行，未编号也只允许一行。普通 `UNIQUE (scope_id, slot_no)` 在 PostgreSQL 和 SQLite 默认允许同一范围出现多行空编号，不符合这个合同。
+
+- PostgreSQL 15+ 可用 `UNIQUE NULLS NOT DISTINCT (scope_id, slot_no)`。
+- SQLite 可用下面的两个部分唯一索引。这对应一个可空键列且范围列非空的例子。不要把空值替换为可能是合法编号的 0。
+
+```sql
+CREATE UNIQUE INDEX numbered_slots
+    ON slot_assignments (scope_id, slot_no) WHERE slot_no IS NOT NULL;
+CREATE UNIQUE INDEX unnumbered_slot
+    ON slot_assignments (scope_id) WHERE slot_no IS NULL;
+```
+
+如果空编号允许重复，保留普通唯一约束；如果编号必填，则用 `NOT NULL` 表达另一个合同。收紧现有约束前，按目标范围及编号分组，查出带空编号在内的重复并按业务规则处理。实测第二个空编号插入、把已有行更新为空或移动范围、不同范围各一条空编号、合法 0 和重复非空编号，以及存量重复阻止添加约束。索引上线仍按本页的目标版本和迁移条件验证。参见 [PostgreSQL 15 唯一约束](https://www.postgresql.org/docs/15/ddl-constraints.html) 与 [SQLite 部分唯一索引](https://www.sqlite.org/partialindex.html#unique_partial_indexes)。
+
 ## 检查清单
 
 - [ ] Schema 变更已纳入版本化迁移脚本并附回滚方案
