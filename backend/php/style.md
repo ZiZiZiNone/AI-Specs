@@ -38,6 +38,12 @@
 
 从实际导出入口比较字面结果，覆盖重复标记、无匹配、合同允许的空值、替换值含另一个标记；若允许标记重叠，再测长短键。参见 [PHP strtr](https://www.php.net/manual/en/function.strtr.php) 和 [str_replace](https://www.php.net/manual/en/function.str-replace.php)。
 
+## 记录字段与函数参数要显式对应
+
+PHP 8.0 及以上把字符串键的解包参数当作命名参数，例如 `render(...$fields)` 不会忽略记录里的元数据键；不对应的名字会报错。`call_user_func_array` 也按字符串键提供命名参数。若输入是导入记录或配置，而不是为这个函数准备的参数表，先按数据合同验证，再在调用处按字段显式传参。例如字段提供时调用 `render(start: $row['start'], end: $row['end'])`；若合同允许省略 end 并沿用函数默认值，省略时调用 `render(start: $row['start'])`。
+
+不要先用 `array_values` 抹掉业务字段名再按位置转发；字段顺序一变，值就可能进错参数。只有调用方本来提供的是位置参数列表，才按列表顺序转发；确实以命名参数表为合同的接口则按目标签名验证名字和值。走实际输入和输出路径验收字段顺序互换、含允许的元数据、缺可选字段、合法的 `"0"` 或空值、以及非法值；整次导出失败时确认旧文件不被覆盖。参见 [PHP 函数参数](https://www.php.net/manual/en/functions.arguments.php) 与 [call_user_func_array](https://www.php.net/manual/en/function.call-user-func-array.php)。
+
 ## 固定日期字段先检验格式和日历值
 
 接口只接受四位年份的 `YYYY-MM-DD` 日历日期时，先要求字符串，再检查完整的 ASCII 数字格式和分隔符。例如用 `\A([0-9]{4})-([0-9]{2})-([0-9]{2})\z` 取得年、月、日，然后按月、日、年的次序调用 `checkdate`。若业务还限制年份或日期区间，在保存前单独校验；如果仅需日历日期，通过后保留原值，不引入当前时刻或时区。
