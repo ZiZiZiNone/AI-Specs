@@ -45,6 +45,12 @@ const observedSeconds = rawSeconds.filter(isPresent);
 
 要求整批成功才保存时，先检查完整批次再写入。走实际保存入口验收：首、中、尾空槽和全空槽按合同拒绝且旧结果不变；另测显式的 `undefined`、`null`、合法的 `0`，以及合同允许的空数组。若任务本来只遍历已有元素，不必强制数组密集。参见 [ECMAScript Array.prototype.every](https://tc39.es/ecma262/multipage/indexed-collections.html#sec-array.prototype.every)。
 
+## 独立校验不要复用带游标的正则
+
+多个请求各自用 `RegExp.test` 检查编号格式时，复用的校验正则不要带 `g` 或 `y`。这两个标志会从对象保存的 `lastIndex` 开始匹配；一次成功会推移游标，以致同一个合法编号下一次被拒绝。比如独立检查三位入库编号可用 `/^IN-[0-9]{3}$/`，不加 `g` 或 `y`。
+
+确实需要逐次扫描**同一段文本**时才使用游标，把正则实例或扫描状态限定在这次扫描里，不和独立校验共用。走实际处理入口连续提交同一合法值、交错提交其他合法值和非法值，断言响应的状态与内容只取决于这次输入。参见 [ECMAScript RegExpBuiltinExec](https://tc39.es/ecma262/multipage/text-processing.html#sec-regexpbuiltinexec)。
+
 ## 按原样写入替换文本
 
 把已验证的字符串按原样填入纯文本模板时，用回调返回替换值，例如 `template.replaceAll(marker, () => value)`，其中 `marker` 是模板约定的非空字符串。直接传 `value` 会按替换语法解释 `$$`、`$&` 等，即使查找用的不是正则。只替换首处时用 `replace` 的同类回调；确实需要捕获组或匹配文本展开时，才有意使用字符串替换语法。回调不会给 HTML 等输出上下文做编码。
