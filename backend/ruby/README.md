@@ -14,6 +14,12 @@
 
 上述块会在用 `groups[key]` 读缺键时创建条目；只想查询而不新增时，用 `groups.fetch(key, [])`。从实际收集入口验收首次出现的键、同键多项、两个分组互不影响、合法零、空批次及查询缺键不插入。参见 [Ruby Hash 默认值](https://docs.ruby-lang.org/en/3.4/Hash.html#class-Hash-label-Default+Values)。
 
+## 只去掉缺值时保留明确的 false
+
+如果导出要求只去掉 `nil`，保留 `false` 等有效值，不使用 `filter_map`：它会同时丢掉两者。先提取再去除空值，例如 `rows.map { |row| row[:enabled] }.compact`，会保留 `false` 和其余值的相对顺序，但删除元素后下标会变化。若下标本身有业务含义，保留原位置并按合同表达缺失。若合同要区分缺键和显式传入 `nil`，先检查键是否存在，不能用 `compact` 合并这两种含义。若本来就要排除所有假值，仍可用 `filter_map`。
+
+用实际消费者或导出结果核对混合值、只有 `nil`、空列表；另测合同允许的 `false`、零和空字符串。不要只核对条数。参见 [Ruby Enumerable#filter_map](https://docs.ruby-lang.org/en/3.4/Enumerable.html#method-i-filter_map) 和 [Array#compact](https://docs.ruby-lang.org/en/3.4/Array.html#method-i-compact)。
+
 ## 怎样确认
 
 自动门禁只覆盖 Linux 上独立的 Ruby 3.4.13 项目，使用发行版附带的 Minitest 5.25.4。业务文件在 `lib/`，全套用例文件在 `test/` 且以 `_test.rb` 结尾。不纳入 Rails、Bundler、RSpec 或其他目录布局。
