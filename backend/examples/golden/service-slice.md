@@ -2,7 +2,7 @@
 
 路径基准：本文所有裸路径相对规范库根 `<SPEC_ROOT>` 解析，首段为 `common/`、`frontend/` 或 `backend/`。见 `<SPEC_ROOT>/README.md`「路径基准」。本示例自包含，代码即规范结论的完整载体，不依赖外部工程。代码与 `backend/go/test/` 落地文件同名同语义，可运行形态见该目录（`go test -race` 实跑通过）。
 
-示范：`backend/patterns/update-transactional.md`「规则」、 `backend/patterns/write-idempotent.md`「规则」、 `common/rules/api-contract.md`「幂等与重试」：「`POST` 禁自动重试」。
+对应 [事务规则](../../patterns/update-transactional.md#规则)、[创建幂等](../../patterns/write-idempotent.md#规则)与[接口重试契约](../../../common/rules/api-contract.md#幂等与重试契约)。本示例不自动重试创建；其他接口是否允许重试，由实际契约决定。
 
 ## 1. 控制器只做组装与转发
 

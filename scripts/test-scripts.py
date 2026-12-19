@@ -188,6 +188,39 @@ class GovernanceScriptsTest(unittest.TestCase):
             self.assertTrue(any("不存在的标题" in x for x in warns))
             self.assertTrue(any("行内引文" in x for x in warns))
 
+    def test_section_quotes_check_the_named_section(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rules = root / "common/rules"
+            rules.mkdir(parents=True)
+            (rules / "sample.md").write_text(
+                "# 入口\n## 保留\n- **保留正常结果**。\n### 细节\n空字段可存\n"
+                "## 离开\n改动历史记录\n检查标题只是段落文字\n"
+                "```\n## 围栏标题\n```\n"
+                "## 重复\n第一次\n## 重复\n第二次\n",
+                encoding="utf-8",
+            )
+            (rules / "other.md").write_text("## 读回\n完成发布\n", encoding="utf-8")
+            for text, expected in (
+                ("common/rules/sample.md「保留」：「保留正常结果」", 0),
+                ("`common/rules/sample.md` 「保留」: 「空字段可存」", 0),
+                ("common/rules/sample.md「保留」：「允许空」", 1),
+                ("common/rules/sample.md「保留」：「改动历史记录」", 1),
+                ("common/rules/sample.md「检查标题」：「检查标题只是段落文字」", 1),
+                ("common/rules/sample.md「围栏标题」：「第一次」", 1),
+                ("common/rules/sample.md「重复」：「第二次」", 1),
+                ("见 common/rules/sample.md「保留」：解释自己的判断", 0),
+                ("```\ncommon/rules/sample.md「保留」：「允许空」\n```", 0),
+                ("common/rules/sample.md「保留」：「保留正常结果」；"
+                 "common/rules/other.md「读回」：「没有发布」", 1),
+            ):
+                with self.subTest(text=text):
+                    (root / "draft.md").write_text(text + "\n", encoding="utf-8")
+                    _, fails, warns, _ = citations.check_repo(tmp, strict=True)
+                    self.assertEqual(fails, [])
+                    self.assertEqual(len(warns), expected, warns)
+                    self.assertTrue(all(w.startswith("draft.md:1:") for w in warns))
+
     def test_import_path_ignores_block_comment_and_catches_relative(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "a.ts"

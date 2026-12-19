@@ -75,7 +75,7 @@
 - [ ] 页面文件不超过 300 行（纯展示类不超过 500 行）
 - [ ] 页面内直接定义的函数不超过 3 个
 - [ ] 页面内状态变量不超过 5 个
-- [ ] 达标方式不是"把函数原样搬进 Hook"（见 `frontend/protocol/decision-trees.md`「二之二、Hook 拆分决策」：「Hook 决策树」（禁止把页面函数原样搬进 Hook））。
+- [ ] 不能把页面函数原样搬进 Hook 来达标；按 [Hook 拆分决策](../protocol/decision-trees.md#二之二hook-拆分决策)划分职责。
 - [ ] 页面内无业务判断逻辑（if/switch 判断业务规则）
 - [ ] 页面内无数据转换逻辑（map/filter/reduce 转换数据结构）
 - [ ] 页面内无接口调用（fetch/axios）
@@ -500,7 +500,7 @@
 
 ### 不确定时
 - 查阅对应规范文档（`frontend/rules/` 各规则文件，按需打开原文核对）
-- 查阅决策流程图（见 `frontend/protocol/decision-trees.md`「props 计数规则」：「状态归属决策树」（对象内字段须属于同一关注点）等三条件，按章取用）
+- 按 [props 计数规则](../protocol/decision-trees.md#props-计数规则)逐项核对聚合对象的三个条件。
 - 查阅参考写法（`frontend/examples/golden/`），负向对照见 `frontend/examples/golden/anti-examples.md`「1. 页面直接调用 Service」："页面组件直接拼装参数、发 fetch、做业务判断"为违规对照
 - 向用户确认
 - 禁止猜测

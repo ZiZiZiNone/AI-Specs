@@ -7,7 +7,8 @@ v3.0 全量能力：
 3. `>` 引文块逐行逐字核验；
 4. 正文裸路径（common/...、frontend/...、backend/...、scripts/...）断链校验；
 5. 正文 `文件路径「小节标题」` 存在性校验；
-6. 新增：正文行内 `文件路径` 同行双引号 `"..."` 逐字摘录校验（长度 ≥ 10 字符且非反例/命令）。
+6. 正文行内 `文件路径` 同行双引号 `"..."` 逐字摘录校验（长度 ≥ 10 字符且非反例/命令）。
+7. 正文 `文件路径「小节标题」：「引文」` 在指定小节核对原文。
 
 用法：python3 scripts/check-citations.py [<SPEC_ROOT>] [--strict] [--verbose]
 退出码：0 通过；1 有 FAIL（--strict 下 WARN 也算）。
@@ -15,6 +16,7 @@ v3.0 全量能力：
 import os
 import re
 import sys
+from functools import lru_cache
 
 _ARGS = [a for a in sys.argv[1:] if not a.startswith("-")]
 ROOT = os.path.abspath(_ARGS[0]) if _ARGS else \
@@ -40,6 +42,8 @@ RE_BARE_SPEC_PATH = re.compile(
 )
 RE_MD_SECTION = re.compile(r"`?((?:common|frontend|backend|writing|skills|scripts)/[A-Za-z0-9_\-./]+\.md)`?\s*「([^」]+)」")
 RE_INLINE_QUOTE = re.compile(r"`?((?:common|frontend|backend|writing|skills|scripts)/[A-Za-z0-9_\-./]+\.md)`?[^。\n]{0,40}[:：]\s*\"([^\"]{10,})\"")
+RE_SECTION_QUOTE = re.compile(RE_MD_SECTION.pattern + r"\s*[:：]\s*「([^」]+)」")
+RE_ATX_HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.+?)\s*$")
 RE_FE_HEAD = re.compile(r"^## (FE-\d+)\b", re.M)
 RE_BE_HEAD = re.compile(r"^## (BE-\d+)\b", re.M)
 RE_FENCE = re.compile(r"^\s*```")
@@ -75,6 +79,28 @@ def line_hits(quote_line, target_text):
     return any(qn in norm(tl, strip_list=True) for tl in target_text.splitlines())
 
 
+def headings(text):
+    found, in_fence = [], False
+    for i, line in enumerate(text.splitlines()):
+        if RE_FENCE.match(line):
+            in_fence = not in_fence
+        elif not in_fence and (match := RE_ATX_HEADING.match(line)):
+            title = re.sub(r"\s+#+$", "", match[2])
+            found.append((i, len(match[1]), norm(title)))
+    return found
+
+
+def section_text(text, title, positions):
+    key = norm(title)
+    matches = [i for i, (_, _, name) in enumerate(positions) if name == key]
+    if len(matches) != 1:
+        return None
+    at = matches[0]
+    first, depth, _ = positions[at]
+    end = next((line for line, level, _ in positions[at + 1:] if level <= depth), None)
+    return "\n".join(text.splitlines()[first + 1:end])
+
+
 def strip_quotes_for_pos(line):
     if "❌" in line:
         return ""
@@ -101,6 +127,10 @@ def check_repo(root, strict=False, verbose=False):
         rel = os.path.relpath(p, root).replace(os.sep, "/")
         by_base.setdefault(os.path.basename(p), []).append(rel)
         cache[rel] = read(p)
+
+    @lru_cache(maxsize=None)
+    def sections_for(ref):
+        return headings(cache[ref])
 
     def emit(bucket, path, line, msg):
         bucket.append(f"{path}:{line}: {msg}")
@@ -177,6 +207,16 @@ def check_repo(root, strict=False, verbose=False):
                         continue
                     if not line_hits(quoted, cache[ref_path]):
                         emit(warns, rel, i, f"WARN 行内引文在 {ref_path} 中逐字未命中：{quoted[:40]}")
+
+                for m in RE_SECTION_QUOTE.finditer(line):
+                    ref_path, title, quoted = m.groups()
+                    if ref_path not in cache:
+                        continue
+                    content = section_text(cache[ref_path], title, sections_for(ref_path))
+                    if content is None:
+                        emit(warns, rel, i, f"WARN 行内引文缺少唯一标题：{ref_path}「{title}」")
+                    elif not line_hits(quoted, content):
+                        emit(warns, rel, i, f"WARN 行内引文在指定小节逐字未命中：{ref_path}「{title}」")
 
         i = 0
         in_fence = False

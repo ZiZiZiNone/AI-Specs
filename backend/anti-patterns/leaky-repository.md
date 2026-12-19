@@ -4,7 +4,7 @@
 
 对齐关系见 `backend/go/structure.md`（数据层收敛）与 `backend/php/structure.md`，本文件不自立新约束。
 
-对齐条目：`backend/go/structure.md`「规则」：「dao 封装全部 SQL，logic 不直接操作数据库连接，不拼 SQL 字符串。」；`backend/php/laravel/structure.md`「规则」：「仓储封装全部查询实现，服务禁止直调模型查询构造器。」
+对齐条目：[后端分层与依赖倒置](../rules/core-principles.md#be-101-薄入口与单向依赖-must)；各语言的实际落位见上面的 Go 与 PHP 结构页。
 
 ## 定义
 
@@ -30,7 +30,7 @@
 - 查询实现全部收敛仓储，服务禁止直调模型查询构造器。
 - 业务分支上浮服务层，仓储方法只收过滤结构、只返数据与分页。
 - 重试只在服务边界显式决策，仓储内不得自行重试。
-- 跨聚合协作见 `backend/php/structure.md`「规则」：「跨聚合协作由服务组合多个仓储，禁止仓储相互调用。」
+- 跨用例的写操作由服务编排，见 [PHP 事务规则](../php/transaction.md#规则)。
 
 ## 正例指针
 

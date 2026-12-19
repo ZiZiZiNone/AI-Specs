@@ -4,7 +4,7 @@
 
 对齐关系见 `backend/php/structure.md` 与 `backend/go/structure.md`，本文件不自立阈值。
 
-对齐条目：`backend/php/structure.md`「规则」：「跨聚合协作由服务组合多个仓储，禁止仓储相互调用。」
+对齐条目：[PHP 事务规则](../php/transaction.md#规则)中的服务编排与用例边界。
 
 ## 定义
 
@@ -27,7 +27,7 @@
 ## 对策
 
 - 按聚合拆服务，一个聚合一服务；跨聚合协作由调用方组合多个服务或仓储。
-- 跨聚合协作见 `backend/php/structure.md`「规则」：「跨聚合协作由服务组合多个仓储，禁止仓储相互调用。」
+
 - 下沉复用时替换所有调用点，不留重复实现，见 `backend/protocol/decision-trees.md`「四、复用抽象决策」。
 - 候选并列（交用户定）：A. 先拆服务再补事务边界；B. 先定事务边界再拆。两者都满足分层，选用由用户定。
 
