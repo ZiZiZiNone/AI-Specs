@@ -24,6 +24,12 @@ internal/
 
 如果接口允许省略字段或用 `null` 表示其他状态，就保留该契约，不一律转换。验收从真实响应入口读取 JSON，分别检查 nil 输入、非 nil 空切片和有数据三种情况。不能只断言 Go 中 `len(items) == 0`。见 [Go encoding/json.Marshal](https://pkg.go.dev/encoding/json#Marshal)。
 
+## 保留 CSV 记录时不要共享可复用切片
+
+读取一行后还要保存、排队或异步处理该行时，默认保留 `encoding/csv.Reader.ReuseRecord` 为 `false`，让每次读取得到独立的记录切片。若确实需要启用 `ReuseRecord`，逐行立即消费；要保留一行就必须在下一次 `Read` 前复制切片，例如 Go 1.21+ 的 `slices.Clone(record)`。直接追加到 `[][]string` 只复制切片引用，下一次读取可能把先前颜色、名称等字段改成新一行的值。
+
+从真实文件读入多条字段不同的记录，读完后再核对每条的内容与顺序；另测空文件、单条和不符合列数的记录。先检查 `Read` 的错误：若合同要求整批成功，坏行不能让先读出的部分被发布。不强制启用复用，也不因复用改变字段校验。参见 [Go csv.Reader](https://pkg.go.dev/encoding/csv#Reader)。
+
 ## 检查清单
 
 - [ ] 依赖装配集中在 `cmd/`，业务包无 `init()` 隐式连接数据库
