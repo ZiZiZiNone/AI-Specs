@@ -59,3 +59,11 @@ ordered = sorted(by_arrival, key=lambda job: job.priority, reverse=True)
 Python 的稳定排序保留本轮同键记录的相对顺序，`reverse=True` 也一样。多于两键时从最低优先级开始；所有键同方向时可直接用元组键。不要对元组键整体加 `reverse=True` 来实现混合方向，它会反转每个键。所有排序键都相等时仍保留输入顺序；若输入顺序不固定而结果必须可重现，按合同增加确定的末级键。数据库分页应在查询中完成全量排序，不对单页结果补排。参见 [Python 稳定排序](https://docs.python.org/3.13/howto/sorting.html#sort-stability-and-complex-sorts)。
 
 用真实列表或报表入口比较完整输出顺序，覆盖主键不等、主键相等但次键不等、全键相等且输入互换，以及空列表。调用方仍使用原列表时，也检查原顺序没有变化。
+
+## 字典缺键才加载后备值
+
+已经有缓存值就不应读后备来源时，用显式缺键判断，例如 `cache[key] if key in cache else load(key)`。不要写 `cache.get(key, load(key))`：调用前会先求值所有参数，命中也会调用 `load`，后备来源故障甚至会让命中失败。`setdefault(key, build())` 也会先运行 `build`。默认值若已经准备好、无副作用，直接用 `get(key, default)` 即可。
+
+是否缺失按业务合同判断；若允许 `0`、`False` 或 `None` 作为现有值，不用真假判断代替缺键判断。后备调用的异常按正常规则处理；如用 `try/except KeyError`，只包字典读取，不把后备调用内部的同名异常误判为缺键。这是普通字典的串行读法，不保证并发请求只加载一次。
+
+在实际读取入口同时检查返回值和后备调用次数：命中正常值、合法零值或明确空值时不读后备；缺键只按约定读取，后备失败不冒充已命中。参见 [Python 调用参数求值](https://docs.python.org/3.13/reference/expressions.html#calls) 和 [字典方法](https://docs.python.org/3.13/library/stdtypes.html#mapping-types-dict)。
