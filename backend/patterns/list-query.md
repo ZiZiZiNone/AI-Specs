@@ -90,6 +90,14 @@ ORDER BY o.id;
 
 用目标数据库验收最终查询：同一订单两笔相同金额、多个发货记录时，笔数、独立求和和发货次数均正确；另测订单没有任何明细、只有不合格付款、仅有一侧明细。不要把样例正确当作大数据量性能证据。行为参考：[PostgreSQL 表表达式](https://www.postgresql.org/docs/17/queries-table-expressions.html)、[SQLite 聚合函数](https://sqlite.org/lang_aggfunc.html)。
 
+## 统计满足条件的行，而不是统计条件表达式有值的行
+
+当同一报表要分开统计不同状态，且保留原分组时，在支持 `FILTER` 的 PostgreSQL 和 SQLite 中，优先写 `COUNT(*) FILTER (WHERE state = 'shipped')`。不支持该语法的目标版本可用 `COUNT(CASE WHEN state = 'shipped' THEN 1 END)`。不要给这个 `CASE` 加 `ELSE 0`：`COUNT` 统计非空值，0 也会被计入。如果计的是符合条件且某字段不为空的行，才有意改用 `COUNT(column)`。
+
+需要保留无明细的父记录时，不把某个指标的条件移到外层 `WHERE`。对于会匹配空值的指标，例如统计状态未知的真实明细，要同时要求明细的非空主键存在，避免把 `LEFT JOIN` 生成的占位行当成明细。若合同要把完全没有记录的汇总显示为 0，直接对空集合聚合的 `COUNT` 返回 0；没有结果组的分组查询不会替你补一行。
+
+用实际报表查询核对一组内有符合、不符合、条件未知和无明细的情形；至少一条符合记录的非必填字段为空时，确认没有被误删。另验无记录汇总。参见 [PostgreSQL 聚合表达式](https://www.postgresql.org/docs/17/sql-expressions.html#SYNTAX-AGGREGATES) 和 [SQLite 聚合函数](https://www.sqlite.org/lang_aggfunc.html)。
+
 ## 合并多来源明细前明确哪些行算同一笔
 
 来源覆盖不同事件、每条真实记录都必须计入时，用 `UNION ALL` 合并明细，再统计条数或金额。不要用 `UNION` 误去重：它比较的是查询输出的整行，而非业务身份。例如只选金额时，不同订单里两笔同额付款会被合成一行。
