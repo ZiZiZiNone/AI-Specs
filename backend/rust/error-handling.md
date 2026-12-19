@@ -14,6 +14,12 @@
 
 验收让读取器分几次返回一条合法记录，再测尾部截断、读取错误及完整记录。使用 [Rust Read](https://doc.rust-lang.org/std/io/trait.Read.html) 的实际返回语义。
 
+### 已有完整切片时核对定长尾块
+
+输入已经在内存中，且合同只接受完整定长记录时，先确认块宽大于零。使用 `let chunks = bytes.chunks_exact(width);` 后，在解码或输出前检查 `chunks.remainder().is_empty()`；迭代器只产出完整块，尾部不足一块不会自动报错。余段非空按截断处理，不丢弃后继续报告整批成功。若合同允许短尾块，改用 `chunks` 并显式处理短块。
+
+用实际入口验收空输入、完整多块、只剩短块及完整块之后有残余；要求整批成功时，失败后旧结果不变。参见 [Rust slice.chunks_exact](https://doc.rust-lang.org/std/primitive.slice.html#method.chunks_exact)。
+
 ## 按记录读取时保留原始行尾
 
 合同要求逐行处理且保留输入字节（例如保留换行的归档）时，用 `BufRead::read_until(b'\n', &mut bytes)` 读取记录。该方法追加字节并包含读到的分隔符；复用缓冲区时每轮先清空。返回 `Ok(0)` 才是无更多字节，返回正数但没有换行表示读到无换行的末记录，是否接受由契约决定。遇到读取错误，即使缓冲区已有追加字节，也不能把它当成完整记录。
