@@ -59,5 +59,11 @@
 
 验收从实际导入入口覆盖首、中、末空字段，以及缺列、多列和空行。若允许分隔符出现在引号或转义内容内，应使用符合该格式的解析器，不套用此写法。参见 [Java String.split](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html#split(java.lang.String,int))。
 
+## 必须执行的校验不要放在 Stream 的中间操作里
+
+如果导入要求每条记录在发布前都经过校验，不用 `rows.stream().peek(this::validate).count()`。如果 `count()` 能由集合大小直接计算，可能不遍历记录，坏数据也会得到正常计数。不要换成 `map` 或添加无意义的 `filter` 来阻止优化。对已选定的列表先用普通循环逐条验证，再取大小并发布。如果匹配条件本来就是查询的一部分，可用无副作用的 `filter` 计算符合条件的条数；这不等于验证或处理全部输入。
+
+通过实际导入入口验收空批次、全合法、坏记录出现在前中后等情形。拒绝时检查旧结果保持不变；不能只断言返回的条数。参见 [Java Stream.count 的 API 说明](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Stream.html#count())。
+
 ## 检查清单
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
