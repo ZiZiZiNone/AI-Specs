@@ -35,6 +35,11 @@ class ReferenceGatesTest(unittest.TestCase):
                 capture_output=True, encoding="utf-8", check=False,
             )
 
+    def assert_python_only_scope(self, stdout):
+        banners = [line for line in stdout.splitlines() if line.startswith("=== [")]
+        self.assertEqual(banners, ["=== [Python 后端参考切片测试] ==="], stdout)
+        self.assertFalse(any(line.strip().startswith("[BLOCKED]") for line in stdout.splitlines()), stdout)
+
     def test_required_php_blocks_even_if_python_passes(self):
         result = self.run_scoped_check("php", "python")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
@@ -45,7 +50,7 @@ class ReferenceGatesTest(unittest.TestCase):
         result = self.run_scoped_check("python")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("[PASS] Python", result.stdout)
-        self.assertNotIn("php", result.stdout.lower())
+        self.assert_python_only_scope(result.stdout)
 
 
     def test_required_go_blocks_even_if_python_passes(self):
@@ -121,7 +126,7 @@ class ReferenceGatesTest(unittest.TestCase):
             ("one-pass", "def test_one(self): self.assertEqual(2 + 2, 4)\n", 0),
             ("one-fail", "def test_one(self): self.fail('fixture')\n", 1),
         ):
-            with self.subTest(case=name), tempfile.TemporaryDirectory() as tmp:
+            with self.subTest(case=name), tempfile.TemporaryDirectory(prefix="php-in-path-") as tmp:
                 tests = Path(tmp) / "backend/python/test/tests"
                 tests.mkdir(parents=True)
                 if source:
@@ -135,7 +140,7 @@ class ReferenceGatesTest(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
                 self.assertEqual("[PASS] Python" in result.stdout, expected == 0)
-                self.assertNotIn("php", result.stdout.lower())
+                self.assert_python_only_scope(result.stdout)
                 if name in ("empty", "only-skipped", "skipped-subtests", "expected-only", "expected-plus-skip", "expected-after-passing-subtest"):
                     self.assertIn("没有实际执行", result.stderr)
 
