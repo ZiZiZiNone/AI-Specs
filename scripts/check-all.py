@@ -136,7 +136,7 @@ def run_checks(args: argparse.Namespace, resources: ExitStack) -> int:
     rust_bin = shlex.quote(f"{cache_bin}/rust_order_test")
     java_cache = shlex.quote(cache_bin)
     if "go" in selected and not missing["go"]:
-        steps.append(("Go 后端格式化/vet/竞态测试", [*bash, f"mkdir -p \"$HOME/.cache/go-tmp\" && cd {go_project} && test -z \"$(gofmt -l .)\" && go vet ./... && GOTMPDIR=\"$HOME/.cache/go-tmp\" go test -count=1 -race -v ./..."], None))
+        steps.append(("Go 后端格式化/vet/竞态测试", [*bash, f'cd {go_project} && test -z "$(gofmt -l .)" && go vet ./... && go test -count=1 -race -v ./...'], None))
     if "php" in selected and not missing["php"]:
         steps.append(("PHP 后端语法与单元测试", [*bash, f"set -o pipefail && cd {php_project} && find src test -name '*.php' -print0 | xargs -0 -n1 php -l && php test/run.php"], None))
     if "java" in selected and not missing["java"]:
