@@ -50,3 +50,11 @@ const observedSeconds = rawSeconds.filter(isPresent);
 把已验证的字符串按原样填入纯文本模板时，用回调返回替换值，例如 `template.replaceAll(marker, () => value)`，其中 `marker` 是模板约定的非空字符串。直接传 `value` 会按替换语法解释 `$$`、`$&` 等，即使查找用的不是正则。只替换首处时用 `replace` 的同类回调；确实需要捕获组或匹配文本展开时，才有意使用字符串替换语法。回调不会给 HTML 等输出上下文做编码。
 
 从实际导出入口比较文本，覆盖多处匹配、无匹配、空值（合同允许时）和含 `$` 的合法文本；断言输出原样保留替换值，而不是只断言替换成功。参见 [ECMAScript 的 replaceAll](https://tc39.es/ecma262/multipage/text-processing.html#sec-string.prototype.replaceall) 与 [GetSubstitution](https://tc39.es/ecma262/multipage/text-processing.html#sec-getsubstitution)。
+
+## 唯一编号批次先查重，再替换索引
+
+导入合同要求一批中每个业务编号只出现一次时，例如重新导入库位名册，在尚未发布的 `Map` 里先用 `has(id)` 查重，再 `set(id, row)`。发现重复就按合同报错；只有整批通过才替换旧索引。直接用 `new Map(pairs)` 或反复调用 `set` 会用后项替换前项，不会报告重复。判断键是否存在用 `has`，不因对应值为空字符串或零而误判。只需要查重、不需要建索引时，用 `Set` 即可。
+
+按业务约定的相等规则取键；只有合同要求忽略大小写、空白等差异时，才先统一表示再查重。如果合同允许同键合并或以后项覆盖，按该约定处理，不套用拒绝规则。数据库批次也必须保持其事务和唯一性约束，内存检查不能代替并发写入约束。参见 [ECMAScript Map.prototype.set](https://tc39.es/ecma262/multipage/keyed-collections.html#sec-map.prototype.set) 和 [Map.prototype.has](https://tc39.es/ecma262/multipage/keyed-collections.html#sec-map.prototype.has)。
+
+通过实际导入入口检查相邻及隔行重复、内容相同的重复、合法空字段和无重复批次；验收拒绝后旧索引未被替换，且合法批次的条数和字段都正确。空批按合同单独验收。
