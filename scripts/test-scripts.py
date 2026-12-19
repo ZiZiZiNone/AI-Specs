@@ -48,6 +48,32 @@ class ReferenceGatesTest(unittest.TestCase):
         self.assertNotIn("php", result.stdout.lower())
 
 
+    def test_required_go_blocks_even_if_python_passes(self):
+        result = self.run_scoped_check("go", "python")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("[BLOCKED] go: 缺少工具 go, gofmt", result.stdout)
+        self.assertIn("[PASS] Python", result.stdout)
+
+    @unittest.skipUnless(shutil.which("go") and shutil.which("gofmt"), "需要 Go 工具链")
+    def test_go_reference_respects_configured_build_directory(self):
+        cache = subprocess.check_output(["go", "env", "GOCACHE"], text=True).strip()
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "not-a-directory"
+            home.touch()
+            build = Path(tmp) / "build files"
+            build.mkdir()
+            result = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "check-all.py"), "--stack", "go"],
+                env={**os.environ, "HOME": str(home), "USERPROFILE": str(home), "GOENV": "off",
+                     "GOCACHE": cache, "GOPATH": str(Path(tmp) / "gopath"),
+                     "GOTMPDIR": str(build), "PYTHONIOENCODING": "utf-8"},
+                capture_output=True, encoding="utf-8", check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("1/1 通过，0 失败，0 栈阻塞", result.stdout)
+            self.assertEqual(list(build.iterdir()), [])
+
+
     def test_compiled_reference_uses_temporary_output(self):
         compiled_stacks = {"java": ("javac", "java"), "rust": ("rustc",)}
         available_stacks = [
