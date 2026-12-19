@@ -9,6 +9,12 @@
 - [ ] 通过 `tsc --noEmit` 与自动化单元测试
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
 
+## 导出字节视图时保留边界与内容
+
+Node.js 接收 `Uint8Array` 子视图（包括 `Buffer`）并需要保存调用时的字节时，用 `Buffer.from(view)` 复制该视图，且在排队或首次让出执行权前复制。`Buffer.from(view.buffer)` 读取整个底层数组，不能代表截取后的字节范围。只在明确需要共享内存、并且消费者读取前生产者保证不修改时，才用 `Buffer.from(view.buffer, view.byteOffset, view.byteLength)`；它保留范围但不会复制。
+
+以上复制方式针对每元素一字节的视图，不把其他 TypedArray 的元素转换当成原始字节复制。通过实际文件输出核对非零起点、完整视图、空视图和排队后复用原缓冲区；比对输出的字节和长度，不只查写入成功。参见 [Node.js Buffer.from(ArrayBuffer)](https://nodejs.org/docs/latest-v24.x/api/buffer.html#static-method-bufferfromarraybuffer-byteoffset-length) 与 [Buffer.from(Buffer)](https://nodejs.org/docs/latest-v24.x/api/buffer.html#static-method-bufferfrombuffer)。
+
 ## 精确整数在 JSON 边界显式转为十进制字符串
 
 领域层用 `bigint` 计算，且 JSON 合同需要与普通 JavaScript 等客户端无损交换大整数时，在响应 DTO 中把指定字段映射为十进制字符串，例如 `{ totalUnits: result.totalUnits.toString(10) }`。默认 `JSON.stringify` 不序列化 `bigint`；先转成 `number` 则可能成功响应却改掉数值。只转换合同明确指定的字段，不改全局序列化行为。仅用于识别、不参与运算的编号可以始终用字符串。
