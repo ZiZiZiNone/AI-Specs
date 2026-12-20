@@ -13,6 +13,12 @@
 
 通过真实读写入口覆盖两步皆成功、仅业务失败、仅清理失败、两步皆失败，并核对零值不会丢失、异常映射没有变、清理只执行一次。参见 [ECMAScript Promise.prototype.finally](https://tc39.es/ecma262/multipage/control-abstraction-objects.html#sec-promise.prototype.finally)。
 
+## Node.js 命令行先完成输出，再自然退出
+
+普通命令结束时，用 `process.exitCode` 设置约定的退出码，随后结束入口逻辑，不在写完一条 `stdout.write` 或 `stderr.write` 后立刻调用 `process.exit()`。这两个流并非对所有目标都同步；尤其在 POSIX 上写入管道时，强制退出会丢弃尚未完成的写入，可能得到退出码为 0 的残缺 JSON，或不完整的错误信息。重定向到普通文件成功不能证明管道也正常。
+
+入口仍要结束自己启动的工作、等待必需的清理并处理写入失败；设置退出码不会替你关闭资源或确认下游已收到。按 `common/rules/command-shell.md` 的机器可读输出约定区分两路内容。用实际子进程验收：让消费者分别读取标准输出和标准错误，覆盖超过管道容量的结果和诊断、小结果、普通文件重定向及非零退出；核对完整字节与退出码。参见 [Node.js process.exit](https://nodejs.org/download/release/latest-v24.x/docs/api/process.html#processexitcode) 与 [进程输入输出说明](https://nodejs.org/download/release/latest-v24.x/docs/api/process.html#a-note-on-process-io)。
+
 ## 检查清单
 - [ ] 通过 `tsc --noEmit` 与自动化单元测试
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
