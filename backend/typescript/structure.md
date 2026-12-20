@@ -21,6 +21,14 @@ Node.js 接收 `Uint8Array` 子视图（包括 `Buffer`）并需要保存调用�
 
 通过实际文件出口逐字节验收：声明缺省（允许时）、正确、过小、过大、空批和超过上限；包含真实零字节、空块以及非零起点的视图。合同要求整份有效才发布时，核对声明错误后旧结果不变。参见 [Node.js Buffer.concat](https://nodejs.org/docs/latest-v24.x/api/buffer.html#static-method-bufferconcatlist-totallength)。
 
+## UTF-8 流要求严格解码时，按整条流校验
+
+Node.js 导入 UTF-8 文件或字节流且合同禁止损坏内容时，用同一个 `TextDecoder("utf-8", { fatal: true })` 处理整条流。每次收到字节块调用 `decode(chunk, { stream: true })`，收到正常流尾再调用无参 `decode()` 并取其返回内容。前者保留跨块的字符字节，后者会检查是否有截断的末尾。逐块 `Buffer.toString("utf8")` 可能把合法的跨块字符写成替换字符；只设 `fatal` 而不收尾也可能漏掉截断。
+
+按合同处理文件开头的 BOM：默认解码会去掉开头的 UTF-8 BOM；如果必须保留开头的 U+FEFF，设置 `ignoreBOM: true`。需要拒绝 BOM 的格式则单独验证，不能把 `fatal` 当作 BOM 检查。必须无损复制原始文件时直接保存字节，不先解码。
+
+整份必须有效才发布时，确认输入正常结束并完成收尾解码后再替换输出；大输入先写可丢弃的临时结果。用实际输入和文件出口核对中文、表情和换行在不同分块下不变，验收合法 U+FFFD、空输入、BOM 及中间非法字节和截断的末尾。非法时确认旧输出保留。参见 [Node.js TextDecoder](https://nodejs.org/api/util.html#class-utiltextdecoder)。
+
 ## 逐行读取文本时不让分块时机改变 CRLF
 
 在 Node.js 中逐行读取普通文本，且合同将相邻的 CR 和 LF 视为一个换行时，使用 `readline.createInterface({ input, crlfDelay: Infinity })`。默认设置下，如果 CR 与 LF 分两次到达且间隔超过阈值，可能多读一条空行。此选项只处理换行配对，不保留原始行尾，也不验证「只准 LF 或 CRLF」；要求原字节、严格分隔符或 CSV 引号内换行时，用符合该格式的读取器。
