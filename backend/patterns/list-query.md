@@ -145,6 +145,20 @@ ORDER BY o.id;
 
 需要每个账户或分组单独累计时，在窗口内加相应的 `PARTITION BY`；最终结果也按合同显式排序，不靠窗口排序决定显示顺序。若业务要求同一时刻的记录共享该时刻累计值，不改成逐行窗口；也可先按时刻聚合再算累计。验收用相同时间戳、不同金额、至少两个分组与反向插入顺序，核对每一行而不只检查最终合计。参见 [PostgreSQL 窗口函数](https://www.postgresql.org/docs/17/tutorial-window.html) 与 [SQLite 窗口函数](https://www.sqlite.org/windowfunctions.html)。
 
+### 保留每条历史记录，同时显示组内最终值
+
+若报表需要保留每条历史记录，并在每行显示该组最后一条记录的值，沿用组内稳定顺序，但将 `LAST_VALUE` 的窗口范围扩到整组：
+
+```sql
+LAST_VALUE(status) OVER (
+    PARTITION BY shipment_id
+    ORDER BY occurred_at, event_id
+    ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+)
+```
+
+省略范围时，带排序的默认窗口只到当前排序值的最后一个并列项；即使加了唯一的次键，较早的行仍不会看到整组的最后一行。上例保留最后一条的 `NULL`，不回退到此前非空值。如果合同要的是最后一个已知值，另行定义参与选择的记录；如果每组只输出一行，用下文的「每组只取一条最新记录」。报告只显示某一页、但最终值应来自整段历史时，先在完整的合格记录集上计算，再在外层分页。验收核对每一行，覆盖同一时刻的不同事件号、单记录组、终值为 `NULL` 或 0、空输入和逆序插入。参见 [PostgreSQL 窗口函数定义](https://www.postgresql.org/docs/17/functions-window.html)与 [SQLite 窗口函数定义](https://www.sqlite.org/windowfunctions.html)。
+
 ## 拼接组内文本时给聚合本身排序
 
 如果每组拼接后的文本必须遵守业务顺序，把排序写在聚合调用中，不只写在查询末尾。以 PostgreSQL 17 和支持该语法的 SQLite 为例：`string_agg(label, ' / ' ORDER BY step, id)`。外层 `ORDER BY` 只排列分组结果，不能决定组内文本顺序。按业务顺序键排序，再用组内唯一且非空的键打破并列；允许排序字段为空时明确它排在哪边。
