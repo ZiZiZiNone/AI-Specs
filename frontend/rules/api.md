@@ -34,7 +34,9 @@ HTTP 响应已经到达但信封不是有效 JSON，不是网络断开。非成�
 
 如果列表合同用同名查询键表示多值，例如 `tag=a&tag=b`，用 `URLSearchParams.append` 添加各值，用 `getAll` 读取全组；更新已有 URL 的一组值时，先删除这一键再按合同追加新值，保留其他查询键。`set` 会替换同名值，`get` 只读第一个。若接口约定逗号分隔或指定数组语法，则沿用该契约，不换成重复键。
 
-验收从最终 URL 重新打开，核对同名多值、重复值、缺省与空串、字符编码及其他键没有被改动。只有合同明确时才去重、排序或把空串视为缺省。参见 [URL Standard：URLSearchParams](https://url.spec.whatwg.org/#urlsearchparams)。
+使用 `URLSearchParams` 添加查询值时传原始文本，由它负责序列化；读到的 `get` 或 `getAll` 结果也是已解码文本。不要先用 `encodeURIComponent` 再添加，也不要读出后再用 `decodeURIComponent`。把原值直接拼到查询字符串里同样不正确：例如原文的 `+` 在解析查询字符串时会变成空格。路径段和整个 URL 使用各自的构造方式，不套用查询值规则。
+
+验收从最终 URL 重新打开，核对同名多值、重复值、缺省与空串、原文中的加号、百分号及非 ASCII 字符，同时确认其他键没有被改动。只有合同明确时才去重、排序或把空串视为缺省。参见 [URL Standard：URLSearchParams](https://url.spec.whatwg.org/#urlsearchparams)。
 
 ## 分页数字按整个查询值校验
 
