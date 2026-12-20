@@ -69,6 +69,12 @@ WHERE target.item_id = changes.item_id;
 
 用实际数据库及正确的外键配置验收新行和冲突行；提交后从新连接分别查看原主键、此次更新的列、未指定的列和关联明细。另测违反其他约束时旧行与明细不变。参见 [SQLite 冲突处理](https://www.sqlite.org/lang_conflict.html)、[SQLite UPSERT](https://www.sqlite.org/lang_upsert.html) 和 [SQLite 外键动作](https://www.sqlite.org/foreignkeys.html#fk_actions)。
 
+### SQLite 跳过冲突的插入不返回上次的行号
+
+单条 `INSERT ... ON CONFLICT(业务键) DO NOTHING` 必须区分「本次插入」和「已有行而跳过」时，在支持 `RETURNING` 的 SQLite 上用 `RETURNING id`，读完这条语句的返回结果。一行是本次插入的编号，零行是没有插入；语句出错则处理错误。不要用连接的 `last_insert_rowid()` 或驱动提供的同类属性判定：跳过不会设置新的行号，读到的可能是该连接更早插入的编号，也可能是初始值。
+
+如果业务还需要跳过时已有行的编号，在事务或并发语义明确的情况下按完整业务键读取，不把历史行号当作该编号。写入结果依赖事务时，提交成功后才报告完成。这里不把 `DO UPDATE` 的返回行当成新建证据。通过实际入口测试首次插入、同键跳过、同一连接先插入其他行或其他表、换到新连接后的跳过，并核对实际保留的行与编号。参见 [SQLite RETURNING](https://www.sqlite.org/lang_returning.html) 和 [last_insert_rowid](https://www.sqlite.org/c3ref/last_insert_rowid.html)。
+
 ## 正例指针
 
 - `backend/examples/golden/service-slice.md`「2. 服务承载规则与事务边界」：闭包定界、同事务落子、冲突后外部回读。
