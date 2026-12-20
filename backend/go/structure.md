@@ -73,6 +73,12 @@ Go 的 `encoding/csv.Writer.Write` 可能只把记录写入缓冲区。逐条生
 
 此写法针对能受控地读入内存的小文件；流式导入也要验证是否还有超限字节，并在整份成功前不发布半成品，不改成无上限整读。走实际导入路径验收少于上限、正好达到、超过一字节、超过多字节（包括多字节字符），重点检查超限时即使前缀本身合法也不能覆盖旧结果。参见 [Go io.LimitReader](https://pkg.go.dev/io#LimitReader) 与 [io.ReadAll](https://pkg.go.dev/io#ReadAll)。
 
+## 只按第一个分隔符拆分时保留剩余文本
+
+行格式约定「非空键 + 第一个分隔符 + 原样值」时，在支持 Go 1.18 及以上的项目中用 `key, value, found := strings.Cut(line, sep)`，其中 `sep` 是合同固定的非空分隔符。先用 `found` 判断格式，再按合同校验键和值；缺分隔符与有分隔符但值为空不是一回事。若值里还有相同分隔符，它们属于原值。`strings.SplitN(line, sep, 2)` 并检查切片长度也能保留原值；不要对 `strings.Split` 的结果只取前两段。需要转义、引号或多列解析时，按对应格式处理，不套用首分隔符规则。
+
+走实际导入入口验收缺分隔符、空键、合法空值、值含一个或多个分隔符、空格及 Unicode。比较保存后的完整值；被拒绝时验证上一份结果未被改写。参见 [Go strings.Cut](https://pkg.go.dev/strings#Cut) 与 [strings.SplitN](https://pkg.go.dev/strings#SplitN)。
+
 ## 文件只接受一份 JSON 时验证到结尾
 
 如果文件合同只允许一个 JSON 值，且使用 `json.Decoder` 从文件流读取，第一次 `Decode(&record)` 成功只说明首个值已解析。用同一个 decoder 再解码一次（例如解到 `json.RawMessage`）：只有返回 `io.EOF` 才表示首值后没有别的内容（允许 JSON 空白）；再次成功说明有第二个值，其他错误说明后续内容读取或解析失败。这两种失败都不能发布首条结果。不能直接读原始 reader 检查余量，因为 decoder 可能已缓冲后续字节。多个值本来就是合同的一部分时，按流格式逐条读取，不套用单值规则。
