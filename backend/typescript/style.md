@@ -21,6 +21,12 @@
 
 从实际导入与导出验证低年份和 0100 分界、合同允许的闰日、无效日期，以及更换进程时区后 UTC 结果不变。合同排除 0000 时单独验证拒绝；若包含则按该合同的年份约定核对。参见 [ECMAScript Date.UTC](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-date.utc) 与 [Date.prototype.setUTCFullYear](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-date.prototype.setutcfullyear)。
 
+## 机器索引排序不依赖进程默认语言
+
+如果导出或索引合同明确按 JavaScript 字符串的 UTF-16 码元顺序排序，先确认键已是字符串，再用比较函数 `a.id < b.id ? -1 : a.id > b.id ? 1 : 0`，按合同处理同键顺序或查重。不要用不指定语言的 `localeCompare` 替代：不同运行环境的默认语言可能改变同一批记录的顺序，且字形看似等价的标识不应被擅自视为同一键。这不保证等同于 Unicode 码点、UTF-8 字节、数据库排序规则或自然数字顺序；跨系统复用排序键时须先对齐合同。
+
+给人阅读的姓名或标题按语言排序是不同需求，可显式指定语言和排序选项。机器顺序验收用实际索引或导出，在两个默认语言不同的进程比较结果，并覆盖大小写、相似但不同的键、颠倒输入顺序和空输入。参见 [ECMAScript 字符串比较](https://tc39.es/ecma262/multipage/abstract-operations.html#sec-islessthan) 与 [ECMAScript Intl 的 localeCompare](https://tc39.es/ecma402/#sup-string.prototype.localecompare)。
+
 ## 按业务键删除前区分未找到和首项
 
 需要原地删除一条已匹配记录时，先用 `findIndex` 定位；下标小于 0 时走合同规定的未找到分支，不改集合。只有找到才调用 `splice(index, 1)`。直接把 `-1` 传给 `splice` 会删除非空数组的最后一项；`if (index)` 也不正确，因为首项下标 0 为假而 -1 为真。若合同要求生成新列表并删除所有匹配项，可用 `filter`，但不要把它用于只删除一条且可能有多项匹配的合同。
