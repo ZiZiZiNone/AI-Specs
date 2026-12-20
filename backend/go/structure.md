@@ -85,6 +85,12 @@ Go 的 `encoding/csv.Writer.Write` 可能只把记录写入缓冲区。逐条生
 
 完整单值和字段检查通过后才替换原结果。通过实际文件导入入口覆盖合法零值、尾部空白、第二个对象或 `null`、非法后缀、空文件及首值截断，核对失败时旧数据未被替换。如果输入已完整持有且大小受控，可直接用 `json.Unmarshal` 校验整个字节切片，不需要两次流解码。参见 [Go json.Decoder.Decode](https://pkg.go.dev/encoding/json#Decoder.Decode) 和 [json.Unmarshal](https://pkg.go.dev/encoding/json#Unmarshal)。
 
+### 通用 JSON 解码要保留精确整数
+
+JSON 字段固定且合同要求整数时，优先解码到带具体整数类型的结构体，并按合同单独检查缺失和 `null`。确实要用 `map[string]any` 等通用结构、又要精确读取整数时，先在 `json.Decoder` 上调用 `UseNumber()`。从通用值中取得 `json.Number`，再按合同转换并检查错误；只接受原形为有符号十进制整数且范围为 `int64` 时，用 `n.Int64()`。不要先把通用数字读成默认 `float64` 再转整数，因为有效大整数可能已被舍入，小数也可能被截断。合同若允许指数、小数、字符串数字或更大范围，按各自约定处理；`UseNumber()` 不会替你验证字段。
+
+走实际导入入口验收合法零、大于 `2^53` 的可表示整数、目标类型两端和越界、缺失、`null`、数字字符串及小数/指数。整份通过才发布时，核对错误没有覆盖旧结果。参见 [Go Decoder.UseNumber](https://pkg.go.dev/encoding/json#Decoder.UseNumber) 与 [Number.Int64](https://pkg.go.dev/encoding/json#Number.Int64)。
+
 ### 完整快照解码到新值，通过后才替换
 
 文件代表完整快照时，把 JSON 解码到每次新建的零值 DTO（如 `var next Snapshot`），字段验证通过后才替换当前快照。不要解码进当前快照或浅复制它来复用里面的 map：`encoding/json` 的 `Unmarshal` 只写匹配的字段，解码到已有 map 时保留输入未提及的键；遇到部分类型错误也可能已经写入其他字段。
