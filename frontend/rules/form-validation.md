@@ -302,6 +302,12 @@ if (!result.success) {
 
 从真实提交入口验收无选、一选、多选，检查载荷保留约定的顺序与重复值，并确认未选和禁用控件没有被误加入。参见 [WHATWG FormData.getAll](https://xhr.spec.whatwg.org/#dom-formdata-getall)。
 
+### 单选下拉区分没选中和选中了空字符串
+
+当单选下拉允许一项的值为 `""`，且业务区分「没有选中」与「选择了空值项」时，不能只判断 `select.value === ""`：两种状态都会返回空字符串。例如列表刷新后给控件恢复一个已下架选项的值，可能没有任何选项被选中，并不代表用户选了空值项。判断界面状态时用 `select.selectedIndex === -1` 识别无选中项；以原生表单载荷为准时，为该控件保留唯一名称，并从 `new FormData(form).get(name)` 区分未进入载荷的 `null` 与已选空值的 `""`。前者不应替换成后者，按合同省略或提示重选。
+
+从实际提交入口覆盖选中空值、选中合法的 `"0"`、恢复不存在的旧值、清空选项与正常选中，检查发送的状态是否与界面一致。如果空值项只是提示且不允许提交，则按必填合同检验，不把它标记为合法选项。参见 [HTML select](https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element) 与 [WHATWG FormData.get](https://xhr.spec.whatwg.org/#dom-formdata-get)。
+
 ### 批量选择：全选框的半选不等于已选
 
 全选范围是当前操作中允许选择的条目，不把禁用条目计入该范围。以原生 `input[type=checkbox]` 为例，选中数大于 0 且小于范围内条目总数时，将 DOM 属性 `input.indeterminate` 设为 `true`；其他时候设为 `false`。不存在只写进 HTML 就能生效的 `indeterminate` 特性。对非空范围，只有全部选中时才将 `checked` 设为 `true`；范围为空时禁用全选框。条目选择或范围变化后重新计算两个属性。
