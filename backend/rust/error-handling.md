@@ -14,6 +14,12 @@
 
 验收让读取器分几次返回一条合法记录，再测尾部截断、读取错误及完整记录。使用 [Rust Read](https://doc.rust-lang.org/std/io/trait.Read.html) 的实际返回语义。
 
+### 读取到 Vec 前要设置实际长度
+
+要用 `read_exact` 读取合同给定且已校验上限的字节数时，用 `vec![0u8; width]` 创建长度为 `width` 的缓冲区；复用现有 `Vec<u8>` 时，可先用 `resize(width, 0)`。只调用 `Vec::with_capacity(width)` 会预留空间，但长度仍为 0。此时传入的是空切片，`read_exact` 可以成功而不读取字节。不要用容量替代长度，也不靠不安全代码跳过初始化。
+
+走实际文件读取入口验收正常和包含零字节的记录、空输入、截断及超出允许的宽度；失败不覆盖旧结果。验证完整字节和长度，不只看读取是否成功。参见 [Rust Vec.with_capacity](https://doc.rust-lang.org/std/vec/struct.Vec.html#method.with_capacity) 和 [Read.read_exact](https://doc.rust-lang.org/std/io/trait.Read.html#method.read_exact)。
+
 ### 已有完整切片时核对定长尾块
 
 输入已经在内存中，且合同只接受完整定长记录时，先确认块宽大于零。使用 `let chunks = bytes.chunks_exact(width);` 后，在解码或输出前检查 `chunks.remainder().is_empty()`；迭代器只产出完整块，尾部不足一块不会自动报错。余段非空按截断处理，不丢弃后继续报告整批成功。若合同允许短尾块，改用 `chunks` 并显式处理短块。
