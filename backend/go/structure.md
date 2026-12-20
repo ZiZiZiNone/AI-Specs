@@ -48,6 +48,12 @@ internal/
 
 从真实文件读入多条字段不同的记录，读完后再核对每条的内容与顺序；另测空文件、单条和不符合列数的记录。先检查 `Read` 的错误：若合同要求整批成功，坏行不能让先读出的部分被发布。不强制启用复用，也不因复用改变字段校验。参见 [Go csv.Reader](https://pkg.go.dev/encoding/csv#Reader)。
 
+## CSV 输出刷完缓冲后检查错误
+
+Go 的 `encoding/csv.Writer.Write` 可能只把记录写入缓冲区。逐条生成时检查每次 `Write` 的错误，结束后调用 `Flush()`，再检查 `Error()`；`Flush()` 没有返回值，调用过不代表成功。若记录已在内存中，直接用 `WriteAll(records)` 并检查它的返回错误，它会处理最后的刷新。已有批次才用 `WriteAll`，不为它把大型流整批载入内存。
+
+旧成品必须保留时，先写候选文件，写入、刷新和关闭都成功后才发布；刷新成功不等于断电后可恢复。通过实际导出入口分别验证小结果只在最后刷新时失败、一部分已经写出后失败、空结果和成功文件；检查错误确实到达调用方且旧成品未被替换。参见 [Go CSV Writer](https://pkg.go.dev/encoding/csv#Writer) 与 [WriteAll](https://pkg.go.dev/encoding/csv#Writer.WriteAll)。
+
 ## 检查清单
 
 - [ ] 依赖装配集中在 `cmd/`，业务包无 `init()` 隐式连接数据库
