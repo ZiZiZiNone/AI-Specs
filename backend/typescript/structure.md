@@ -21,6 +21,12 @@ Node.js 接收 `Uint8Array` 子视图（包括 `Buffer`）并需要保存调用�
 
 通过实际文件出口逐字节验收：声明缺省（允许时）、正确、过小、过大、空批和超过上限；包含真实零字节、空块以及非零起点的视图。合同要求整份有效才发布时，核对声明错误后旧结果不变。参见 [Node.js Buffer.concat](https://nodejs.org/docs/latest-v24.x/api/buffer.html#static-method-bufferconcatlist-totallength)。
 
+### 低层文件写入时按实际写入字节推进
+
+在 Node.js 中要把一整段数据写入新文件，优先用并等待 `writeFile`；流式生产数据时，用符合本项目生命周期约定的可写流。只有位置或分段控制需要低层 `FileHandle.write` 时，才自己处理返回的 `bytesWritten`。一次调用成功不代表整段完成：尚有数据时按实际写入的量更新缓冲区偏移和文件位置，依次等待后续写入；没有任何进展则失败，不无限重试。显式位置的写法不用于追加模式：在 Linux 上，追加模式可能忽略写入的位置参数。
+
+要求失败不覆盖旧文件时，先写候选文件，写完并按合同关闭成功后再发布。验收从实际文件出口核对字节，覆盖完整写入、多次短写、零字节无进展、已写一部分后失败及合法空内容。短写测试可以限制写入适配器每次真正写入的字节数；不必等待磁盘自然发生短写。参见 [Node.js FileHandle.write 与 writeFile](https://nodejs.org/api/fs.html#class-filehandle)。
+
 ## UTF-8 流要求严格解码时，按整条流校验
 
 Node.js 导入 UTF-8 文件或字节流且合同禁止损坏内容时，用同一个 `TextDecoder("utf-8", { fatal: true })` 处理整条流。每次收到字节块调用 `decode(chunk, { stream: true })`，收到正常流尾再调用无参 `decode()` 并取其返回内容。前者保留跨块的字符字节，后者会检查是否有截断的末尾。逐块 `Buffer.toString("utf8")` 可能把合法的跨块字符写成替换字符；只设 `fatal` 而不收尾也可能漏掉截断。
