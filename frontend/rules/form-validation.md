@@ -565,6 +565,12 @@ it('should_accept_file_exactly_at_size_limit', () => {
 - 页面刷新前提示保存
 - 支持草稿保存（可选）
 
+### 放弃编辑时同时重置字段和自定义错误
+
+表单提供「放弃修改」或「开始下一笔」时，先确认业务上是恢复到初始值还是清空；HTML 的 `form.reset()` 恢复控件的默认值，并不等于全部清空。它也不会清除 `setCustomValidity()` 设置的错误。只在确实已执行重置时，另外清除旧值对应的自定义错误（例如 `input.setCustomValidity("")`）、错误提示和 `aria-invalid`，并按新值判断是否仍需提示。受框架状态控制的字段和错误也应从同一个重置入口恢复，不只重置 DOM。被取消的重置保留值和错误。
+
+用实际表单验收初始值不为空、已修改的复选框、拒绝放弃编辑、旧自定义错误挡住原提交，以及重置后新值可提交；缺必填项时仍须阻止，不因清旧错误而关掉原生校验。参见 [HTML 输入重置算法](https://html.spec.whatwg.org/multipage/input.html#the-input-element) 和 [HTML 表单重置流程](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#resetting-a-form)。
+
 ### 输入便利性
 - Tab 键切换字段
 - 普通单行表单优先保留浏览器原生回车提交。若实现自定义回车提交（如聊天输入框或搜索框），键盘事件的 `isComposing` 为 true 时，不执行提交，也不阻止输入法确认候选字；仅在非组合输入的正常回车上执行该快捷键。至少在目标浏览器和实际输入法中分别验证候选确认后没有提交、下一次普通回车只提交一次。参考 [W3C UI Events：isComposing](https://www.w3.org/TR/uievents/#dom-keyboardevent-iscomposing)。
