@@ -21,6 +21,14 @@ Node.js 的 `setTimeout` 接收毫秒。延迟大于 2,147,483,647、低于 1 �
 
 如果合同允许更长时间，按实际目标时间选可靠的调度方式；需要跨进程重启的任务要保存到期时间并在恢复后检查，不依赖单个内存定时器。即使延迟合法，也不以计时器触发代表精确到点。验收合法短延迟、上界、超过上界、单位换算及无效值；错误参数应当在注册前被拒绝，不应执行原计划动作。测试长期范围可核对进入注册器的精确毫秒值，不需要实际等待。参见 [Node.js setTimeout](https://nodejs.org/api/timers.html#settimeoutcallback-delay-args)。
 
+## Node.js 等待多个事件时先注册再启动
+
+一次操作需要收到不同名称的多个事件，各事件可能在同一轮发出时，先用 `events.once(emitter, name, { signal })` 为每个事件建立等待，再用 `Promise.all` 收集结果，最后才启动能触发事件的操作。不要逐个 `await once(...)`：`EventEmitter` 同步通知监听器，前一个 `await` 恢复前，后一个事件可能已发出且不会重发。
+
+需要处理缺失事件或取消时，按合同设超时或接收调用方取消，用同一个可取消信号清理剩余等待；操作启动失败时也要收尾并处理拒绝。等待取消不代表生产者已经停止。若要接收同名事件的多次触发或检查真实发出顺序，提前注册持续监听并按合同收集，不用多个同名 `once` 计数，也不以 `Promise.all` 的数组顺序当作发出顺序。
+
+走实际入口验收同步连续发出、下一轮才发出、生产者报错、取消及缺少一个事件。比较各事件的值，失败时确认没有发布半份结果，且剩余监听已清理。参见 [Node.js 等待多个事件](https://nodejs.org/api/events.html#caveats-when-awaiting-multiple-events) 和 [events.once](https://nodejs.org/api/events.html#eventsonceemitter-name-options)。
+
 ## 检查清单
 - [ ] 通过 `tsc --noEmit` 与自动化单元测试；取消用例至少包含一个已开始任务和一个排队任务，分别验证是否停止、是否启动、两个 Promise 是否都结束
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
