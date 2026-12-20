@@ -101,5 +101,11 @@
 
 若容器不允许 null，改用明确的清除状态；如果合同本来就把 null 当缺失，则不要保留一个多余状态。走实际配置读入和输出入口验收：缺键使用默认值、显式 null 清除、合法空字符串及零不丢、普通值读回不变。参见 [Java Map.getOrDefault](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Map.html#getOrDefault(java.lang.Object,V)) 与 [Optional.ofNullable](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Optional.html#ofNullable(T))。
 
+## 文本转 UTF-8 字节时不要静默替换非法输入
+
+如果入口已有完整 Java 字符串，输出合同要求转换为 UTF-8 字节且禁止替换，用 `StandardCharsets.UTF_8.newEncoder()` 并在编码失败时拒绝发布；可显式设置 `onMalformedInput(CodingErrorAction.REPORT)` 和 `onUnmappableCharacter(CodingErrorAction.REPORT)`。不要把 `text.getBytes(StandardCharsets.UTF_8)` 当作严格校验：遇到无法编码的输入（例如未配对的 UTF-16 代理项）会使用替换字节，可能写出看似有效却已变样的文字。
+
+小而有界的内容可以先完整编码成功，再交给现有的发布步骤；流式大文件用受控临时输出，不把未经完整校验的字节当成品。合同允许替换时明确替换规则，不用这条来拒绝。验收用实际输出比对空字符串、中文和补充平面字符的准确字节；再验证未配对的高、低代理项会失败，失败不覆盖旧文件。参见 [Java String.getBytes](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html#getBytes(java.nio.charset.Charset)) 与 [CharsetEncoder](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/charset/CharsetEncoder.html)。
+
 ## 检查清单
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
