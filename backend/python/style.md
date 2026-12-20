@@ -95,6 +95,12 @@
 
 从实际保存或导入入口验收合法闰日、无效日历日、紧凑日期、ISO 周日期和带时刻的文本；拒绝时不得把输入悄悄改成另一种表示后写入。参见 [Python date.fromisoformat](https://docs.python.org/3.13/library/datetime.html#datetime.date.fromisoformat) 与 [date.isoformat](https://docs.python.org/3.13/library/datetime.html#datetime.date.isoformat)。
 
+### 接收日期对象时不要把时刻当作日期
+
+如果函数约定接收 Python 日期对象且不接受时刻，`isinstance(value, date)` 还不够：`datetime` 继承自 `date`，即使时刻恰好是午夜也会通过。只接受标准 `date` 对象时，用 `type(value) is date`；若合同允许其他 `date` 子类，用 `isinstance(value, date) and not isinstance(value, datetime)`，并核对允许的子类遵守日期输出格式。不要默默调用 `value.date()`；若业务主动从带时区的时刻求日历日期，先转换到约定的业务时区，再取日期。
+
+通过实际写入或导出验收普通日期、合法边界、允许的子类、午夜、带时区与不带时区的时刻。拒绝一条无效输入时，按整批合同核对旧文件未被覆盖。参见 [Python 日期和时间类型的继承关系](https://docs.python.org/3.13/library/datetime.html#available-types)。
+
 ## 混合升降序时逐键稳定排序
 
 在内存中需要「主键降序、次键升序」时，先按次键升序，再按主键降序。例如派工表按优先级从高到低，同级按约定到达时间从早到晚：
