@@ -33,6 +33,12 @@
 
 从实际导入入口验收合法零、约定的前导零、最大值和越界值，另测空值、下划线、全角数字、尾随换行及超出位数。整批必须成功时，确认无效字段出现在后续行也不覆盖上一份结果。参见 [Python int 的文本转换规则](https://docs.python.org/3.13/library/functions.html#int)。
 
+## 循环创建的延迟回调要绑定当前参数
+
+循环中创建回调，若它会在本轮结束后执行且必须使用当前记录，创建时就把参数绑定给回调。例如用 `functools.partial(write_row, row_id, source)` 保留本次编号和来源，留给调用者传其余参数。直接写 `lambda: write_row(row_id, source)` 会在调用时读取循环变量；回调可能全用最后一组值。用工厂函数也可以做独立绑定。若确实要读取调用时的最新值，不作快照。
+
+绑定保留的是对象引用，不是可变对象的内容；需要创建时的内容就先取出不可变值或按合同复制。用实际消费者在循环结束后执行回调，覆盖不同记录、重复编号但不同载荷、只有一条、空批，以及早期记录读取失败不能被后来成功项掩盖的场景。核对每个输出的编号、内容与顺序。参见 [Python 循环定义回调的说明](https://docs.python.org/3.13/faq/programming.html#why-do-lambdas-defined-in-a-loop-with-different-values-all-return-the-same-result) 与 [functools.partial](https://docs.python.org/3.13/library/functools.html#functools.partial)。
+
 ## 单次迭代输入不要先遍历校验再复用
 
 当记录来自生成器、打开的行流或其他单次迭代器时，不要先用 `all(is_valid(row) for row in rows)` 校验，再对同一个 `rows` 汇总。遍历已经消费记录；后续可能得到空列表或零值，而不是原来的输入。只需汇总时，在同一个循环里验证每条记录，再更新尚未发布的汇总。需要多次遍历且输入大小可控时，可先存成列表，再分别校验和计算。不把无上限数据流整体装入内存。
