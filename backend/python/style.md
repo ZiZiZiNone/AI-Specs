@@ -15,6 +15,12 @@
 
 通过实际构造和读取快照的入口验收：分别改动原容器、原嵌套元素，确认旧快照仍返回原值；还要确认消费者不能通过快照字段改动它所需保护的值。参见 [Python 官方文档：Frozen instances](https://docs.python.org/3/library/dataclasses.html#frozen-instances)。
 
+## 字典的每个键需要独立可变值时分别创建
+
+如果已知键都必须出现在结果里，但每个键有自己的可变明细，用推导式分别创建，例如 `{key: [] for key in keys}`。不要用 `dict.fromkeys(keys, [])`：所有键会指向同一个列表，往一个键追加也会改变其他键的结果。如果只保留实际出现的键，可用 `defaultdict(list)` 在写入时创建。所有键共享不可变初值且后续只替换、不原地修改时，`dict.fromkeys` 仍适用。
+
+用实际导入与导出核对相邻两键中仅一键有记录时另一键仍为空，再测交错记录、重复值、合法空值及没有输入的情况；逐键比较明细，不只比总数。参见 [Python dict.fromkeys](https://docs.python.org/3.13/library/stdtypes.html#dict.fromkeys)。
+
 ## 去掉固定前缀或后缀
 
 合同要求「有这个完整前缀或后缀才移除一次」时，用 `removeprefix()` 或 `removesuffix()`。不要用 `lstrip(chars)`、`rstrip(chars)` 或 `strip(chars)` 替代：它们把参数当成要删除的字符集合，不按完整字符串匹配。只在合同确实允许剥去一组任意字符或空白时使用这些方法。
