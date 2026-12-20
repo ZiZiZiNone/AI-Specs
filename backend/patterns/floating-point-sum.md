@@ -13,6 +13,12 @@
 
 来源：[Python math.fsum](https://docs.python.org/3.12/library/math.html#math.fsum)、[NumPy sum](https://numpy.org/doc/2.3/reference/generated/numpy.sum.html)、[C++ 数值操作](https://eel.is/c++draft/numeric.ops)。
 
+### Python：绝对误差合同只用绝对容差
+
+如果验收线是固定的绝对误差（例如残差与参考值相差不超过 0.125 单位），在确认结果和参考值均为有限数后，用 `math.isclose(actual, expected, rel_tol=0.0, abs_tol=limit)`，其中 `limit` 是约定单位里的非负有限数。默认的相对容差没有给零附近留同样的空间，又可能在大参考值时接受超过固定上限的误差。若合同要求绝对和相对两条限制同时满足，分别检查；`isclose` 使用两种容差中的较大者，不表示两条都通过。同号无穷大也可被它判为接近，因此若合同只接受有限数，要先用 `math.isfinite` 拒绝无效结果，不能把工具返回的接近当作数值有效。
+
+验收实测零附近正负两侧、刚好到上限、超过上限、大参考值、NaN 和无穷大，并区分「有效结果超差」与「无有效结果」。示例容差不能直接套进其他业务；精确金额等不使用近似比对。参见 [Python math.isclose](https://docs.python.org/3.13/library/math.html#math.isclose) 与 [math.isfinite](https://docs.python.org/3.13/library/math.html#math.isfinite)。
+
 ## 怎样验收
 
 先让已知错误在同一个验收里失败，再用候选实现重新运行。以下示例用可以精确表示的输入，不依赖系统时钟、随机数或网络。它们只验证各自列出的输入，不代表任意数据都能精确求和。
