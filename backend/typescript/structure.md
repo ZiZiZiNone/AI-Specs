@@ -21,6 +21,12 @@ Node.js 接收 `Uint8Array` 子视图（包括 `Buffer`）并需要保存调用�
 
 通过实际文件出口逐字节验收：声明缺省（允许时）、正确、过小、过大、空批和超过上限；包含真实零字节、空块以及非零起点的视图。合同要求整份有效才发布时，核对声明错误后旧结果不变。参见 [Node.js Buffer.concat](https://nodejs.org/docs/latest-v24.x/api/buffer.html#static-method-bufferconcatlist-totallength)。
 
+## 逐行读取文本时不让分块时机改变 CRLF
+
+在 Node.js 中逐行读取普通文本，且合同将相邻的 CR 和 LF 视为一个换行时，使用 `readline.createInterface({ input, crlfDelay: Infinity })`。默认设置下，如果 CR 与 LF 分两次到达且间隔超过阈值，可能多读一条空行。此选项只处理换行配对，不保留原始行尾，也不验证「只准 LF 或 CRLF」；要求原字节、严格分隔符或 CSV 引号内换行时，用符合该格式的读取器。
+
+用实际导入入口验收同块和跨块的 CRLF、两半之间的延迟、真实空行、纯 LF、无终止换行的最后一行和空输入；核对整组记录，包括空行的位置和数量。参见 [Node.js readline.createInterface](https://nodejs.org/docs/latest-v24.x/api/readline.html#readlinecreateinterfaceoptions)。
+
 ## 精确整数在 JSON 边界显式转为十进制字符串
 
 领域层用 `bigint` 计算，且 JSON 合同需要与普通 JavaScript 等客户端无损交换大整数时，在响应 DTO 中把指定字段映射为十进制字符串，例如 `{ totalUnits: result.totalUnits.toString(10) }`。默认 `JSON.stringify` 不序列化 `bigint`；先转成 `number` 则可能成功响应却改掉数值。只转换合同明确指定的字段，不改全局序列化行为。仅用于识别、不参与运算的编号可以始终用字符串。
