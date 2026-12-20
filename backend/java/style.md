@@ -95,5 +95,11 @@
 
 先完成并关闭候选文件，再比较两份不同的文件。如果两份内容已经是内存中的 `byte[]`，可直接用 `Arrays.equals`，无需为比较额外写文件。读取失败按合同处理，不报告为「内容相同」，也不把比较当作原子发布。若只需要比较解析后的数据而不关心编码、换行等变化，按解析后的字段比较，不能套用字节相等。用实际导出入口验收完全相同、等长但内容不同、长短不同、空文件和无法读取，核对最终文件内容以及是否触发替换。参见 [Java Files.mismatch](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Files.html#mismatch(java.nio.file.Path,java.nio.file.Path))。
 
+## 仅缺键时使用默认值，保留显式 null
+
+在允许 null 值的 `Map` 中，如果合同约定缺键表示继承默认值，显式 null 表示清除，用 `settings.getOrDefault(key, defaultValue)` 读取已经准备好的默认值。直接用 `get(key) == null` 或 `Optional.ofNullable(settings.get(key))` 会把这两种状态合并。需要按需计算默认值时，先用 `containsKey(key)` 分流，不把有副作用的计算直接作为实参；这条做法面向普通读法或受控快照，不代替并发更新的原子操作。
+
+若容器不允许 null，改用明确的清除状态；如果合同本来就把 null 当缺失，则不要保留一个多余状态。走实际配置读入和输出入口验收：缺键使用默认值、显式 null 清除、合法空字符串及零不丢、普通值读回不变。参见 [Java Map.getOrDefault](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Map.html#getOrDefault(java.lang.Object,V)) 与 [Optional.ofNullable](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Optional.html#ofNullable(T))。
+
 ## 检查清单
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
