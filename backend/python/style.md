@@ -69,6 +69,12 @@
 
 走实际报表入口验收多组、单组、多条同值记录和空输入，比较每组内容，不只核对组名。若业务统计的是连续段，还要验证相隔的同键记录仍是两段。参见 [Python itertools.groupby 的迭代器说明](https://docs.python.org/3.13/library/itertools.html#itertools.groupby)。
 
+### 对账差值需要保留负数和零时不要用 Counter 减号
+
+如果合同要求输出每个已知键的「实际数减预期数」，并保留赤字和相等项，先将实际计数复制到 `Counter(actual)`，再调用 `delta.subtract(expected)`。它保留零和负数，并会处理只在预期中出现的键。不要写 `Counter(actual) - Counter(expected)` 来做这种对账：多重集合的减法只保留正结果。只求多出来的项时，这种减法才符合合同。若缺失不等于零，先验证键是否存在，不让 `Counter` 的默认零把缺失和明确零混在一起。
+
+从两份输入文件走到对账结果，覆盖实际多、实际少、相等、明确零和键只出现于一侧，比较返回的键和值；不要只比总差额。参见 [Python Counter](https://docs.python.org/3.13/library/collections.html#collections.Counter)。
+
 ## 从十进制原文构造 Decimal
 
 金额或费率由十进制文本提供且需精确处理时，先按字段合同校验格式、范围与小数位，再用 `Decimal(text)`。不要先转 `float` 再构造：`Decimal(float(text))` 保留的是二进制浮点数的实际值，而不是原始十进制值；`Decimal(str(float_value))` 也不能恢复已丢失的原文精度。若接口已经提供最小货币单位整数，直接按整数合同处理，不额外往返转换。
