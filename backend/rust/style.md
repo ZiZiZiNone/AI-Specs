@@ -23,6 +23,12 @@
 
 通过实际消费或导出结果验收相邻重复、隔项重复、唯一项、空输入和首末同键但字段不同；比较完整记录及输出顺序。合同若要求拒绝重复或保留最后一条，不能套用首条优先。参见 [Rust Vec::retain](https://doc.rust-lang.org/std/vec/struct.Vec.html#method.retain)、[dedup_by_key](https://doc.rust-lang.org/std/vec/struct.Vec.html#method.dedup_by_key) 与 [HashSet::insert](https://doc.rust-lang.org/std/collections/struct.HashSet.html#method.insert)。
 
+## UTF-8 文本按字节截短时先找合法边界
+
+合同允许截短、且上限按 UTF-8 字节计时，返回不超过上限的最长完整字符前缀。先把上限限制到 `text.len()`，再从该位置向前退到 `text.is_char_boundary(end)` 为真；到 0 一定是边界。确认边界后再取 `&text[..end]`。直接按字节切字符串或在字符中间调用 `String::truncate` 会触发 panic；切字节后再用替换字符解码则可能改写正文，并让输出重新超出限制。
+
+这只保留完整的 Unicode 码点，不保证组合音标或连起来的 emoji 仍是一个可见字符。合同要求按可见字符截断时按字素簇分段；要求原文完整时超限就拒绝，不静默截短。由文件读取时先按合同处理非法 UTF-8。通过实际输出验收 0 字节、原文刚好达限、上限大于原文、边界落在中文或 emoji 中间，以及需要拒绝的非法输入；核对精确内容和字节数。参见 [Rust str::is_char_boundary](https://doc.rust-lang.org/std/primitive.str.html#method.is_char_boundary) 与 [String::truncate](https://doc.rust-lang.org/std/string/struct.String.html#method.truncate)。
+
 ## 检查清单
 - [ ] 生产路径零 `.unwrap()` / `.expect()`，零 `unsafe`
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
