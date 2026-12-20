@@ -19,6 +19,12 @@
 
 入口仍要结束自己启动的工作、等待必需的清理并处理写入失败；设置退出码不会替你关闭资源或确认下游已收到。按 `common/rules/command-shell.md` 的机器可读输出约定区分两路内容。用实际子进程验收：让消费者分别读取标准输出和标准错误，覆盖超过管道容量的结果和诊断、小结果、普通文件重定向及非零退出；核对完整字节与退出码。参见 [Node.js process.exit](https://nodejs.org/download/release/latest-v24.x/docs/api/process.html#processexitcode) 与 [进程输入输出说明](https://nodejs.org/download/release/latest-v24.x/docs/api/process.html#a-note-on-process-io)。
 
+## 读取子进程完整输出时等待管道收尾
+
+调用方用 `spawn` 启动命令并收集标准输出或标准错误时，从启动起消费两路管道；进程的 `exit` 只表示直接子进程已退出，管道仍可能有后续内容。等 `close` 和调用方负责的写出完成后，再按退出码、信号与读取或写入错误决定是否发布。监听 `error` 处理启动失败，确保只完成一次；不能因看到 `close` 就把先前的失败当成成功，也不能据此证明其他进程成功。只关心进程退出状态、不消费输出的调用不必套用完整输出合同。
+
+先定输出大小边界，不为无界输出全部驻留内存；只需收集有界的小输出时，也可用 `execFile` 的完成回调并处理 `maxBuffer` 错误。通过真实命令验收正常、空输出、非零退出、信号、启动失败，以及直接子进程退出后仍有管道尾段；从发布文件核对完整字节，失败时保留旧结果。参见 [Node.js ChildProcess 的 close 和 exit](https://nodejs.org/api/child_process.html#event-close)。
+
 ## 检查清单
 - [ ] 通过 `tsc --noEmit` 与自动化单元测试
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
