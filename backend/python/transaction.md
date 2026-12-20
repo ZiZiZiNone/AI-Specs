@@ -20,3 +20,9 @@ def save_item(path: str, name: str) -> None:
 ```
 
 借用上层或连接池提供的连接时，不自行关闭；按拥有方约定归还。验收分别证明：成功后新连接可读到写入；事务内异常后新连接读不到失败写入；成功和异常后，原短期连接都无法再执行查询。只看数据提交或回滚，不能证明原连接已经关闭。参考 [Python sqlite3 连接上下文](https://docs.python.org/3.12/library/sqlite3.html#how-to-use-the-connection-context-manager)。
+
+### 批量写入需要返回逐条结果时，不用 executemany 读取 RETURNING
+
+SQLite 支持 `RETURNING`，但 Python 标准库的 `sqlite3.Cursor.executemany()` 不提供逐条返回结果；官方文档约定丢弃语句产生的行。不能把它与 RETURNING 组合来收集生成的编号。确实需要把每项结果与原输入对应时，在一个事务内逐项用参数化的 `execute(... RETURNING ...)`，逐次取完该语句的返回行。若合同允许有些输入不写入（例如 `ON CONFLICT DO NOTHING`），返回零行要记为该输入未写入，不能把后续返回的编号往前移。事务成功后再交付结果；中途失败按整批合同回滚。
+
+不需要读取返回行的批量写入仍可使用 `executemany`。验收用实际数据库核对多条输入和生成编号的对应关系，并覆盖空批、重复项、首项冲突、后续项失败；用新连接确认成功写入和失败回滚。参见 [Python sqlite3.Cursor.executemany](https://docs.python.org/3.13/library/sqlite3.html#sqlite3.Cursor.executemany)。
