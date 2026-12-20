@@ -71,6 +71,14 @@ Python 标准库默认接受同一 JSON 对象中的重复字段名，并保留�
 
 参见 [Python datetime 运算](https://docs.python.org/3.13/library/datetime.html#datetime-objects) 与 [zoneinfo 的 fold](https://docs.python.org/3.13/library/zoneinfo.html#using-zoneinfo)。
 
+## 行式文件只按合同定义的分隔符切记录
+
+如果合同只允许 LF 与 CRLF 分隔记录、其他字符保留在字段中，不用 `str.splitlines()` 切记录。它也会在独立 CR、垂直制表符和 U+2028 等字符处分行。默认文本模式还会把独立 CR 当换行处理，使读取后无法辨认它是不是原始分隔符。
+
+对上述合同，可用 `open(..., encoding=..., newline="\n")` 按 LF 迭代；每条有 CRLF 结尾时只去掉这两个字符，否则只去一个 LF。没有结束符的最后一条按合同决定是否接受。不要用 `strip()` 或 `rstrip("\r\n")` 代替精确去除。若合同禁止独立 CR，应另行校验并报错；CSV 等允许字段内换行的格式应由格式解析器负责。
+
+从实际文件入口核对空文件、真正的空记录、混用行尾、末行无结束符及合同允许作为内容的 CR 或 Unicode 分隔字符。核对最终记录数和每条原文。参见 [Python open 的 newline 参数](https://docs.python.org/3.13/library/functions.html#open) 与 [str.splitlines](https://docs.python.org/3.13/library/stdtypes.html#str.splitlines)。
+
 ## 分块文本输入跨块保留解码状态
 
 如果输入是流，读取到的一块字节不一定以字符结束。普通文本文件优先用指定编码的文本模式读取；必须自行处理字节块时，为整条流保留一个增量解码器，例如 `codecs.getincrementaldecoder("utf-8")(errors="strict")`。非末块使用 `decode(chunk, final=False)`；确认流结束后再用 `decode(b"", final=True)` 终结，检查是否缺失了最后几个字节。不要对每块单独 `decode()`；同一个合法字符跨块就可能报错或被替换。
