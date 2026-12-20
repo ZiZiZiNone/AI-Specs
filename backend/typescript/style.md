@@ -15,6 +15,12 @@
 
 验收同时断言结果顺序、原数组内容和两个数组不是同一个对象；覆盖 `2` 与 `10`、负值、小数、重复值及空数组。若输入还允许缺失值、`NaN` 或无穷值，先定义这些值的处理规则，不能套用上述有限数值前提。参见 [ECMAScript 的 sort](https://tc39.es/ecma262/multipage/indexed-collections.html#sec-array.prototype.sort) 与 [toSorted](https://tc39.es/ecma262/multipage/indexed-collections.html#sec-array.prototype.tosorted)。
 
+## 四位年份转 UTC 午夜时保留原年
+
+合同要求把公历日期字段转换为 UTC 午夜，且允许四位年份 `0000` 至 `0099` 中的某些值时，不要直接用 `Date.UTC(year, month - 1, day)`：它会将 0 至 99 映射为 1900 至 1999。先按合同校验原文格式、整数分量和允许的年份范围；从 `new Date(0)` 开始用 `setUTCFullYear(year, month - 1, day)` 一次设置三个分量，再对照 `getUTCFullYear()`、`getUTCMonth()`、`getUTCDate()` 核验结果。设置方法仍会自动归一化无效月日，不能凭返回了时间戳就接受。仅需保存民用日期时，保留经校验的日期值，不擅自赋予 UTC 或本地午夜。
+
+从实际导入与导出验证低年份和 0100 分界、合同允许的闰日、无效日期，以及更换进程时区后 UTC 结果不变。合同排除 0000 时单独验证拒绝；若包含则按该合同的年份约定核对。参见 [ECMAScript Date.UTC](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-date.utc) 与 [Date.prototype.setUTCFullYear](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-date.prototype.setutcfullyear)。
+
 ## 按业务键删除前区分未找到和首项
 
 需要原地删除一条已匹配记录时，先用 `findIndex` 定位；下标小于 0 时走合同规定的未找到分支，不改集合。只有找到才调用 `splice(index, 1)`。直接把 `-1` 传给 `splice` 会删除非空数组的最后一项；`if (index)` 也不正确，因为首项下标 0 为假而 -1 为真。若合同要求生成新列表并删除所有匹配项，可用 `filter`，但不要把它用于只删除一条且可能有多项匹配的合同。
