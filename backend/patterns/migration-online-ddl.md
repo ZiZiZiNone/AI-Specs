@@ -66,6 +66,14 @@ CREATE UNIQUE INDEX unnumbered_slot
 
 走实际迁移再重新连接验收：首次创建、定义匹配时重复执行、同名但非唯一、键列不同或在另一张表、同名部分索引、已有重复数据。验收新约束拦住不合格的实际插入并接受合法插入；冲突时不记录迁移成功。参见 [SQLite CREATE INDEX](https://www.sqlite.org/lang_createindex.html) 与 [SQLite PRAGMA index_xinfo](https://www.sqlite.org/pragma.html#pragma_index_xinfo)。
 
+## SQLite 外部整数文本先校验，再绑定整数
+
+导入件数或库存等字段时，若合同要求源文本是完整的十进制整数，先在输入边界验证原文字符、长度和符号，再精确转换并核对业务与 SQLite 整数的取值范围。把通过校验的整数作为参数绑定；已有整数类型的输入按类型和范围验证，无须转成字符串再解析。
+
+不要把 `CAST(value AS INTEGER)` 当作格式或范围校验。SQLite 可以把 `'12x'` 变为 12，把无数字前缀的文本变为 0，还会把超出整数范围的结果压到界限。转换之后才检查非负或写入 `STRICT` 表，看到的已经是不含原始错误的整数。确实要允许空白、前导零或符号时，按合同显式允许，不从 CAST 的行为反推合同。
+
+从实际读写入口验证合法 0、前导零（如允许）、范围上界及超界、部分匹配、空文本、指数和小数。整批必须成功时，用新连接确认失败后旧数据未被替换。参见 [SQLite CAST 表达式](https://www.sqlite.org/lang_expr.html#castexpr) 与 [SQLite STRICT 表](https://www.sqlite.org/stricttables.html)。
+
 ## 检查清单
 
 - [ ] Schema 变更已纳入版本化迁移脚本并附回滚方案
