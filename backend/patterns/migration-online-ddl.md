@@ -58,6 +58,14 @@ CREATE UNIQUE INDEX unnumbered_slot
 
 如果空编号允许重复，保留普通唯一约束；如果编号必填，则用 `NOT NULL` 表达另一个合同。收紧现有约束前，按目标范围及编号分组，查出带空编号在内的重复并按业务规则处理。实测第二个空编号插入、把已有行更新为空或移动范围、不同范围各一条空编号、合法 0 和重复非空编号，以及存量重复阻止添加约束。索引上线仍按本页的目标版本和迁移条件验证。参见 [PostgreSQL 15 唯一约束](https://www.postgresql.org/docs/15/ddl-constraints.html) 与 [SQLite 部分唯一索引](https://www.sqlite.org/partialindex.html#unique_partial_indexes)。
 
+## SQLite 同名索引不代表预期索引已经存在
+
+版本化迁移需要创建一个具有新业务约束的索引时，通常让迁移系统记录版本，并直接执行 `CREATE UNIQUE INDEX`，让名称冲突显式失败。只有明确要兼容已应用的迁移或多种初始库状态时，才使用 `IF NOT EXISTS`。在 SQLite 中，同名索引已存在时，带这个子句的命令可以成功返回却不比较定义；同名普通索引不能替代唯一索引。
+
+需要兼容重跑时，在同一迁移事务内读取实际定义并确认符合预期，再记为成功。对于普通列上的完整索引，可用 `PRAGMA index_list` 在目标表上核对名称、唯一性及是否为部分索引，再用 `PRAGMA index_xinfo` 核对真正的键列、顺序和排序规则，忽略辅助列。表达式或部分索引还需核对实际表达式或条件，不能只比元数据标志。若不一致，停止迁移并报差异，不在重跑分支里静默删除旧索引。
+
+走实际迁移再重新连接验收：首次创建、定义匹配时重复执行、同名但非唯一、键列不同或在另一张表、同名部分索引、已有重复数据。验收新约束拦住不合格的实际插入并接受合法插入；冲突时不记录迁移成功。参见 [SQLite CREATE INDEX](https://www.sqlite.org/lang_createindex.html) 与 [SQLite PRAGMA index_xinfo](https://www.sqlite.org/pragma.html#pragma_index_xinfo)。
+
 ## 检查清单
 
 - [ ] Schema 变更已纳入版本化迁移脚本并附回滚方案
