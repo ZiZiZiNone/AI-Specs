@@ -130,6 +130,12 @@ END
 
 用实际报表查询核对一组内有符合、不符合、条件未知和无明细的情形；至少一条符合记录的非必填字段为空时，确认没有被误删。另验无记录汇总。参见 [PostgreSQL 聚合表达式](https://www.postgresql.org/docs/17/sql-expressions.html#SYNTAX-AGGREGATES) 和 [SQLite 聚合函数](https://www.sqlite.org/lang_aggfunc.html)。
 
+### SQLite 的 JSON 缺字段不等于明确写入 null
+
+报表要分别统计已校验 JSON 对象中的「缺字段」「有字段但值为 JSON `null`」「有值」时，用 `json_type(payload, '$.field')`。返回 SQL `NULL` 代表路径不存在；返回文本 `'null'` 代表路径存在且值是 JSON `null`。不要只用 `json_extract(...) IS NULL`，因为这两种情况都会成立。若整份列可以是 SQL `NULL`，而「没有文档」也是独立状态，先判断 `payload IS NULL`。需要字段值时再提取；空字符串、零和布尔假不等于缺失。
+
+该分类假设文档已按合同验证，不能把解析错误计为缺字段。走实际查询覆盖没有文档、空对象、显式 `null`、合法空串、零、假和邻近路径的同名字段，核对逐条分类及各状态计数。若合同不区分显式空值与缺字段，才可合并统计。参见 [SQLite json_type](https://www.sqlite.org/json1.html#the_json_type_function) 和 [json_extract](https://www.sqlite.org/json1.html#the_json_extract_function)。
+
 ## 合并多来源明细前明确哪些行算同一笔
 
 来源覆盖不同事件、每条真实记录都必须计入时，用 `UNION ALL` 合并明细，再统计条数或金额。不要用 `UNION` 误去重：它比较的是查询输出的整行，而非业务身份。例如只选金额时，不同订单里两笔同额付款会被合成一行。
