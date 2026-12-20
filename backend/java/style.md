@@ -107,5 +107,11 @@
 
 小而有界的内容可以先完整编码成功，再交给现有的发布步骤；流式大文件用受控临时输出，不把未经完整校验的字节当成品。合同允许替换时明确替换规则，不用这条来拒绝。验收用实际输出比对空字符串、中文和补充平面字符的准确字节；再验证未配对的高、低代理项会失败，失败不覆盖旧文件。参见 [Java String.getBytes](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html#getBytes(java.nio.charset.Charset)) 与 [CharsetEncoder](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/charset/CharsetEncoder.html)。
 
+## 只需要排序时，不用 TreeSet 代替列表
+
+Java 的 `TreeSet` 会把比较器返回 0 的元素当成同一个集合元素，即使两条业务记录的其他字段不同。报表要保留每一条记录时，在列表上按业务规则排序；不要把列表先装进只按日期或优先级比较的 `TreeSet`。有明确并列次序时，在比较器中加合同约定的次键。需要保留并列输入顺序时，可用稳定的 `List.sort`。这些排序方式不会因此删除重复记录。
+
+如果合同确实要求去重，先定义业务身份及冲突时保留哪条；只有在有序集合的比较等价关系与去重合同一致时，才用集合比较器兼任去重。验收实际输出中的主排序键并列且次键不同、相同键但不同记录、合法重复及无记录；同时检查行数和顺序。参见 [Java TreeSet](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/TreeSet.html) 与 [List.sort](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html#sort(java.util.Comparator))。
+
 ## 检查清单
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
