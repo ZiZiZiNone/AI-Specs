@@ -11,6 +11,12 @@
 5. **跨请求数据竞争防护**：进程内锁不能替代数据库并发控制；多实例并发写同一业务记录必须遵循 `backend/patterns/concurrency-locking.md`（行锁/原子更新/乐观锁）。
 6. **竞态检测必过**：核心并发包提交前必须通过 `go test -race ./...`。
 
+## errgroup 的上下文只用于当前任务组
+
+用 `errgroup.WithContext(parent)` 并行读取数据时，把派生的上下文传给组内工作。先处理 `g.Wait()` 的错误；任务组即使全部成功，`Wait` 返回时也会取消该派生上下文。若还有合同明确要求的下一阶段（例如保存汇总），在 `Wait` 成功后用仍受调用方控制的 `parent`，或从它派生该阶段的超时。沿用已取消的组上下文会把成功任务当失败；改用 `context.Background()` 又会丢失调用方的取消与限时。
+
+通过实际读写入口验收：组成功后能发布、组失败时不发布且保留原因、调用方在后续阶段前已经取消时仍不发布。这里处理阶段间的上下文寿命，不替代对写入过程中取消和提交边界的约定。参见 [Go errgroup.WithContext](https://pkg.go.dev/golang.org/x/sync/errgroup#WithContext)。
+
 ## 停止 Ticker 不等于退出定时任务
 
 `time.Ticker.Stop()` 停止产生新节拍，不关闭 `ticker.C`。如果工作协程只写 `for range ticker.C`，关闭服务时可能一直等在通道。让定时任务在同一个 `select` 等待节拍和明确的停止信号（例如 `ctx.Done()`）；由拥有者停止 ticker 并按合同等待协程退出。若每次任务内还有阻塞 I/O，仍须把上下文传给该操作，不能把 ticker 停止当成撤销在途工作。
