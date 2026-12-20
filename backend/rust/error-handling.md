@@ -26,6 +26,12 @@
 
 用实际入口验收空输入、完整多块、只剩短块及完整块之后有残余；要求整批成功时，失败后旧结果不变。参见 [Rust slice.chunks_exact](https://doc.rust-lang.org/std/primitive.slice.html#method.chunks_exact)。
 
+## 固定宽度整数按文件约定读写字节序
+
+如果二进制文件规定整数的位宽、符号和字节序，读写两端都按该合同选择类型与方法。例如大端有符号 32 位使用 `i32::from_be_bytes` 和 `i32::to_be_bytes`；小端使用对应的 `from_le_bytes` 和 `to_le_bytes`。不能用本机字节序方法 `*_ne_bytes` 代替，除非文件格式本来就明确绑定本机字节序。解码前仍按上文拒绝不完整的字段；字节序转换不替代范围校验、完整性检查或版本识别。
+
+用独立于本代码生成的预期字节验收实际导入和导出，覆盖顺序一反就变值的整数、零、负数和边界。两端都选错也可能往返成功，因此分别比对导出的原始字节和导入的数值，不只检查往返。截断或超限按合同拒绝，整批失败时保留旧结果。参见 [Rust i32 大端](https://doc.rust-lang.org/std/primitive.i32.html#method.from_be_bytes) 与 [小端](https://doc.rust-lang.org/std/primitive.i32.html#method.from_le_bytes)。
+
 ## 按记录读取时保留原始行尾
 
 合同要求逐行处理且保留输入字节（例如保留换行的归档）时，用 `BufRead::read_until(b'\n', &mut bytes)` 读取记录。该方法追加字节并包含读到的分隔符；复用缓冲区时每轮先清空。返回 `Ok(0)` 才是无更多字节，返回正数但没有换行表示读到无换行的末记录，是否接受由契约决定。遇到读取错误，即使缓冲区已有追加字节，也不能把它当成完整记录。
