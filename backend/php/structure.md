@@ -45,6 +45,12 @@ test/                # 独立可运行单测与集成测试
 
 验收读取实际 JSON，区分数组和对象。在 PHP 测试中可用 `json_decode($body, false, 512, JSON_THROW_ON_ERROR)` 检查类型；关联数组模式会把对象也解成 PHP 数组。列表至少测“筛掉中间元素、保留合法零值或布尔值、空列表”；映射至少测“保留键、连续数字键、空对象”。见 PHP 手册的 [array_filter](https://www.php.net/manual/en/function.array-filter.php) 、[json_encode](https://www.php.net/manual/en/function.json-encode.php) 和 [json_decode](https://www.php.net/manual/en/function.json-decode.php)。
 
+### 每条输入都必须进入业务索引时逐条校验
+
+把记录按业务编号建成一对一映射时，若合同要求每条都有效且不允许重复，逐行检查记录形状、编号与取值字段，再写入新映射。不要把 `array_column($rows, $valueKey, $idKey)` 当成校验：缺取值字段的记录会被跳过，仅缺编号的记录可能得到自动生成的整数键，重复的输出键会覆盖先前的值。只有输入已经满足这些约束，或合同有意允许这些行为时，才用它做提取。
+
+先按合同校验编号类型；有规范化时，在转换成最终键之后、写入之前查重。允许 `null` 作为值时，用 `array_key_exists` 区分缺字段与显式空值，也用它检查已写入且值为 `null` 的键；不能用 `isset` 把该键判成不存在。错误指出记录序号和字段。用实际结果验收缺编号、缺取值字段、重复编号、错误编号类型、合法的 0、`false` 或 `null` 及空输入；若要求整批成功，坏记录不得覆盖旧结果。参见 [PHP array_column](https://www.php.net/manual/en/function.array-column.php) 和 [PHP 数组键](https://www.php.net/manual/en/language.types.array.php)。
+
 ## CSV 文件显式使用同一转义规则
 
 若文件契约使用双写引号来表示字段内的引号，PHP 读写两端都显式指定 `escape: ''`：`fgetcsv($input, escape: '')` 与 `fputcsv($output, $fields, escape: '')`。分隔符、引号和行尾使用文件契约规定的值。默认反斜杠转义可能把正文字段尾部的反斜杠当成转义开头；PHP 8.4 起省略这个参数也会产生弃用提示。只有既有来源明确使用另一种格式时，才为它配置相应解析器，不无声改变已经约定的文件格式。
