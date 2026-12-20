@@ -15,6 +15,12 @@ Node.js 接收 `Uint8Array` 子视图（包括 `Buffer`）并需要保存调用�
 
 以上复制方式针对每元素一字节的视图，不把其他 TypedArray 的元素转换当成原始字节复制。通过实际文件输出核对非零起点、完整视图、空视图和排队后复用原缓冲区；比对输出的字节和长度，不只查写入成功。参见 [Node.js Buffer.from(ArrayBuffer)](https://nodejs.org/docs/latest-v24.x/api/buffer.html#static-method-bufferfromarraybuffer-byteoffset-length) 与 [Buffer.from(Buffer)](https://nodejs.org/docs/latest-v24.x/api/buffer.html#static-method-bufferfrombuffer)。
 
+### 拼接字节时不要把声明长度当作校验
+
+在 Node.js 中原样拼接一组有界字节块时，直接用 `Buffer.concat(parts)`。外部声明的总长度若是合同的一部分，先逐块核对实际字节数和上限，再检查声明是允许范围内的整数并与实际总长一致。不要直接把声明值传给 `Buffer.concat(parts, totalLength)` 来验长度：较小可能截掉尾部，较大可能补零，两种都可能返回成功。只有文件格式明确要求截短或补齐，才按格式有意做相应转换。大输入按合同流式处理，不为拼接把无上限数据全部留在内存。
+
+通过实际文件出口逐字节验收：声明缺省（允许时）、正确、过小、过大、空批和超过上限；包含真实零字节、空块以及非零起点的视图。合同要求整份有效才发布时，核对声明错误后旧结果不变。参见 [Node.js Buffer.concat](https://nodejs.org/docs/latest-v24.x/api/buffer.html#static-method-bufferconcatlist-totallength)。
+
 ## 精确整数在 JSON 边界显式转为十进制字符串
 
 领域层用 `bigint` 计算，且 JSON 合同需要与普通 JavaScript 等客户端无损交换大整数时，在响应 DTO 中把指定字段映射为十进制字符串，例如 `{ totalUnits: result.totalUnits.toString(10) }`。默认 `JSON.stringify` 不序列化 `bigint`；先转成 `number` 则可能成功响应却改掉数值。只转换合同明确指定的字段，不改全局序列化行为。仅用于识别、不参与运算的编号可以始终用字符串。
