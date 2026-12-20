@@ -35,6 +35,12 @@
 
 验收实际从消费者走一遍新增或重排，并核对来源列表未变化；覆盖空列表、单项及有重复项的列表。参见 [Java Stream.toList](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Stream.html#toList()) 和 [Collectors.toCollection](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Collectors.html#toCollection(java.util.function.Supplier))。
 
+### 整数列表按值删除时不要把值传成索引
+
+在可修改的 `List<Integer>` 中按业务编号删除第一条匹配记录时，用 `items.remove(Integer.valueOf(id))` 并检查是否找到。传入原始类型 `int` 会选中 `remove(int index)`，删除同下标的一项或越界，不是按值删除。若合同要求删除指定位置，就保留索引重载；需要删除所有出现项时，用按值判断的 `removeIf` 等方式，不把「首次删除成功」当成全部删完。
+
+走实际更新入口验收合法 0、编号刚好也是有效索引但对应其他记录、重复编号、编号大于列表长度及未找到。核对删除结果、剩余内容和顺序；没有目标时不修改原记录。参见 [Java List.remove(int)](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html#remove(int)) 和 [List.remove(Object)](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html#remove(java.lang.Object))。
+
 ## 保留列表分段时复制，不把视图当快照
 
 `list.subList(from, to)` 返回原列表的视图。结果若要保存、排队或交给后续调用而保持分段时的成员及顺序，就在原列表稳定时复制。例如不允许空元素且结果只读时用 `List.copyOf(list.subList(from, to))`；若允许空元素或结果需要独立编辑，先用 `new ArrayList<>(list.subList(from, to))`，再按合同决定是否限制修改。只在需要共享原列表的视图且原列表的后续用法符合视图约定时保留 `subList`。
