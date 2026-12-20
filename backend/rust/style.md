@@ -29,6 +29,12 @@
 
 这只保留完整的 Unicode 码点，不保证组合音标或连起来的 emoji 仍是一个可见字符。合同要求按可见字符截断时按字素簇分段；要求原文完整时超限就拒绝，不静默截短。由文件读取时先按合同处理非法 UTF-8。通过实际输出验收 0 字节、原文刚好达限、上限大于原文、边界落在中文或 emoji 中间，以及需要拒绝的非法输入；核对精确内容和字节数。参见 [Rust str::is_char_boundary](https://doc.rust-lang.org/std/primitive.str.html#method.is_char_boundary) 与 [String::truncate](https://doc.rust-lang.org/std/string/struct.String.html#method.truncate)。
 
+## 写入窄整数前先确认能精确表示
+
+Rust 的整数 `as` 转型不验证业务范围。把较宽或有符号整数写入较窄的字段时，如果合同要求无损，使用 `目标类型::try_from(value)` 并处理错误。例如 `256_i32 as u8` 得到 0，`-1_i32 as u8` 得到 255；它们不能冒充本来合法的 0 和 255。合同范围若比目标类型更窄，还要做业务范围校验。确实需要取低位、取模或饱和的格式，应明确写出该语义，不套用无损转换规则。
+
+从真实输出核对合法 0、上界、负数、上界加一及超界出现在批次后部的情况。整批必须成功时，先验证全部字段再发布，失败时旧结果不变；同时在目标构建模式验收。参见 [Rust 整数转型](https://doc.rust-lang.org/reference/expressions/operator-expr.html#numeric-cast) 与 [TryFrom](https://doc.rust-lang.org/std/convert/trait.TryFrom.html)。
+
 ## 检查清单
 - [ ] 生产路径零 `.unwrap()` / `.expect()`，零 `unsafe`
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
