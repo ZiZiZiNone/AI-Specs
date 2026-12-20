@@ -66,6 +66,12 @@ C++17 起，`std::optional<bool>` 可以表示未提供、`false`、`true`。用
 
 在 C++20 及以上，优先用 `std::erase_if(items, predicate)`，需要时用其返回值取得删除数量。旧标准用 `items.erase(std::remove_if(items.begin(), items.end(), predicate), items.end())`。验收要从调用方读取容器大小和完整保留内容，覆盖全部删除、全部保留、空容器及混合输入；若业务使用删除数量，再检查返回数量。见 [C++ remove_if](https://eel.is/c++draft/alg.remove) 和 [vector 非成员擦除](https://eel.is/c++draft/vector.erasure)。
 
+### 整批去重要保留每个键的首次出现
+
+当要求按业务键在整批内去重、同时保留第一条记录和原顺序时，按输入顺序扫描，用 `std::unordered_set<Key>` 只记录已见键；仅在 `seen.insert(row.key).second` 为真时输出当前记录。键的相等与哈希须遵守同一等价关系；不遍历集合来输出记录，也不先排序改变顺序。大批量无法按约定在内存中保存唯一键时，另按数据规模设计，不把整批套进这个内存做法。
+
+`std::unique` 只压缩连续的等价项；如果合同确实只合并相邻记录，可用它并按新末尾擦除，不改成整批去重。走实际导出入口验收空输入、相邻和不相邻的重复键、同键不同内容及合法零键，核对完整输出顺序与首条原内容。参见 [C++ unique](https://eel.is/c++draft/alg.unique) 与 [无序关联容器要求](https://eel.is/c++draft/unord.req)。
+
 ## 比较有符号与无符号计数
 
 如果两个整数表示同一量纲，且必须按数学大小比较，不直接混用有符号和无符号类型的比较运算符。某些类型组合会把负数转换成很大的无符号数。例如 `std::int64_t{-1} < std::uint64_t{0}` 不会得到所需的数学结果。
