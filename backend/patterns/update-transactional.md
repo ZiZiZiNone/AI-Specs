@@ -63,6 +63,12 @@ WHERE target.item_id = changes.item_id;
 
 用目标数据库实际写入后读回，覆盖已有行的省略、显式 `null`、合法空字符串和非空值；新行也覆盖省略与上述有效值。非法类型在执行语句前拒绝，并确认已有行不变。参见 [PostgreSQL INSERT](https://www.postgresql.org/docs/17/sql-insert.html#SQL-ON-CONFLICT) 与 [SQLite UPSERT](https://www.sqlite.org/lang_upsert.html)。
 
+### SQLite 局部更新不能用 INSERT OR REPLACE 代替
+
+按唯一业务键找到已有行后，若合同要求保留行身份、关联明细和未指定字段，用 `INSERT ... ON CONFLICT(业务键) DO UPDATE SET ...`，只更新准许的列。SQLite 的 `INSERT OR REPLACE` 在唯一键冲突时会删除冲突行再插入；即使返回成功，也可能改变行标识、重设未提供列，并在已启用外键、定义了级联删除时删除关联明细。不要把这个行为当作普通更新，也不要关闭外键来保住明细。只有业务确实要删除并重建，且已验收关联行为时，才按该合同实现。
+
+用实际数据库及正确的外键配置验收新行和冲突行；提交后从新连接分别查看原主键、此次更新的列、未指定的列和关联明细。另测违反其他约束时旧行与明细不变。参见 [SQLite 冲突处理](https://www.sqlite.org/lang_conflict.html)、[SQLite UPSERT](https://www.sqlite.org/lang_upsert.html) 和 [SQLite 外键动作](https://www.sqlite.org/foreignkeys.html#fk_actions)。
+
 ## 正例指针
 
 - `backend/examples/golden/service-slice.md`「2. 服务承载规则与事务边界」：闭包定界、同事务落子、冲突后外部回读。
