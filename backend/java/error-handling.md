@@ -15,3 +15,9 @@
 当前方法拥有的资源实现了 `AutoCloseable` 时，优先用 try-with-resources。业务块先抛出异常、关闭随后也失败时，业务异常仍是主异常，关闭异常保存在 `getSuppressed()` 中。直接在 `finally` 中调用可能抛出异常的 `close()`，反而可能用关闭异常替换原原因。业务块成功而关闭失败时，关闭异常就是本次失败；不要把成功报告或依赖完整写出的文件发布放在资源块结束前。
 
 诊断保留主异常和关闭异常，不把异常内容直接暴露给 HTTP 调用方。当前方法只借用资源时，不自行接管关闭。用实际导出或读写入口可控地触发仅操作失败、仅关闭失败、两者都失败及两者都成功；同时核对返回原因、关闭次数和旧输出是否被替换。通过这类测试不能推断断电持久性。参见 [Java 语言规范：try-with-resources](https://docs.oracle.com/javase/specs/jls/se21/html/jls-14.html#jls-14.20.3) 和 [Throwable.getSuppressed](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Throwable.html#getSuppressed())。
+
+## 延迟读取的文件流要在消费时处理读取错误
+
+用 `Files.lines(path, charset)` 处理文本时，打开文件的失败可以抛 `IOException`；成功取得流只证明打开成功，遍历期间的读取或解码失败会包装成 `UncheckedIOException`。把打开、消费和关闭放在同一个 try-with-resources 与错误处理边界；需要把这类失败转成稳定的导入错误时，处理两种异常并保留原因。不用只围住打开操作的 `catch IOException`，也不把中途失败当空文件或正常结束。
+
+整份必须完整才发布时，把结果留在隔离候选中，遍历、校验和关闭都成功后再发布。只读取首行或取样时，不以流未报错证明其余内容有效。走实际导入入口验收文件打不开、空文件、正常末行及前面已有有效行但后面解码失败；防止失败被报为成功，核对旧结果未被替换。参见 [Java Files.lines](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Files.html#lines(java.nio.file.Path,java.nio.charset.Charset))。
