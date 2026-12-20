@@ -28,6 +28,12 @@
 
 从实际更新或删除入口验收首项（键 `0`）、合同允许的空字符串键、找不到时不改原数组、同值多项及同形不同类型的值。参见 [PHP array_search](https://www.php.net/manual/en/function.array-search.php)。
 
+### 查找子串要区分开头位置与未找到
+
+在 PHP 8 及以上，只需要判断是否包含区分大小写的固定子串时，用 `str_contains($text, $needle)`。需要位置时用 `strpos($text, $needle)` 并以 `$offset === false` 判断未找到。返回 `0` 表示从开头匹配，不能用 `if (!$offset)` 判未找到。位置是字节偏移；如果消费者需要字符位置，先确定编码并使用相应的多字节 API，不把字节下标交给字符索引。
+
+空搜索串本身会匹配。如果字段合同要求非空，在调用前明确拒绝 `$needle === ''`，不把合法的 `"0"` 当空值。走实际检索入口验收开头、中间、未找到、空文本、合同规定的空搜索串行为；输出位置时另测匹配前有多字节字符。参见 PHP 手册的 [str_contains](https://www.php.net/manual/en/function.str-contains.php) 与 [strpos](https://www.php.net/manual/en/function.strpos.php)。
+
 ## 检查清单
 
 - [ ] 单方法无超长嵌套，无 `global` 变量
