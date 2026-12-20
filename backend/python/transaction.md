@@ -21,6 +21,12 @@ def save_item(path: str, name: str) -> None:
 
 借用上层或连接池提供的连接时，不自行关闭；按拥有方约定归还。验收分别证明：成功后新连接可读到写入；事务内异常后新连接读不到失败写入；成功和异常后，原短期连接都无法再执行查询。只看数据提交或回滚，不能证明原连接已经关闭。参考 [Python sqlite3 连接上下文](https://docs.python.org/3.12/library/sqlite3.html#how-to-use-the-connection-context-manager)。
 
+### 整批失败时，在事务块外转换异常
+
+使用启用了事务的 `sqlite3` 连接时，如果整批都必须成功，把用于返回业务失败结果的 `except` 放到 `with conn:` 外面。先让异常离开事务块触发回滚，再按合同转换为错误响应。不要在块内捕获写入异常后直接 `return`：事务块会看到一次正常退出，仍可能提交出错语句之前的成功写入。普通 `UNIQUE` 冲突不等于整笔事务都已回滚。遇到业务校验失败但没有数据库异常时，也要保证退出前回滚（例如抛出明确的领域异常，到外层转换）。
+
+这里要求整批原子，不适用于明确允许部分成功的合同；后者要为成功与失败定义清楚的写入边界。此写法依赖实际存在的事务，不适用于以 `autocommit=True` 逐条自动提交的连接。验收实际入口在首条失败、后续失败和合法批次时的返回与数据库结果；尤其要从新连接确认后续失败未留下前面已成功的写入。参见 [Python sqlite3 连接事务上下文](https://docs.python.org/3.13/library/sqlite3.html#how-to-use-the-connection-context-manager) 和 [SQLite 冲突处理](https://www.sqlite.org/lang_conflict.html)。
+
 ### 批量写入需要返回逐条结果时，不用 executemany 读取 RETURNING
 
 SQLite 支持 `RETURNING`，但 Python 标准库的 `sqlite3.Cursor.executemany()` 不提供逐条返回结果；官方文档约定丢弃语句产生的行。不能把它与 RETURNING 组合来收集生成的编号。确实需要把每项结果与原输入对应时，在一个事务内逐项用参数化的 `execute(... RETURNING ...)`，逐次取完该语句的返回行。若合同允许有些输入不写入（例如 `ON CONFLICT DO NOTHING`），返回零行要记为该输入未写入，不能把后续返回的编号往前移。事务成功后再交付结果；中途失败按整批合同回滚。
