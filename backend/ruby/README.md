@@ -20,6 +20,12 @@
 
 用实际消费者或导出结果核对混合值、只有 `nil`、空列表；另测合同允许的 `false`、零和空字符串。不要只核对条数。参见 [Ruby Enumerable#filter_map](https://docs.ruby-lang.org/en/3.4/Enumerable.html#method-i-filter_map) 和 [Array#compact](https://docs.ruby-lang.org/en/3.4/Array.html#method-i-compact)。
 
+## 十进制文本显式指定基数
+
+文本合同是十进制整数时，用 `Integer(text, 10)`，不依赖 `Integer(text)` 的基数推断。例如合同允许前导零时，`"010"` 应是十进制 10，不是八进制 8。对格式有限制的字段，转换前先按合同检查整段原文。例如允许一至四位 ASCII 数字且允许前导零时，可用 `/\A[0-9]{1,4}\z/`。显式基数不能替代格式校验；不要让符号、空白或下划线等合同未授权的写法通过。若字段只用于识别且前导零有意义，保留字符串而不是转换整数。
+
+从实际导入入口分别验收 `"010"`、`"0009"`、合法零、上界和不可接受的其他基数拼写。核对最终数据，而不仅看解析成功；整批失败时确认旧结果不变。参见 [Ruby Kernel.Integer](https://docs.ruby-lang.org/en/3.4/Kernel.html#method-i-Integer)。
+
 ## 怎样确认
 
 自动门禁只覆盖 Linux 上独立的 Ruby 3.4.13 项目，使用发行版附带的 Minitest 5.25.4。业务文件在 `lib/`，全套用例文件在 `test/` 且以 `_test.rb` 结尾。不纳入 Rails、Bundler、RSpec 或其他目录布局。
