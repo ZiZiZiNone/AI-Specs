@@ -219,3 +219,9 @@ WHERE row_no = 1;
 ```
 
 只按 `MAX(event_at)` 回连，在时间并列时可能返回多行；也不要在聚合查询里顺带取未经聚合的承运人。若需求是「最新事件本身已完成」，应先在全部事件里排名，再判断第一行状态；这与「最后一次已完成」不同。需要保留无合格事件的订单时，从订单侧左连接排名结果；需要输出顺序时另加外层 `ORDER BY`。在目标库验收并列、最新但不合格、没有合格事件和空表，核对数量与所选记录的完整字段。参见 [PostgreSQL 窗口函数](https://www.postgresql.org/docs/17/tutorial-window.html) 和 [SQLite 聚合查询](https://sqlite.org/lang_select.html#bareagg)。
+
+## 并列排名先明确要几档、几名还是几行
+
+如果榜单要显示「每组前两个不同分数，所有同分记录都保留」，用 `DENSE_RANK() OVER (PARTITION BY group_id ORDER BY score DESC)`，在外层筛排名不大于 2。若规则要求比赛名次（例如同为第 1 的两人之后是第 3），用 `RANK()`；若最多只能返回两行，就用 `ROW_NUMBER()` 并在窗口排序中加入确定的唯一决胜键。这三种合同不能互换。
+
+需要并列时，窗口内只放定义同名次的比较字段；仅为稳定展示而加的记录 ID 放在外层 `ORDER BY`，否则同分也会变成不并列。用目标数据库覆盖最高分并列、边界分数并列、多组、单条和空结果，打乱插入顺序，核对每组返回的完整记录和显示顺序。参见 [PostgreSQL 窗口函数](https://www.postgresql.org/docs/17/functions-window.html) 与 [SQLite 窗口函数](https://www.sqlite.org/windowfunctions.html)。
