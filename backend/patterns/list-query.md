@@ -144,6 +144,12 @@ END
 
 用目标数据库执行查询，核对开始点、紧邻结束前、恰好结束、连续两窗口无重叠且并集不漏、无数据，以及业务允许的时间精度。若提供本地日界，另验夏令时变化日。见 [PostgreSQL 比较运算](https://www.postgresql.org/docs/17/functions-comparison.html) 与 [SQLite BETWEEN](https://sqlite.org/lang_expr.html#the_between_operator)。
 
+### SQLite 的文本时间键先统一时区与精度
+
+当 SQLite 用文本列按实际时刻排序、判等或筛选区间时，不直接比较不同偏移或不同小数位宽的原文。若继续用 TEXT，在写入边界校验并转换成同一种固定宽度 UTC 表示，例如微秒合同统一为 `YYYY-MM-DDTHH:MM:SS.ffffff+00:00`；查询边界也用同一种表示，列以 `BINARY` 排序规则比较。相同时刻按稳定业务键打破排序并列。若需展示原偏移，另保留原文，不把它当作时间键。合同只接受明确偏移时，不用服务器本地时区补缺。
+
+需要微秒精确时，不靠 `julianday()`、`datetime()` 或格式化文本的默认精度区分紧邻时刻；也可使用单位与范围已约定的整数时间键。不适用于本来只比较日历日期、以本地钟表时间排序或已经使用其他引擎原生时刻类型的合同。走实际数据库验收：同一时刻不同偏移应判等，跨日后原文顺序与实际时刻不一致时仍排对，半开区间及相邻微秒不混为同一时刻。参见 [SQLite 时间函数及输入精度](https://www.sqlite.org/lang_datefunc.html) 和 [文本排序规则](https://www.sqlite.org/datatype3.html#collating_sequences)。
+
 ## 报表比例保留小数，区分零和无分母
 
 当报表要求显示小数比例（例如已完成件数 ÷ 总件数），不要先用两个整数做除法再转类型。先转换一个操作数，再做除法：
