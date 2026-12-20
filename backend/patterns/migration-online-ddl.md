@@ -58,6 +58,17 @@ CREATE UNIQUE INDEX unnumbered_slot
 
 如果空编号允许重复，保留普通唯一约束；如果编号必填，则用 `NOT NULL` 表达另一个合同。收紧现有约束前，按目标范围及编号分组，查出带空编号在内的重复并按业务规则处理。实测第二个空编号插入、把已有行更新为空或移动范围、不同范围各一条空编号、合法 0 和重复非空编号，以及存量重复阻止添加约束。索引上线仍按本页的目标版本和迁移条件验证。参见 [PostgreSQL 15 唯一约束](https://www.postgresql.org/docs/15/ddl-constraints.html) 与 [SQLite 部分唯一索引](https://www.sqlite.org/partialindex.html#unique_partial_indexes)。
 
+## 可选的复合外键要明确是否允许只填一部分
+
+如果关系允许「未关联」或「两个字段都填且指向同一条父记录」，不能只声明普通复合外键：按默认规则，子键任一列为 `NULL` 就无需匹配父表。PostgreSQL 可以在复合外键上声明 `MATCH FULL`；SQLite 接受该语法但不执行其语义。需要同一规则覆盖两种数据库时，在普通复合外键之外加一条行级检查，例如：
+
+```sql
+CHECK ((region_id IS NULL AND location_id IS NULL)
+    OR (region_id IS NOT NULL AND location_id IS NOT NULL))
+```
+
+如果关系必须存在，则两列都用 `NOT NULL`，再保留复合外键。若部分空值确实是允许状态，不套用这条全有或全无检查；按合同另定列间约束。SQLite 仍须在实际连接启用外键。新增约束前检查历史半空记录和非空孤儿；用目标库的插入、更新验收全空、两边分别半空、匹配父键、各字段存在但组合不存在（包括合法键值 0），核对拒绝后旧行不变。参见 [PostgreSQL 外键](https://www.postgresql.org/docs/17/ddl-constraints.html#DDL-CONSTRAINTS-FK) 和 [SQLite 不支持的外键特性](https://www.sqlite.org/foreignkeys.html#fk_unsupported)。
+
 ## SQLite 同名索引不代表预期索引已经存在
 
 版本化迁移需要创建一个具有新业务约束的索引时，通常让迁移系统记录版本，并直接执行 `CREATE UNIQUE INDEX`，让名称冲突显式失败。只有明确要兼容已应用的迁移或多种初始库状态时，才使用 `IF NOT EXISTS`。在 SQLite 中，同名索引已存在时，带这个子句的命令可以成功返回却不比较定义；同名普通索引不能替代唯一索引。
