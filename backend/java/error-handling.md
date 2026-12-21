@@ -3,7 +3,7 @@
 路径基准：本文所有裸路径相对规范库根 `<SPEC_ROOT>` 解析。见 `<SPEC_ROOT>/README.md`「路径基准」。
 
 ## 何时读
-改动业务拒绝、异常、需要关闭的资源或 HTTP 错误响应时读这页。
+改动业务拒绝、异常、需要关闭的资源、本地子进程或 HTTP 错误响应时读这页。
 
 ## 怎么做
 - 领域异常携带稳定业务码，例如 `DomainException`；不要让业务逻辑依赖 HTTP 或具体框架。
@@ -27,3 +27,9 @@
 允许缺失时用默认值的可选文件，直接尝试读取；只在收到 `NoSuchFileException` 且该路径缺失属于合同规定的可选情况时用默认值。其他 `IOException` 保留原因并报告读取失败。不要先用 `!Files.exists(path)` 判缺失：这个结果也可能意味着无法确定状态，且预查成功不保证紧接着的读取仍成功。若文件系统没有把错误明确报告为缺失，不猜测、不吞掉。空文件是否有效由内容合同决定，不自动用默认值覆盖。
 
 在真实入口验收可读文件、允许缺失、空文件及无法读取（例如中间路径分量是普通文件）。比较调用结果和已发布内容：只对明确允许的缺失用默认值，读取失败保留旧结果。参见 [Java Files.exists](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Files.html#exists(java.nio.file.Path,java.nio.file.LinkOption...)) 与 [NoSuchFileException](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/NoSuchFileException.html)。
+
+## 等待子进程退出前先安排读取输出
+
+Java 启动本地数据处理程序时，默认的标准输出和标准错误都使用有容量上限的管道。若先 `waitFor()` 再读，任一管道写满都会拖住子进程；在同一线程先完整读一条管道再读另一条也可能互相等待。只需最终产物时，在启动前用 `ProcessBuilder.redirectOutput` 指向本次独占的候选文件，标准错误另行重定向到诊断文件，按任务限制输出大小。需要流式消费时，让两路同时得到消费；只有合同允许混合正文和诊断时才合并两路。子进程不读输入时应关闭其标准输入，避免任务等待 EOF。
+
+等待使用业务约定的时限；超时进入显式停止并确认进程结束的路径，不能只停止等待便报告任务已结束。退出码和输出检查通过才发布，不把部分候选当成成功。用实际子进程验收大量标准输出、单独大量标准错误、同时输出、非零退出和超时，断言正文与诊断分开且旧成品完好。参见 [Java Process](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Process.html) 与 [ProcessBuilder](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/ProcessBuilder.html)。
