@@ -44,6 +44,12 @@
 
 失败前可能已经写出部分数据。文件合同要求旧结果不变时，先写候选文件，全部写入及必要的刷新成功后才发布；不能指望 `write_all` 回滚。用真实输出入口注入分段短写、中断后恢复、写零和写出部分后出错，核对最终字节和失败后保留的旧结果。缓冲输出仍按下一节处理。参见 [Rust Write.write_all](https://doc.rust-lang.org/std/io/trait.Write.html#method.write_all)。
 
+### 整份重写不能保留候选文件的旧尾部
+
+已有完整字节且需要重写整份文件时，用 `std::fs::write` 写入本次独占的候选路径；若需要自己设置打开选项，用 `OpenOptions::new().write(true).create(true).truncate(true)` 再完成写入。只设置 `write(true)` 不会截断已有文件：较短的新内容可能留下旧尾部，空内容也可能没清空。确实只更新局部位置或追加时，不套用截断写法。
+
+要求失败保留上一份结果时，不在正式路径上直接截断；候选写入及必要检查通过后再按项目约定发布。验收打开实际输出比较字节，覆盖比旧内容短、空内容、相同长度、首次写入、含零字节及写入或发布前检查失败。参见 [Rust fs::write](https://doc.rust-lang.org/std/fs/fn.write.html) 与 [OpenOptions::truncate](https://doc.rust-lang.org/std/fs/struct.OpenOptions.html#method.truncate)。
+
 ## 缓冲写入完成后再报告成功
 
 用 `BufWriter` 输出文件或数据流时，`write_all` 成功可能只代表数据已进入内存缓冲区。函数要报告本次输出成功前，显式执行 `writer.flush()?` 并处理返回的错误；`BufWriter` 被释放时会尝试写出，但会忽略此时发生的错误。完整输出已经写到下一层，不等于断电后可恢复，也不等于远端已收到。只有业务明确要求时，才另做对应的持久化或送达验证。
