@@ -142,6 +142,12 @@ END
 
 该分类假设文档已按合同验证，不能把解析错误计为缺字段。走实际查询覆盖没有文档、空对象、显式 `null`、合法空串、零、假和邻近路径的同名字段，核对逐条分类及各状态计数。若合同不区分显式空值与缺字段，才可合并统计。参见 [SQLite json_type](https://www.sqlite.org/json1.html#the_json_type_function) 和 [json_extract](https://www.sqlite.org/json1.html#the_json_extract_function)。
 
+### SQLite 非 ASCII 的忽略大小写比较要选对规则
+
+产品若承诺名称支持 Unicode 默认的不区分大小写和规范等价，不能用 SQLite 内置 `COLLATE NOCASE` 冒充该规则：它只处理 ASCII 的大小写。例如 `Straße` 和 `STRASSE` 是否等价，应由搜索合同决定，不靠数据库默认行为。
+
+一种可控做法是应用按同一规则生成查询键与存储键，并在 SQLite 上按二进制规则比较键；显示仍用原来的名称。例如合同选择 Unicode 规范无大小写匹配时，先做 NFD，再做 Unicode 默认 case folding，然后再做 NFD。Python 可用 `unicodedata.normalize` 和 `str.casefold`。固定所用规则与 Unicode 版本；变更时确认历史键有一致的重算方案。不要默认删重音、合并宽度、模拟某个语言的特殊大小写或把同键记录当成同一条。验收实际查询和原文读回：ASCII、非 ASCII 大小写、组合字符、只差重音、多个同键记录及无匹配。参见 [SQLite NOCASE](https://sqlite.org/datatype3.html#collation) 与 [Unicode 规范无大小写匹配 D145](https://www.unicode.org/versions/Unicode17.0.0/core-spec/chapter-3/)。
+
 ## 合并多来源明细前明确哪些行算同一笔
 
 来源覆盖不同事件、每条真实记录都必须计入时，用 `UNION ALL` 合并明细，再统计条数或金额。不要用 `UNION` 误去重：它比较的是查询输出的整行，而非业务身份。例如只选金额时，不同订单里两笔同额付款会被合成一行。
