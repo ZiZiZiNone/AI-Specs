@@ -31,3 +31,9 @@ PHP 7.3 及以上，如果接口或文件合同要求完整 JSON，先用 `json_
 
 - [ ] 全部业务异常继承统一 `DomainException` 并携带业务码
 - [ ] 无空 `catch` 块，异常响应不泄露内部堆栈与 SQL 原文
+
+## 空文件写入成功可以返回 0 字节
+
+用 `file_put_contents` 写一份已经准备好的字符串时，用 `$written === false` 判断写入失败，不用 `if (!$written)`：合同允许空文件时，写入成功会返回整数 0。若必须完整写入，另外核对返回值是否等于 `strlen($payload)` 的字节数，不按字符数判断。若目标不能被覆盖成半成品，先写候选文件，通过检查后再按项目约定发布；不要直接写入旧成品后才发现失败。
+
+从实际导出入口验收合法空文件、文本 `"0"`、多字节内容和目标不可写；既检查返回状态，也重新读取目标内容。无内容和写入失败不是同一个结果。参见 [PHP file_put_contents](https://www.php.net/manual/en/function.file-put-contents.php)。
