@@ -20,6 +20,13 @@
 
 给已有表收紧约束时，先查出存量空值并按业务约定修复或排除，这一步不默认把空值补成 0；按现有迁移规则，使用目标引擎与版本验证变更。验收分别写入显式 0、负值、显式 `NULL` 和省略字段，从数据库读回确认实际结果。参见 [PostgreSQL 约束](https://www.postgresql.org/docs/17/ddl-constraints.html) 与 [SQLite CREATE TABLE](https://sqlite.org/lang_createtable.html#check_constraints)。
 
+### SQLite 要求存储整数时另验类型
+
+普通 SQLite 表的 `INTEGER` 列使用整数亲和性；还是可能存入无法转换的文本或 BLOB。此时 `CHECK (quantity >= 0)` 不是整数类型检查。新表若目标版本支持 SQLite 3.37.0+ 且表设计允许，优先使用 `STRICT` 表，并保留已有的 `NOT NULL` 与非负范围检查。需要保留普通表时，可同时约束 `CHECK (typeof(quantity) = 'integer' AND quantity >= 0)`。二者检查数据库实际存储的类型，不要求客户端原始输入就是整数：例如数字文本可被无损转换。接口如果不能接受文本，在输入边界另验。
+
+迁移前用实际存量检查类型与范围，不能靠强制转换把坏文本变成 0。以目标版本用真实写入和读回验收合法零、可转换文本、非法文本、BLOB、小数和越界值；迁移验证含坏行的旧表不被替换，干净旧表可成功迁移。参见 [SQLite STRICT 表](https://www.sqlite.org/stricttables.html) 与 [SQLite 存储类型和比较](https://www.sqlite.org/datatype3.html#sort_order)。
+
+
 ## PostgreSQL 17：按约束类型选择分步上线方式
 
 PostgreSQL 17 的 `ADD ... NOT VALID` 只适用于可延后验证的外键和 `CHECK`，不是所有约束的通用后缀。它可以先不扫描历史行，但新插入或修改仍受约束；处理历史冲突后执行 `VALIDATE CONSTRAINT`，读回验证状态，不能把成功添加但未验证当成迁移完成。
