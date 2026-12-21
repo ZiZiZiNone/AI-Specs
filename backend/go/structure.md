@@ -107,6 +107,12 @@ Go 的 `encoding/csv.Reader` 会把 CRLF 规范化为 LF，包括带引号的多
 
 完整单值和字段检查通过后才替换原结果。通过实际文件导入入口覆盖合法零值、尾部空白、第二个对象或 `null`、非法后缀、空文件及首值截断，核对失败时旧数据未被替换。如果输入已完整持有且大小受控，可直接用 `json.Unmarshal` 校验整个字节切片，不需要两次流解码。参见 [Go json.Decoder.Decode](https://pkg.go.dev/encoding/json#Decoder.Decode) 和 [json.Unmarshal](https://pkg.go.dev/encoding/json#Unmarshal)。
 
+### JSON 导入要求拒绝非法 UTF-8 时先验原始字节
+
+Go 标准库 `encoding/json`（v1）会把字符串里的非法 UTF-8 字节替换为 U+FFFD，解码成功也可能已改动内容。合同不允许修复这类数据时，小型、有读取上限的文件先用 `utf8.Valid(raw)` 检查完整原始字节，成功后再解码和校验字段；流式入口要验证完整 UTF-8 序列，不按任意块分别检查。合法的 U+FFFD（包括 JSON 转义）应照常通过，不在解码后搜索这个字符来判坏。
+
+原始字节是合法 UTF-8 不等于整个 JSON 有效，也不能发现通过 ASCII 转义写出的孤立代理项；若合同也拒绝这种转义，另用符合该合同的严格解析。用真实导入验收中文、表情、合法替换字符、字段名或值里的非法字节、截断的多字节字符及 JSON 语法错误，确认失败不替换旧导出。参见 [Go encoding/json.Unmarshal](https://pkg.go.dev/encoding/json#Unmarshal) 与 [Go utf8.Valid](https://pkg.go.dev/unicode/utf8#Valid)。
+
 ### 通用 JSON 解码要保留精确整数
 
 JSON 字段固定且合同要求整数时，优先解码到带具体整数类型的结构体，并按合同单独检查缺失和 `null`。确实要用 `map[string]any` 等通用结构、又要精确读取整数时，先在 `json.Decoder` 上调用 `UseNumber()`。从通用值中取得 `json.Number`，再按合同转换并检查错误；只接受原形为有符号十进制整数且范围为 `int64` 时，用 `n.Int64()`。不要先把通用数字读成默认 `float64` 再转整数，因为有效大整数可能已被舍入，小数也可能被截断。合同若允许指数、小数、字符串数字或更大范围，按各自约定处理；`UseNumber()` 不会替你验证字段。
