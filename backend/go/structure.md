@@ -101,6 +101,12 @@ Go 的 `encoding/csv.Reader` 会把 CRLF 规范化为 LF，包括带引号的多
 
 不要用 `strings.TrimLeft(raw, marker)`：第二个参数是一组允许删掉的字符，不是一段固定标记。例如用 `"tag:"` 裁剪 `"tag:target"` 会误删正文的 `ta`，得到 `"rget"`。用实际导入验收正文开头与标记部分重叠、重复标记只去掉一次、合法空正文、Unicode、空格换行和缺标记；比较保存的精确字节，失败时保留旧结果。参见 [Go strings.CutPrefix](https://pkg.go.dev/strings#CutPrefix) 和 [strings.TrimLeft](https://pkg.go.dev/strings#TrimLeft)。
 
+## 固定宽度的十进制字段按完整文本和目标位数解析
+
+例如接收规定为 32 位有符号十进制整数的文本字段，用 `strconv.ParseInt(text, 10, 32)`，只有无错误才转换成 `int32`。它检查整个字段，不把 `12kg` 当成 `12`，也不把越界值截成另一个整数。不要用 `fmt.Sscanf(text, "%d", &value)` 的成功次数证明字段已读完；使用 `strconv.Atoi` 后再窄化也不能替代目标范围验证，因为 `int` 的宽度由平台决定。无符号或其他固定宽度合同用对应解析和位数。
+
+是否允许正号、前导零或周围空白由格式决定；如果合同禁止解析器允许的写法，先做对应文字检查，只有明确允许才去除空白。用实际导入核对零、负值、边界和溢出、尾随文字、空白与空字段，确认失败不覆盖旧结果；要兼容不同机器字长时，分别用对应架构验收。参见 [Go strconv.ParseInt](https://pkg.go.dev/strconv#ParseInt)、[Atoi](https://pkg.go.dev/strconv#Atoi) 与 [fmt 的扫描规则](https://pkg.go.dev/fmt#hdr-Scanning)。
+
 ## 文件只接受一份 JSON 时验证到结尾
 
 如果文件合同只允许一个 JSON 值，且使用 `json.Decoder` 从文件流读取，第一次 `Decode(&record)` 成功只说明首个值已解析。用同一个 decoder 再解码一次（例如解到 `json.RawMessage`）：只有返回 `io.EOF` 才表示首值后没有别的内容（允许 JSON 空白）；再次成功说明有第二个值，其他错误说明后续内容读取或解析失败。这两种失败都不能发布首条结果。不能直接读原始 reader 检查余量，因为 decoder 可能已缓冲后续字节。多个值本来就是合同的一部分时，按流格式逐条读取，不套用单值规则。
