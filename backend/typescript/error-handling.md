@@ -25,6 +25,12 @@
 
 先定输出大小边界，不为无界输出全部驻留内存；只需收集有界的小输出时，也可用 `execFile` 的完成回调并处理 `maxBuffer` 错误。通过真实命令验收正常、空输出、非零退出、信号、启动失败，以及直接子进程退出后仍有管道尾段；从发布文件核对完整字节，失败时保留旧结果。参见 [Node.js ChildProcess 的 close 和 exit](https://nodejs.org/api/child_process.html#event-close)。
 
+## 需要本层捕获异步失败或随后释放资源时，先等待操作
+
+当前函数在 `try/catch` 中负责映射异步错误，或在 `finally` 中关闭异步操作仍要使用的资源时，在 `try` 内用 `return await work()`，也可先 `await` 保存结果再返回。直接 `return work()` 只返回 Promise，本层 `catch` 不会捕获其后续拒绝，`finally` 也会在该操作结算前开始。比如读文件句柄要等读取完成后再关闭。没有本地错误处理或资源顺序要求，只需要把 Promise 交给调用方时，不强制添加这次等待。
+
+通过实际读写入口控制一次异步操作尚未完成的时刻，确认资源仍可用；再验正常结果、异步拒绝的映射、清理恰好一次、失败时旧结果保留。若清理也可能失败，沿用本页「清理失败不能盖过主要错误」。参见 [ECMAScript Await](https://tc39.es/ecma262/multipage/control-abstraction-objects.html#await) 和 [try 语句](https://tc39.es/ecma262/multipage/ecmascript-language-statements-and-declarations.html#sec-try-statement)。
+
 ## 检查清单
 - [ ] 通过 `tsc --noEmit` 与自动化单元测试
 - [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
