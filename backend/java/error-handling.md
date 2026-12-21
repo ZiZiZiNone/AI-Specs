@@ -21,3 +21,9 @@
 用 `Files.lines(path, charset)` 处理文本时，打开文件的失败可以抛 `IOException`；成功取得流只证明打开成功，遍历期间的读取或解码失败会包装成 `UncheckedIOException`。把打开、消费和关闭放在同一个 try-with-resources 与错误处理边界；需要把这类失败转成稳定的导入错误时，处理两种异常并保留原因。不用只围住打开操作的 `catch IOException`，也不把中途失败当空文件或正常结束。
 
 整份必须完整才发布时，把结果留在隔离候选中，遍历、校验和关闭都成功后再发布。只读取首行或取样时，不以流未报错证明其余内容有效。走实际导入入口验收文件打不开、空文件、正常末行及前面已有有效行但后面解码失败；防止失败被报为成功，核对旧结果未被替换。参见 [Java Files.lines](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Files.html#lines(java.nio.file.Path,java.nio.charset.Charset))。
+
+## 读取可选文件时不要把未知状态当成缺失
+
+允许缺失时用默认值的可选文件，直接尝试读取；只在收到 `NoSuchFileException` 且该路径缺失属于合同规定的可选情况时用默认值。其他 `IOException` 保留原因并报告读取失败。不要先用 `!Files.exists(path)` 判缺失：这个结果也可能意味着无法确定状态，且预查成功不保证紧接着的读取仍成功。若文件系统没有把错误明确报告为缺失，不猜测、不吞掉。空文件是否有效由内容合同决定，不自动用默认值覆盖。
+
+在真实入口验收可读文件、允许缺失、空文件及无法读取（例如中间路径分量是普通文件）。比较调用结果和已发布内容：只对明确允许的缺失用默认值，读取失败保留旧结果。参见 [Java Files.exists](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Files.html#exists(java.nio.file.Path,java.nio.file.LinkOption...)) 与 [NoSuchFileException](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/NoSuchFileException.html)。
