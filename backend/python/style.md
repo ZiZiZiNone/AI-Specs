@@ -33,6 +33,12 @@
 
 验收覆盖没有标记、部分匹配、标记重复及只剩标记；应原样保留非匹配文本，有重复标记时只删一份。如果合同要求缺少标记时报错，先验证匹配，再移除，不把原样返回当作通过。参见 [Python 字符串方法](https://docs.python.org/3/library/stdtypes.html#str.removeprefix)。
 
+### 键和值之间只拆第一个固定分隔符
+
+格式约定「非空键 + 第一个固定分隔符 + 原样值」时，用 `key, found, value = text.partition(sep)`，其中 `sep` 必须非空；先检查 `found` 和键，再按合同处理值。没有分隔符与分隔符后值为空不是同一情况；后续出现的分隔符属于值。也可用 `split(sep, 1)` 并检查恰有两项。不要对不带次数限制的 `split(sep)` 只取前两项，也不默认去除值两端的空白。
+
+通过实际输入和输出核对只有一个分隔符、值中有多个分隔符、合法空值和空白、缺分隔符、空键及空配置。若允许引号、转义或限制外层行格式，单独按对应格式解析，不让 `partition` 负责这些校验。参见 [Python str.partition](https://docs.python.org/3.13/library/stdtypes.html#str.partition) 与 [str.split](https://docs.python.org/3.13/library/stdtypes.html#str.split)。
+
 ## 合同承认 Unicode 规范等价时用同一比较键
 
 如果名称搜索约定「预组字符和对应的组合字符应匹配」，用 `unicodedata.normalize("NFC", text)` 对保存的名称与搜索词生成同一种比较键，在该键上比较；返回或展示时仍取原文本。不能只转换一侧。不要为此改用 `NFKC`、去掉重音或忽略大小写：这些转换会扩大相等范围，应分别由合同决定。要求字节或码点精确相等的字段不套用此做法。
