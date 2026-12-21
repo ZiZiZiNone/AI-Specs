@@ -57,6 +57,12 @@ PHP 导出包含编号、邮编或目录标签的 JSON 时，按接口合同给�
 
 验收读取实际 JSON，区分数组和对象。在 PHP 测试中可用 `json_decode($body, false, 512, JSON_THROW_ON_ERROR)` 检查类型；关联数组模式会把对象也解成 PHP 数组。列表至少测“筛掉中间元素、保留合法零值或布尔值、空列表”；映射至少测“保留键、连续数字键、空对象”。见 PHP 手册的 [array_filter](https://www.php.net/manual/en/function.array-filter.php) 、[json_encode](https://www.php.net/manual/en/function.json-encode.php) 和 [json_decode](https://www.php.net/manual/en/function.json-decode.php)。
 
+### 并列列表按位置配对前先核对形状和长度
+
+接口若确实用两份列表表达同一批记录的两个字段，先用 `array_is_list` 核对两边都是从 0 起的连续列表，再比较 `count`；任何不符都拒绝整批。JSON 输入先保留数组与对象的区别；不能只在关联数组解码后判断形状，因为空对象或连续数字键对象也可能变成 PHP 列表。在 PHP 中，多数组 `array_map` 会把较短的数组补到最长，并按迭代顺序配对，不能证明输入一一对应。补出来的 `null` 和原文明确给出的合法 `null` 在回调里无法区分。长度相等也不能证明两张按业务键组织的映射可按位置合并；映射按实际键匹配。能设计接口时优先让每条记录同时携带自身字段。
+
+验收从实际导入看配对次序和最终输出：覆盖正常列表、合法 `null`、零、空字符串、双方为空、任一方更短、带空洞或非连续键的输入。形状错误不得覆盖旧结果。参见 [PHP array_map](https://www.php.net/manual/en/function.array-map.php) 与 [array_is_list](https://www.php.net/manual/en/function.array-is-list.php)。
+
 ### 每条输入都必须进入业务索引时逐条校验
 
 把记录按业务编号建成一对一映射时，若合同要求每条都有效且不允许重复，逐行检查记录形状、编号与取值字段，再写入新映射。不要把 `array_column($rows, $valueKey, $idKey)` 当成校验：缺取值字段的记录会被跳过，仅缺编号的记录可能得到自动生成的整数键，重复的输出键会覆盖先前的值。只有输入已经满足这些约束，或合同有意允许这些行为时，才用它做提取。
