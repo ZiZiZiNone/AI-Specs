@@ -95,3 +95,9 @@ const observedSeconds = rawSeconds.filter(isPresent);
 如果返回列表必须保留扫描、登记等输入顺序，直接从有序数组生成响应；同时需要按编号查找且要按录入顺序遍历时，用 `Map` 建索引，再以 `[...index.values()]` 生成响应数组。不要把列表转成以业务编号为键的普通对象，再用 `Object.values` 还原顺序。普通对象会把符合数组索引规则的字符串键先按数值升序枚举。例如按 `"10"`、`"2"`、`"01"` 录入，枚举顺序会变成 `"2"`、`"10"`、`"01"`。
 
 仅需要按编号查询且结果没有顺序约定时，不必替换现有对象接口。用 `Map` 前明确是否允许重复编号；要求唯一时先查重。需要按业务字段排序时明确比较规则，不用录入顺序代替。验收解析实际响应，比较完整条目和顺序；覆盖逆序数字形编号、前导零与字母编号、空列表。参见 [ECMAScript 普通对象键顺序](https://tc39.es/ecma262/multipage/ordinary-and-exotic-objects-behaviours.html#sec-ordinaryownpropertykeys) 与 [Map 值迭代](https://tc39.es/ecma262/multipage/keyed-collections.html#sec-map.prototype.values)。
+
+### 分组键需要保留类型时使用 Map
+
+同一导出若允许数字编号 `0` 和文本编号 `"0"` 表示不同分组，先按合同验证键，再用 `Map` 分组。在目标运行时及 TypeScript 类型库均支持时，可用 `Map.groupBy(rows, row => row.key)`；不支持时用标准 `Map` 循环，按首次遇见的键建组，不需添加依赖。不要用 `Object.groupBy` 或普通对象键替代：数字键会转成字符串，并可能与同形文本合并。只有合同明确把编号统一成字符串时，才先规范化再分组。
+
+合同要求按首次出现顺序且保留键类型时，导出为带 `key` 字段的组数组，不转成 JSON 对象。用实际导出核对数字零和文本零、交错的同组记录、数字外形的文本键、空输入和不合法编号；核对每组键类型、组顺序和组内记录。参见 [ECMAScript Object.groupBy](https://tc39.es/ecma262/multipage/fundamental-objects.html#sec-object.groupby) 和 [Map.groupBy](https://tc39.es/ecma262/multipage/keyed-collections.html#sec-map.groupby)。
