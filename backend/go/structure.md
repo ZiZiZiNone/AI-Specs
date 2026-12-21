@@ -91,6 +91,12 @@ Go 的 `encoding/csv.Writer.Write` 可能只把记录写入缓冲区。逐条生
 
 走实际导入入口验收缺分隔符、空键、合法空值、值含一个或多个分隔符、空格及 Unicode。比较保存后的完整值；被拒绝时验证上一份结果未被改写。参见 [Go strings.Cut](https://pkg.go.dev/strings#Cut) 与 [strings.SplitN](https://pkg.go.dev/strings#SplitN)。
 
+### 只去掉一个固定前缀，不按字符集合裁剪
+
+格式规定记录开头必须有一个固定、非空标记时，在 Go 1.20 及以上用 `value, found := strings.CutPrefix(raw, marker)`。标记缺失就按合同拒绝；确认命中后才处理正文，正文允许为空时不要用空串判失败。旧版本可先 `strings.HasPrefix` 再用 `strings.TrimPrefix`。标记若可配置，先拒绝意外的空配置；`CutPrefix` 会把空前缀视为命中。
+
+不要用 `strings.TrimLeft(raw, marker)`：第二个参数是一组允许删掉的字符，不是一段固定标记。例如用 `"tag:"` 裁剪 `"tag:target"` 会误删正文的 `ta`，得到 `"rget"`。用实际导入验收正文开头与标记部分重叠、重复标记只去掉一次、合法空正文、Unicode、空格换行和缺标记；比较保存的精确字节，失败时保留旧结果。参见 [Go strings.CutPrefix](https://pkg.go.dev/strings#CutPrefix) 和 [strings.TrimLeft](https://pkg.go.dev/strings#TrimLeft)。
+
 ## 文件只接受一份 JSON 时验证到结尾
 
 如果文件合同只允许一个 JSON 值，且使用 `json.Decoder` 从文件流读取，第一次 `Decode(&record)` 成功只说明首个值已解析。用同一个 decoder 再解码一次（例如解到 `json.RawMessage`）：只有返回 `io.EOF` 才表示首值后没有别的内容（允许 JSON 空白）；再次成功说明有第二个值，其他错误说明后续内容读取或解析失败。这两种失败都不能发布首条结果。不能直接读原始 reader 检查余量，因为 decoder 可能已缓冲后续字节。多个值本来就是合同的一部分时，按流格式逐条读取，不套用单值规则。
