@@ -54,11 +54,15 @@ Go 的 `encoding/csv.Reader` 会把 CRLF 规范化为 LF，包括带引号的多
 
 若合同要求**解析后的字段**也区分内嵌 CRLF 与 LF，仅保留原文件还不够；应选用能保留该区别并通过实际用例的解析器，而不是把所有解出的 LF 改成 CRLF。两个用途都存在时，从同一输入分别验收：解析结果核对带引号字段的值和记录数，原件核对完整字节。用实际文件覆盖纯 LF、纯 CRLF、混用行尾、内嵌换行、空行和合法空字段。参见 [Go encoding/csv Reader](https://pkg.go.dev/encoding/csv#Reader)。
 
-## CSV 输出刷完缓冲后检查错误
+## 缓冲输出刷完并检查错误后再发布
 
-Go 的 `encoding/csv.Writer.Write` 可能只把记录写入缓冲区。逐条生成时检查每次 `Write` 的错误，结束后调用 `Flush()`，再检查 `Error()`；`Flush()` 没有返回值，调用过不代表成功。若记录已在内存中，直接用 `WriteAll(records)` 并检查它的返回错误，它会处理最后的刷新。已有批次才用 `WriteAll`，不为它把大型流整批载入内存。
+用 `bufio.Writer` 输出时，逐次检查 `Write` 的错误，写完再检查 `Flush()` 返回的错误。小段数据写入成功可能只是进入缓冲；关闭底层文件不会替这个写入器刷新。若业务没有缓冲需求，可直接写文件并处理写入和关闭错误，不额外包一层。
 
-旧成品必须保留时，先写候选文件，写入、刷新和关闭都成功后才发布；刷新成功不等于断电后可恢复。通过实际导出入口分别验证小结果只在最后刷新时失败、一部分已经写出后失败、空结果和成功文件；检查错误确实到达调用方且旧成品未被替换。参见 [Go CSV Writer](https://pkg.go.dev/encoding/csv#Writer) 与 [WriteAll](https://pkg.go.dev/encoding/csv#Writer.WriteAll)。
+旧成品必须保留时，先写候选文件，写入、刷新和关闭都成功才发布；刷新成功不等于断电后可恢复。通过实际导出入口分别验证小结果只在最后刷新时失败、一部分已写出后失败、空结果和成功文件。检查错误到达调用方、实际输出字节正确、失败时旧成品未被替换。参见 [Go bufio.Writer.Flush](https://pkg.go.dev/bufio#Writer.Flush)。
+
+### CSV 输出刷完缓冲后检查错误
+
+`encoding/csv.Writer` 的 `Flush()` 不返回错误。逐条生成时检查每次 `Write`，完成后调用 `Flush()`，再检查 `Error()`；调用过刷新不代表成功。若记录已在内存中，可直接用 `WriteAll(records)` 并检查返回错误，它会处理最后的刷新。不为使用 `WriteAll` 把大型流整批载入内存。发布与验收沿用本节的缓冲输出规则。参见 [Go CSV Writer](https://pkg.go.dev/encoding/csv#Writer) 与 [WriteAll](https://pkg.go.dev/encoding/csv#Writer.WriteAll)。
 
 ## 检查清单
 
