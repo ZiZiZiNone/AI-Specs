@@ -86,6 +86,12 @@ Python 标准库默认接受同一 JSON 对象中的重复字段名，并保留�
 
 从实际文件入口核对空文件、真正的空记录、混用行尾、末行无结束符及合同允许作为内容的 CR 或 Unicode 分隔字符。核对最终记录数和每条原文。参见 [Python open 的 newline 参数](https://docs.python.org/3.13/library/functions.html#open) 与 [str.splitlines](https://docs.python.org/3.13/library/stdtypes.html#str.splitlines)。
 
+## 要求完整 gzip 输入时读到正常结束再发布
+
+有些导入任务只用压缩文件的头几行生成索引，但合同要求整份 gzip 能正常读完。可用 `gzip.open(path, "rb")` 读取；即使已取得所需字段，也按约定上限分块继续读到正常结束并处理解压异常。关闭只读文件释放资源，不等于验证未读部分。不要把提前读出的可用数据当作整份通过，也不要只验文件扩展名。合同要求至少一个 gzip 成员时，先明确拒绝零字节的原始输入；它不同于读完后解压内容为空的有效 gzip。若需求本来只读取预览，允许提前停止，但不把结果标为整份已验证。
+
+如果合同规定全部成功才替换输出，在结束前只保留候选内容或写可丢弃文件。用真实压缩文件验收原始文件零字节、合法空内容、合法多段 gzip（仅合同允许时）、尾部截断、后续段损坏以及累计解压字节超限；检查旧输出保留。正常结束不等于只有一个压缩成员，也不代表内部业务字段有效；需要这些限制时另验。参见 [Python gzip 标准库](https://docs.python.org/3.13/library/gzip.html#gzip.BadGzipFile)。
+
 ## 分块文本输入跨块保留解码状态
 
 如果输入是流，读取到的一块字节不一定以字符结束。普通文本文件优先用指定编码的文本模式读取；必须自行处理字节块时，为整条流保留一个增量解码器，例如 `codecs.getincrementaldecoder("utf-8")(errors="strict")`。非末块使用 `decode(chunk, final=False)`；确认流结束后再用 `decode(b"", final=True)` 终结，检查是否缺失了最后几个字节。不要对每块单独 `decode()`；同一个合法字符跨块就可能报错或被替换。
