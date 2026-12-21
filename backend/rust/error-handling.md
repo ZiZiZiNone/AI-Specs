@@ -38,6 +38,12 @@
 
 `BufRead::lines()` 适合只需 UTF-8 行内容、不保留 LF 或 CRLF 的场景。只需原样复制整个流时不必切行，直接用 `std::io::copy`。行长可能未受限制时，先落实记录大小上限，不无界等待分隔符。用真实小文件验收 LF、CRLF、空行、无换行的尾行、空文件，以及允许的非 UTF-8 字节，核对每条记录的实际字节。参见 [Rust BufRead](https://doc.rust-lang.org/std/io/trait.BufRead.html)。
 
+### 读完头部后用同一个 BufReader 继续读正文
+
+同一输入先读头部再读正文时，把原来的 `BufReader` 传给下一步，例如头部读取与验证成功后调用 `std::io::copy(&mut reader, &mut output)`。缓冲器可能已从底层预读正文。此时用 `into_inner()` 拆掉缓冲器、通过 `get_mut()` 直接读底层，或丢弃缓冲器后从同一底层位置新建一个，都可能丢掉已预读但尚未消费的正文。只有不再需要后续字节，或有经实际验证的定位与交接合同，才丢弃该缓冲状态。
+
+从实际文件或流入口验证头部、紧随其后的短正文、跨缓冲区的长正文和合法空正文；逐字节比较输出。另测错误或截断的头部不会替换旧结果。参见 [Rust BufReader](https://doc.rust-lang.org/std/io/struct.BufReader.html) 与 [into_inner](https://doc.rust-lang.org/std/io/struct.BufReader.html#method.into_inner)。
+
 ## 全部字节写入后才能确认输出完整
 
 对实现了 `std::io::Write` 的输出，`write(bytes)` 返回 `Ok(n)` 只证明写了前 `n` 个字节。要求整段输出时直接用 `write_all(bytes)?`；它处理短写并重试被中断的写入，尚有剩余但不能推进时返回错误。不要用 `write(bytes)?` 后丢弃字节数；若协议本来要求单次尝试，则按返回的 `n` 推进，不把短写当成整段完成。
