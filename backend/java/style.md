@@ -101,6 +101,12 @@
 
 先完成并关闭候选文件，再比较两份不同的文件。如果两份内容已经是内存中的 `byte[]`，可直接用 `Arrays.equals`，无需为比较额外写文件。读取失败按合同处理，不报告为「内容相同」，也不把比较当作原子发布。若只需要比较解析后的数据而不关心编码、换行等变化，按解析后的字段比较，不能套用字节相等。用实际导出入口验收完全相同、等长但内容不同、长短不同、空文件和无法读取，核对最终文件内容以及是否触发替换。参见 [Java Files.mismatch](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Files.html#mismatch(java.nio.file.Path,java.nio.file.Path))。
 
+## 按实际时刻比较时使用时间线语义
+
+两条带偏移的时间可以表示同一时刻。Java 中，判断这一点可用 `OffsetDateTime.isEqual`，按时刻去重可用 `toInstant()` 作为键；如果合同还包含设备、站点等身份字段，则把它们一起放进键。不要按 `OffsetDateTime.equals` 或本地钟表时间去重：前者保留偏移差异，后者可能把不同时刻合并。需要输出原始偏移时保留原值，不必把展示字段全部改为 UTC。
+
+仅按实际时刻排序时，用 `OffsetDateTime.timeLineOrder()` 或按 `toInstant()` 比较。`compareTo` 会进一步比较同一时刻的本地时间；合同要求相同时刻保持输入次序时，用稳定的 `List.sort`，把上述比较器用于每条记录的时间字段，不让偏移代替次序。合同明确按本地日期时间或偏移分组时，不套用时刻规则。用实际导入与输出核对同一时刻的不同偏移、同一钟表时间的不同时刻、纳秒差、逆输入与非法日期；确认去重保留合同指定的记录。参见 [Java OffsetDateTime](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/OffsetDateTime.html)。
+
 ## 仅缺键时使用默认值，保留显式 null
 
 在允许 null 值的 `Map` 中，如果合同约定缺键表示继承默认值，显式 null 表示清除，用 `settings.getOrDefault(key, defaultValue)` 读取已经准备好的默认值。直接用 `get(key) == null` 或 `Optional.ofNullable(settings.get(key))` 会把这两种状态合并。需要按需计算默认值时，先用 `containsKey(key)` 分流，不把有副作用的计算直接作为实参；这条做法面向普通读法或受控快照，不代替并发更新的原子操作。
