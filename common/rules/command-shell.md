@@ -97,6 +97,12 @@ done < "$input_file"
 
 验收用真实文件，分别测有无末尾换行、空文件、空白行和含反斜杠的行。参考 [Bash 手册：read](https://www.gnu.org/software/bash/manual/html_node/Bash-Builtins.html#index-read)。
 
+### 文本记录数不总是换行符数
+
+如果允许没有末尾 LF，GNU `wc -l` 不会计入该末条。目标环境已有 GNU awk 时，可用 `count=$(gawk --posix 'END { print NR }' < "$input_file") || exit "$?"` 按默认 LF 记录分隔统计；读成功才使用计数。这里显式设 `--posix`，因为默认 gawk 可能对目录输入只发警告、仍返回成功。其他 awk 需验证同样的末条和错误处理。若要的就是换行符数，仍用 `wc -l`；若合同禁止未终止末条，另外检查文件结尾。此方法不用于带引号换行的 CSV。
+
+用实际文件验收空输入、真实空行、有无末尾 LF、CRLF、中文，以及传入缺失路径和目录；确认失败不覆盖旧计数。参见 [GNU wc](https://www.gnu.org/s/coreutils/manual/coreutils.pdf#page=54)、[GNU awk 记录分隔](https://www.gnu.org/software/gawk/manual/gawk.pdf#page=91) 和 [目录输入](https://www.gnu.org/software/gawk/manual/gawk.pdf#page=121)。
+
 ### 制表符分列时保留空字段
 
 当文件合同规定「每个制表符分隔一列」，且字段不能包含制表符或换行时，不用 `IFS` 设为制表符的 `read` 分列。Shell 会按 IFS 空白的规则处理制表符，可能跳过开头的分隔符或合并相邻分隔符，使后面的字段左移。例如 `x<Tab><Tab>y` 应是三列，中间一列为空。
