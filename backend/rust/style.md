@@ -23,6 +23,12 @@
 
 通过实际消费或导出结果验收相邻重复、隔项重复、唯一项、空输入和首末同键但字段不同；比较完整记录及输出顺序。合同若要求拒绝重复或保留最后一条，不能套用首条优先。参见 [Rust Vec::retain](https://doc.rust-lang.org/std/vec/struct.Vec.html#method.retain)、[dedup_by_key](https://doc.rust-lang.org/std/vec/struct.Vec.html#method.dedup_by_key) 与 [HashSet::insert](https://doc.rust-lang.org/std/collections/struct.HashSet.html#method.insert)。
 
+### 拒绝同键写入时，在修改映射前判断是否已存在
+
+如果同键的新记录应报告冲突并保留原值，用 `map.entry(key)`：`Entry::Vacant(slot)` 才调用 `slot.insert(value)`，`Entry::Occupied(_)` 只报告冲突。不要先执行 `map.insert(key, value)` 再看返回的 `Some(old)`；这时新值已经覆盖原值。只需要采用旧值、不必报告冲突时才考虑 `or_insert`；合同明确以新值覆盖旧值时，可直接用 `insert`。
+
+以实际导入后的结果与冲突回执验收新键、旧值为零、同键同值、同键不同值和重复三次。若合同要求整批成功，在临时状态建立索引，任何冲突都不发布；只允许单项失败时保留该项原值，同时报告成功和冲突项。参见 [Rust HashMap::insert](https://doc.rust-lang.org/std/collections/struct.HashMap.html#method.insert) 和 [Entry](https://doc.rust-lang.org/std/collections/hash_map/enum.Entry.html)。
+
 ## UTF-8 文本按字节截短时先找合法边界
 
 合同允许截短、且上限按 UTF-8 字节计时，返回不超过上限的最长完整字符前缀。先把上限限制到 `text.len()`，再从该位置向前退到 `text.is_char_boundary(end)` 为真；到 0 一定是边界。确认边界后再取 `&text[..end]`。直接按字节切字符串或在字符中间调用 `String::truncate` 会触发 panic；切字节后再用替换字符解码则可能改写正文，并让输出重新超出限制。
