@@ -292,6 +292,8 @@ if (!result.success) {
 
 构造原生表单提交数据或 `new FormData(form)` 时，普通禁用控件不会进入表单数据。业务要求“不能编辑但必须随表单提交”时，支持 `readonly` 的已命名文本控件可以设为只读；下拉框等不支持 `readonly` 的控件，保持显示锁定，并在统一提交入口从表单模型写入约定值。若走原生提交，也可用同一来源维护一个已命名的隐藏字段。单值字段只写一次；不能把隐藏或只读当作服务端校验。
 
+`fieldset disabled` 会禁用它包含的原生控件，但不禁用其第一个直属 `legend` 中的控件（控件仍可能因自身或其他祖先被禁用）。子控件的 `.disabled` 只反映它自身的属性，不能用来判断是否受字段组禁用影响。按原生提交合同收集值时优先直接读 `FormData`；确需单独判断普通原生输入的实际禁用状态时，可用 `element.matches(':disabled')`，不要只查 `element.disabled`。打开、锁定再恢复一个实际表单，核对普通子控件、首个 legend 内的控件，以及自身单独禁用的控件是否正确进入载荷。参见 [HTML 标准：表单控件禁用规则](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#enabling-and-disabling-form-controls:-the-disabled-attribute)。
+
 若异步提交时临时禁用整组输入，在同一个提交入口先同步占用防重入锁，再用当前表单生成本次载荷，最后禁用控件并发送。先禁用再构造 `FormData` 会漏掉原本应提交的字段；不要为了补救而把本来应省略的禁用字段也加入。失败后恢复可编辑状态，重试时重新取值。
 
 用实际提交路径检查发送的键和值：必须提交的锁定字段恰有一份；业务约定省略的禁用字段仍不存在；合法空串和 `0` 不被当成缺省。若提交时会禁用整组，再验证首次载荷完整、等待中不能重复发送、失败后改值重试提交的是新值。参见 [HTML 表单数据构造](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-the-entry-list) 和 [HTML readonly](https://html.spec.whatwg.org/multipage/input.html#the-readonly-attribute)。
