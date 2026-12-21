@@ -25,3 +25,9 @@ Python 用 `finally` 做收尾时，让控制流从清理块正常结束，不�
 在需要发现这些错误的 Python 3.11+ 项目中，可用 `os.walk(root, onerror=raise_scan_error)`，由回调重新抛出收到的 `OSError`；不传回调时，`os.walk()` 默认也会忽略扫描错误。Python 3.12+ 也可用 `Path.walk(on_error=raise_scan_error)`。按合同筛选文件、决定是否跟随符号链接；改用 walk 时也要核对原有的隐藏项与路径匹配语义。遍历成功后再发布；失败时保留旧清单，并报告失败位置和原因。允许尽力扫描的合同应把部分清单标明为不完整。遍历没有报错也不等于获得了目录的固定快照。
 
 走实际输出入口验收空目录、完整目录、根路径不存在及不可读、部分目录已读后发现不可读子目录。失败时确认旧文件不变。参见 [Python os.walk](https://docs.python.org/3.13/library/os.html#os.walk) 和 [Path.glob 的错误处理](https://docs.python.org/3.13/library/pathlib.html#pathlib.Path.glob)。
+
+## 子进程超时的部分输出不当作成功结果
+
+使用 `subprocess.run(..., capture_output=True, encoding="utf-8", timeout=...)` 时，成功结果的输出是文本；`TimeoutExpired.stdout` 和 `.stderr` 若有捕获数据则是字节，也可能为 `None`。不要直接与字符串拼接或交给只收文本的报告代码。捕获超时后先确定失败结果；仅在需要展示诊断时，按子进程约定的编码解码所需的字节。若超时可能截断字符，允许对诊断用 `errors="replace"`，不以替换字符修复待发布的数据。不把超时前的部分输出发布为成品；对外只保留允许披露的诊断。
+
+通过实际子进程验收成功、非零退出、无输出超时和已有部分输出的超时。部分输出应包括多字节字符和截断边界；核对仍报告超时，没有额外类型或编码异常掩盖主因，旧成品保持不变。参见 [Python subprocess.TimeoutExpired](https://docs.python.org/3.13/library/subprocess.html#subprocess.TimeoutExpired)。
