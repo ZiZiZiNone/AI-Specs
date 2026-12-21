@@ -17,6 +17,12 @@
 
 用哈希键去重与直接比较是不同操作；需要按数值去重时先为键定义统一表示，不假定 `HashSet<BigDecimal>` 会按 `compareTo` 合并。走实际对账或读取入口验收相同数值不同小数位、零、负数、恰好不等及大整数；若消费者仍要看到来源文字，确认比较不改写它。参见 [Java BigDecimal.compareTo](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/math/BigDecimal.html#compareTo(java.math.BigDecimal)) 与 [equals](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/math/BigDecimal.html#equals(java.lang.Object))。
 
+### 固定小数位的文本输出不要带指数
+
+如果 CSV 等机器可读文本约定固定小数位且不接收指数，先按合同用 `setScale` 确定小数位和舍入行为，再用 `toPlainString()` 输出。只固定小数位还不够：`toString()` 仍可能把八位小数的零写成 `0E-8`、把 `0.00000001` 写成 `1E-8`。不先调用 `stripTrailingZeros()` 破坏约定的尾随零。允许指数的消费者按自身格式，不强制套用此写法。
+
+按入口合同限制数值范围及输出小数位，不让任意规模的数值展开为无界文本。用实际导出结果核对零、正负微小值、普通值和补零，禁止舍入时还要测额外位非零而被拒绝；要求全部成功才发布时，失败不得覆盖旧结果。参见 [Java BigDecimal.toPlainString](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/math/BigDecimal.html#toPlainString())。
+
 ### 十进制除法的输出小数位不能由输入碰巧决定
 
 如果一个结果在约定阶段须舍入到固定小数位，直接使用 `amount.divide(divisor, scale, roundingMode)`，例如按合同用两位小数和 `HALF_EVEN`。只传 `RoundingMode` 的重载沿用被除数的 `scale()`，因此 `1` 与 `1.00` 除以同一个数可能得到不同结果。只传除数会要求精确商；商是无限循环十进制时会报错，不能当作固定小数位的舍入方法。若合同要求精确值、有效数字或其他阶段才舍入，则按其要求选择，不提前舍入。
