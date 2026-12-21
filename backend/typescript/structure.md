@@ -27,6 +27,12 @@ Node.js 接收 `Uint8Array` 子视图（包括 `Buffer`）并需要保存调用�
 
 通过实际文件出口逐字节验收：声明缺省（允许时）、正确、过小、过大、空批和超过上限；包含真实零字节、空块以及非零起点的视图。合同要求整份有效才发布时，核对声明错误后旧结果不变。参见 [Node.js Buffer.concat](https://nodejs.org/docs/latest-v24.x/api/buffer.html#static-method-bufferconcatlist-totallength)。
 
+### 低层文件读取时区分短读和残缺记录
+
+普通有界文件优先用 `readFile`，大文件优先用合适的流式解析器。需要按位置读取稳定文件中的固定宽度记录、且用 Node.js `FileHandle.read` 时，按返回的 `bytesRead` 推进缓冲区偏移和显式文件位置（或始终用 `position: null` 让同一顺序读取器维护当前位置）。正值可能小于请求长度；继续读满一条才解析。读到 0 时，如果还没开始下一条，就是正常结束；已读到该条的一部分则是截断，不能补零或丢掉。读取异常单独报告，不当成结束。该规则不承诺并发修改文件时可得到一致快照。
+
+从实际文件入口核对空记录区、恰好完整结束、非零起点、真实零字节、数次短读、残缺末条及读取失败；要求整份成功时确认失败不替换旧结果。可以限制适配器每次真正请求的字节数来稳定重现多次短读。参见 [Node.js FileHandle.read](https://nodejs.org/docs/latest-v24.x/api/fs.html#filehandlereadbuffer-offset-length-position) 与 [fs.read 的短读说明](https://nodejs.org/docs/latest-v24.x/api/fs.html#fsreadfd-buffer-offset-length-position-callback)。
+
 ### 低层文件写入时按实际写入字节推进
 
 在 Node.js 中要把一整段数据写入新文件，优先用并等待 `writeFile`；流式生产数据时，用符合本项目生命周期约定的可写流。只有位置或分段控制需要低层 `FileHandle.write` 时，才自己处理返回的 `bytesWritten`。一次调用成功不代表整段完成：尚有数据时按实际写入的量更新缓冲区偏移和文件位置，依次等待后续写入；没有任何进展则失败，不无限重试。显式位置的写法不用于追加模式：在 Linux 上，追加模式可能忽略写入的位置参数。
