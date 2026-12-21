@@ -15,6 +15,14 @@
 
 验收让一个任务可控地保持未完成，确认外层不能提前报告成功；再让一个任务拒绝，核对调用方的失败或部分成功结果。另测空批和正常批。参见 [ECMAScript Array.prototype.forEach](https://tc39.es/ecma262/multipage/indexed-collections.html#sec-array.prototype.foreach)。
 
+## 并发读取等价来源时，先验收再选首个成功
+
+只有多个只读来源能提供同等可接受的结果，且值得并发读取时，才用 `Promise.any` 等首个成功。把解析、数据结构和目标版本等合同校验放进每个读取任务；不合格就拒绝该任务，不把错误值当成功。不要先用 `Promise.any` 选出第一份读完的数据再校验，也不要用 `Promise.race` 代替：它会在第一个读取失败时就拒绝，即使另一个来源随后能交付正确数据。
+
+没有候选来源时按合同返回明确错误；所有候选都失败时，处理 `AggregateError`，在内部保留可诊断的原因，并按对外合同返回失败。不覆盖上一份有效结果。只在选出合格结果后发布一次。胜出不等于其他读取已停止；限制并发和单次读取时限，需要停止剩余工作时使用客户端实际支持的取消机制。若必须按来源优先级取值，或结果之间并不等价，不用完成顺序来决定。
+
+实测先失败或先读完但数据无效、随后另一来源返回合格结果；另测最先合格、所有来源失败和没有候选。检查调用结果和实际发布内容，不能只看 Promise 已结束。参见 [ECMAScript Promise.any](https://tc39.es/ecma262/2025/multipage/control-abstraction-objects.html#sec-promise.any) 和 [Promise.race](https://tc39.es/ecma262/2025/multipage/control-abstraction-objects.html#sec-promise.race)。
+
 ## Node.js 定时器先检查延迟范围
 
 Node.js 的 `setTimeout` 接收毫秒。延迟大于 2,147,483,647、低于 1 或为 `NaN` 时，会按 1 毫秒处理；非整数会被截去小数部分。安排稍后才可执行的任务时，如果合同要求单次定时器使用整数毫秒，就在调用前检查为整数且在 1 到 2,147,483,647 之间。不把不合法的数调小后继续，也不把 Node 警告当作任务已经阻止。
