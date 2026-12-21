@@ -44,6 +44,12 @@ app/
 
 ## 跨语言 JSON 的对象和数值
 
+### 文件合同只接受 UTF-8 时，先固定解码方式
+
+若导入合同只接受无 BOM 的 UTF-8 JSON，通过 `open(path, encoding="utf-8", errors="strict")` 以文本方式打开，再交给 `json.load`。不要把二进制文件直接交给 `json.load`，也不要把原始字节交给 `json.loads` 来验证 UTF-8：这些入口也能识别 UTF-16、UTF-32，且可能接受带 UTF-8 BOM 的输入。合同明确允许 UTF-8 BOM 时可用 `utf-8-sig`，这不等于允许其他编码。
+
+区分解码失败（`UnicodeDecodeError`）和解码后的 JSON 解析失败（`JSONDecodeError`）；禁止用替换字符或猜测编码把不合合同的文件继续导入。通过真实文件入口验收中文及 emoji、UTF-8 BOM（按合同）、UTF-16、UTF-32、坏 UTF-8 和截断 JSON。整批合同要求成功才发布时，确认拒绝输入不会覆盖旧结果。参见 [Python json.load / json.loads](https://docs.python.org/3.13/library/json.html#json.load) 与 [RFC 8259 字符编码](https://www.rfc-editor.org/rfc/rfc8259#section-8.1)。
+
 ### 不发送非有限数值
 
 接口使用标准 JSON 时，Python 标准库输出用 `json.dumps(..., allow_nan=False)`，让 `NaN` 和正负无穷报错，而不是输出其他语言的标准解析器可能拒绝的记号。若业务允许缺测，只有接口约定明确时才将该状态编码为 `null`；不要悄悄改成 0 或抹掉异常。
