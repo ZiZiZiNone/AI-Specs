@@ -304,6 +304,12 @@ if (!result.success) {
 
 从真实提交入口验收无选、一选、多选，检查载荷保留约定的顺序与重复值，并确认未选和禁用控件没有被误加入。参见 [WHATWG FormData.getAll](https://xhr.spec.whatwg.org/#dom-formdata-getall)。
 
+### 从数据模型构造 FormData 时逐字段编码
+
+程序调用 `append` 或 `set` 时，`FormData` 会把非文件值转换成字符串；直接传 `undefined` 或 `null` 不会省略字段，而会写入字符串 `"undefined"` 或 `"null"`。不要把普通对象的每个值原样传进去。按 multipart 接口合同逐字段构造：缺值应省略就不调用；文本空串、数字零或布尔假若是合法输入，用约定的字符串表示发送，不用真值过滤；多值字段逐项添加，不把数组整体转成逗号文本。
+
+如果更新必须区分「不修改」和「清空」，使用接口已定义的明确表示，例如清除标志；没有约定时不自行把 `null` 编成普通文本。重复字段的空列表也不会自动带上一个清除指令。用实际接收入口分别核对缺键、显式清空、字面 `"null"`、空串、`0`、`false` 和重复字段，检查收到的键值而非只看提交成功。参见 [WHATWG FormData.append](https://xhr.spec.whatwg.org/#dom-formdata-append) 与 [Web IDL 的 USVString 转换](https://webidl.spec.whatwg.org/#es-USVString)。
+
 ### Fetch 发送原生 FormData 时让运行时填写分隔参数
 
 用 Fetch 发送原生 `FormData` 到约定接收 multipart 的接口时，把它直接作为 `body`，不要手填 `Content-Type`。运行时会生成与正文一致的 `multipart/form-data; boundary=…`；手填不带 boundary 的同名头、猜一个 boundary，或沿用封装默认的 `application/json`，都会让接收方无法按实际格式解析。若请求封装默认添加这个头，只对这次原生 FormData 请求移除它，保留其他必要请求头；不要关闭服务端检查。只有调用方自行序列化 multipart 正文时，才同时声明与实际序列化一致的分隔参数。
