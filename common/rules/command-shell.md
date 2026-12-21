@@ -181,6 +181,12 @@ Bash 或 POSIX Shell 写命令包装器、需要把调用方参数原样传给�
 
 如果数据已经是合法的 Shell 文本变量，且输出契约要求按原样打印该值后附加一个换行，用 `printf '%s\n' "$value"`；不附加换行时用 `printf '%s' "$value"`。不要用 `echo "$value"`：加引号只保护参数边界，不能阻止 `echo` 把 `-n` 当成选项，或在某些 Shell 中解释反斜杠。让格式串保持常量，把值作为参数，不要把值本身作为格式。通过实际脚本输出核对空值、以连字符开头、百分号、反斜杠和含换行文本。参见 [GNU Coreutils echo：变量内容的可移植输出](https://www.gnu.org/software/coreutils/manual/html_node/echo-invocation.html)。
 
+## GNU sort 的并列键需要按合同处理
+
+如果文件按某个键排序且合同要求同键保留输入顺序，已确认使用 GNU `sort` 时加 `-s`（`--stable`），并明确键的范围。例如第一列是整数的 TSV：`LC_ALL=C sort -s -t "$tab" -k1,1n "$input"`，其中 `tab` 是一个制表符。只写键不够：键相同后，GNU sort 默认还会比较整行，悄悄改掉同键记录的顺序。不要用 `-u` 代替稳定排序，它会去重。
+
+如果合同要求独立于输入顺序，则用明确且足以判定先后的业务次键，而不是依赖整行比较。跨实现运行时先核对稳定排序选项；不支持时可为每行加明确的原序号作为最后排序键，再去掉序号。此例只适用于能按物理行和制表符分割的数据，不用它解析带引号或内嵌换行的记录。用实际输出核对反字典序的同键行、重复行、不同数字键、空文件和单行。参见 [GNU sort 手册](https://www.gnu.org/software/coreutils/manual/html_node/sort-invocation.html)。
+
 ## 发布文件
 
 如果读取者不能看到半成品，先把结果写到目标所在文件系统的临时文件。确认所有步骤成功、文件内容和权限符合要求后，再用原子重命名替换目标。不支持原子替换时报告失败，不回退为复制覆盖。使用支持相应选项的 GNU `mv` 时，可用 `mv --no-copy -T -- "$temp" "$target"` 拒绝复制回退并把目标当作文件路径。[GNU mv 手册](https://www.gnu.org/software/coreutils/manual/html_node/mv-invocation.html)
