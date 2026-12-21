@@ -34,6 +34,12 @@
 
 验收用真实输出比较值、类型和顺序，包含数字与数字字符串、零、允许的空串、原列表的重复项、删空和无匹配。若结果合同是 JSON 列表，按已定义的列表边界连续重编号，不把它当作需保留键的映射。参见 [PHP array_diff 的比较规则](https://www.php.net/manual/en/function.array-diff.php) 与 [in_array 的严格模式](https://www.php.net/manual/en/function.in-array.php)。
 
+### 文本编号按字节排序时用字符串比较
+
+若编号必须保留原文，且导出合同明确按文本字节顺序排序，先验证编号是字符串，再在行比较器里用 `strcmp($a['code'], $b['code'])`。不要用 `$a['code'] <=> $b['code']`：两项都是数字字符串时会按数值比较，例如 `"2"` 会排在 `"10"` 前，`"08"` 和 `"8"` 还会被判等。只使用 `strcmp` 返回值的正负和零，不依赖具体数值。真正要求数值大小或按语言习惯排序时，改用相应的数值或本地化比较。
+
+从实际导出入口比较完整记录顺序，覆盖 `"0"`、前导零、大小不同的数字文本、相等编号与空列表。相等时，若需保留输入顺序，PHP 8 及以上的 `usort` 可保序；若跨次导出也要顺序一致且输入顺序不固定，则按合同补唯一的次级排序键。参见 [PHP 比较运算符](https://www.php.net/manual/en/language.operators.comparison.php)、[strcmp](https://www.php.net/manual/en/function.strcmp.php) 与 [usort](https://www.php.net/manual/en/function.usort.php)。
+
 ### 查找子串要区分开头位置与未找到
 
 在 PHP 8 及以上，只需要判断是否包含区分大小写的固定子串时，用 `str_contains($text, $needle)`。需要位置时用 `strpos($text, $needle)` 并以 `$offset === false` 判断未找到。返回 `0` 表示从开头匹配，不能用 `if (!$offset)` 判未找到。位置是字节偏移；如果消费者需要字符位置，先确定编码并使用相应的多字节 API，不把字节下标交给字符索引。
