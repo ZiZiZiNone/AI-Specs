@@ -122,6 +122,12 @@ END
 
 先汇总再连接时，按是否找到汇总行判断无明细，不按总和是否是 `NULL` 判断。直接对 `SUM` 补零会把全未知和无明细混在一起；普通 `SUM` 也会跳过部分未知值。若合同只统计已知金额，可有意保留部分和，但应与完整合计区分。验收从实际查询核对无明细、全未知、部分未知、真实零（含正负抵消）及非零。参见 [PostgreSQL 聚合函数](https://www.postgresql.org/docs/17/functions-aggregate.html) 与 [SQLite 聚合函数](https://www.sqlite.org/lang_aggfunc.html)。
 
+### 分组表达式的别名不要与来源列重名
+
+如果报表把记录按计算后的分类分组，而来源表已经有同名列，不在同一层写 `SELECT CASE … END AS stage … GROUP BY stage`。这里看似在按计算值分组，但名称可能解析成来源的 `stage`。例如 PostgreSQL 在此类歧义中优先用输入列；按错列后，有的引擎会拒绝未分组的表达式，有的会返回看似正常的错误汇总。
+
+把表达式明确写在分组里，或先在子查询中命名为无冲突的 `report_bucket`，外层用限定名 `GROUP BY tagged.report_bucket`，只在最终输出时改成展示需要的 `stage`。用目标库实测来源同值但计算分类不同、来源不同但属于同一分类、零和空值、空输入及反向插入；核对每组及行数，不能只对总计。参见 [PostgreSQL GROUP BY 名称解析](https://www.postgresql.org/docs/17/sql-select.html#SQL-GROUPBY) 与 [SQLite SELECT](https://www.sqlite.org/lang_select.html#bareagg)。
+
 ## 统计满足条件的行，而不是统计条件表达式有值的行
 
 当同一报表要分开统计不同状态，且保留原分组时，在支持 `FILTER` 的 PostgreSQL 和 SQLite 中，优先写 `COUNT(*) FILTER (WHERE state = 'shipped')`。不支持该语法的目标版本可用 `COUNT(CASE WHEN state = 'shipped' THEN 1 END)`。不要给这个 `CASE` 加 `ELSE 0`：`COUNT` 统计非空值，0 也会被计入。如果计的是符合条件且某字段不为空的行，才有意改用 `COUNT(column)`。
