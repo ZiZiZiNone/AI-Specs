@@ -66,3 +66,9 @@ Node.js 导入 UTF-8 文件或字节流且合同禁止损坏内容时，用同�
 接口用 `null` 表示缺测、其余值必须是有限数字时，在构造响应或导出之前分别处理两种情况：只有明确缺测才填 `null`；已有计算结果用 `Number.isFinite(result)` 校验，失败按合同报错。仅检查输入不够，例如两个有限数字相除也可能得到无穷。默认 `JSON.stringify` 会把 `NaN` 和正负无穷写成 `null`，不能用序列化是否成功代替业务检查。不要全局替换所有 `null` 或悄悄改成 0。
 
 从实际响应或文件入口检查合法零、真缺测、除零、无效比值、超范围结果和正常小数。整批必须成功才发布时，有一个非有限结果就不覆盖旧数据。参见 [ECMAScript JSON 数值序列化](https://tc39.es/ecma262/multipage/structured-data.html#sec-serializejsonproperty) 和 [Number.isFinite](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-number.isfinite)。
+
+### JSON 时间点同样不把无效日期写成 null
+
+若合同只允许已知缺测为 `null`，其余字段要求 ISO UTC 时间点，在构造 DTO 时显式保留真正的 `null`，对内部 `Date` 用 `Number.isFinite(value.getTime())` 确认是有效时间，再用 `value.toISOString()` 写出文本。无效 `Date` 应按合同返回错误，不交给 `JSON.stringify` 隐式处理：`Date.prototype.toJSON()` 会把无效时间写成 `null`。这不代替入口对原始日期文本的格式与日历校验，不把纯日历日期改成时间点。
+
+从实际输出核对有效时间、Unix 纪元零毫秒及真正缺测；用越界或其他路径产生无效 `Date`，确认不会写出 `null` 掩盖错误，且整批发布时旧结果仍在。参见 [ECMAScript Date.prototype.toJSON](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-date.prototype.tojson)。
