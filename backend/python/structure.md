@@ -12,6 +12,12 @@ app/
 ```
 - 依赖方向严格单向：`api → service → repository.Protocol ← concrete_repo`；禁止在模块顶层创建全局数据库连接并在 import 时产生副作用。
 
+## 必需配置文件打开失败不能按缺省值继续
+
+用 `ConfigParser` 叠加 INI 配置时，把必需层和可选层分开。必需层使用带明确编码的 `with path.open(...)` 和 `parser.read_file(handle)`；打不开或解析失败就中止。不能把必需层放入 `parser.read([base, override])` 后不检查：`read()` 会跳过它打不开的文件，且即使没有一份成功打开也可能返回空列表。在合同确实允许跳过任何打不开的可选层时，才对那些层用 `read()`。
+
+若可选层只允许文件不存在，显式打开并只在该打开操作上捕获 `FileNotFoundError`；打开了目录、权限不足或语法错误都要报告。加载和业务检查全部通过后才发布新配置，不把刚读到一半的对象交给消费者。从实际入口验收必需层丢失、可选层缺失和不可读、错误语法、有效覆盖，以及失败时上一份配置仍有效。参见 [Python ConfigParser.read](https://docs.python.org/3.13/library/configparser.html#configparser.ConfigParser.read) 与 [read_file](https://docs.python.org/3.13/library/configparser.html#configparser.ConfigParser.read_file)。
+
 ## CSV 文件读写边界
 
 任务要导入或导出 CSV 时，在文件读写层用标准库 `csv.reader` / `csv.writer`；按字段名读写可用 `DictReader` / `DictWriter`。不要用 `split(",")` 分列，也不要先用不保留行尾的 `splitlines()` 切文本。一个带引号的字段可以包含逗号、双引号或换行，物理行不一定是一条记录。
