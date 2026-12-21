@@ -11,6 +11,12 @@
 - 判断金额数值是否相等用 `a.compareTo(b) == 0`。只有小数位数也属于契约时才用 `equals`；例如 `1.2` 与 `1.20` 数值相等，但 `equals` 和默认哈希键会区分。若业务要求把等值金额作为同一个哈希键，固定小数位时先按合同标准化；允许不定小数位且格式不参与身份时，可用 `stripTrailingZeros()` 生成键，不用舍入合并不同的数。它可能产生负的 scale（如 `600.0` 转成 `6E2`），不要拿内部键替换合同规定的展示格式或原始文本。通过真实汇总核对不同小数位的同值、零、负值及不等值，并检查输出格式没有被键的表示改变。
 - 输入只允许固定小数位且不准舍入时，用 `setScale(scale, RoundingMode.UNNECESSARY)` 核对数值是否能精确表示。它允许去掉多余的零；如果接口也限制原始文字有几位小数，还要单独校验文字。业务确实允许舍入时，在约定的计算步骤显式指定规则，验收恰好一半的值和输出小数位。见 [Java BigDecimal](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/math/BigDecimal.html)。
 
+### 判断十进制数值相等时不比较小数位表示
+
+如果合同只关心数值是否相等，用 `a.compareTo(b) == 0` 比较两个非空 `BigDecimal`。例如 `2.0` 与 `2.00` 数值相同，但 `equals` 还检查小数位表示，会判不等。缺值先按合同处理；要求表示也相等时仍可用 `equals`，若要求原始文字完全一致则直接比较经校验的原文。不要先转成 `double` 再判断，以免不同的精确值变成同一个近似值。
+
+用哈希键去重与直接比较是不同操作；需要按数值去重时先为键定义统一表示，不假定 `HashSet<BigDecimal>` 会按 `compareTo` 合并。走实际对账或读取入口验收相同数值不同小数位、零、负数、恰好不等及大整数；若消费者仍要看到来源文字，确认比较不改写它。参见 [Java BigDecimal.compareTo](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/math/BigDecimal.html#compareTo(java.math.BigDecimal)) 与 [equals](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/math/BigDecimal.html#equals(java.lang.Object))。
+
 ### 十进制除法的输出小数位不能由输入碰巧决定
 
 如果一个结果在约定阶段须舍入到固定小数位，直接使用 `amount.divide(divisor, scale, roundingMode)`，例如按合同用两位小数和 `HALF_EVEN`。只传 `RoundingMode` 的重载沿用被除数的 `scale()`，因此 `1` 与 `1.00` 除以同一个数可能得到不同结果。只传除数会要求精确商；商是无限循环十进制时会报错，不能当作固定小数位的舍入方法。若合同要求精确值、有效数字或其他阶段才舍入，则按其要求选择，不提前舍入。
