@@ -304,6 +304,12 @@ if (!result.success) {
 
 从真实提交入口验收无选、一选、多选，检查载荷保留约定的顺序与重复值，并确认未选和禁用控件没有被误加入。参见 [WHATWG FormData.getAll](https://xhr.spec.whatwg.org/#dom-formdata-getall)。
 
+### Fetch 发送原生 FormData 时让运行时填写分隔参数
+
+用 Fetch 发送原生 `FormData` 到约定接收 multipart 的接口时，把它直接作为 `body`，不要手填 `Content-Type`。运行时会生成与正文一致的 `multipart/form-data; boundary=…`；手填不带 boundary 的同名头、猜一个 boundary，或沿用封装默认的 `application/json`，都会让接收方无法按实际格式解析。若请求封装默认添加这个头，只对这次原生 FormData 请求移除它，保留其他必要请求头；不要关闭服务端检查。只有调用方自行序列化 multipart 正文时，才同时声明与实际序列化一致的分隔参数。
+
+从真实接收入口确认能解析正文，而不是只观察发起请求。覆盖文本、重复字段、带名称与原始字节的文件、允许的空值，以及调用端仍写死头部的失败对照；核对失败不替换原数据。参见 [Fetch 标准：提取请求正文](https://fetch.spec.whatwg.org/#concept-bodyinit-extract)。
+
 ### 单选下拉区分没选中和选中了空字符串
 
 当单选下拉允许一项的值为 `""`，且业务区分「没有选中」与「选择了空值项」时，不能只判断 `select.value === ""`：两种状态都会返回空字符串。例如列表刷新后给控件恢复一个已下架选项的值，可能没有任何选项被选中，并不代表用户选了空值项。判断界面状态时用 `select.selectedIndex === -1` 识别无选中项；以原生表单载荷为准时，为该控件保留唯一名称，并从 `new FormData(form).get(name)` 区分未进入载荷的 `null` 与已选空值的 `""`。前者不应替换成后者，按合同省略或提示重选。
