@@ -203,6 +203,12 @@ Bash 或 POSIX Shell 写命令包装器、需要把调用方参数原样传给�
 
 用实际两份文件验收有差异、无差异、空清单、重复行、两份顺序同样错误、单份顺序错误和输入无法读取，核对输出与退出状态。参见 [GNU Coreutils 手册：comm](https://www.gnu.org/s/coreutils/manual/coreutils.pdf#page=75)。
 
+## 文件不同不等于比较失败
+
+脚本用 GNU `cmp` 比较两份文件的原始字节时，用 `if cmp -- "$left" "$right" >/dev/null; then …; else rc=$?; …; fi`，在失败分支的第一句保存退出值。0 是相同，1 是发现差异，2 是比较遇到问题（例如打不开）；其他异常退出也按失败处理。不要把所有非零归为「内容不同」，也不要只靠 `set -e`，因为不相同是正常分支。只重定向标准输出可保留标准错误供诊断。不把退出 1 当作所有内容都已读完的证明。
+
+用实际文件验收相同、不同、空文件、含零字节、任一文件不存在及带空格或换行的路径；比较失败不能覆盖上一份已发布的结论。若业务允许首次运行没有基线，显式区分该业务状态，不借用所有比较失败作为首次运行。参见 [GNU Diffutils：cmp 退出状态](https://www.gnu.org/s/diffutils/manual/diffutils.pdf#page=65)。
+
 ## 发布文件
 
 如果读取者不能看到半成品，先把结果写到目标所在文件系统的临时文件。确认所有步骤成功、文件内容和权限符合要求后，再用原子重命名替换目标。不支持原子替换时报告失败，不回退为复制覆盖。使用支持相应选项的 GNU `mv` 时，可用 `mv --no-copy -T -- "$temp" "$target"` 拒绝复制回退并把目标当作文件路径。[GNU mv 手册](https://www.gnu.org/software/coreutils/manual/html_node/mv-invocation.html)
