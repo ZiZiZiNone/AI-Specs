@@ -50,6 +50,12 @@
 
 从实际导出入口比较字面结果，覆盖重复标记、无匹配、合同允许的空值、替换值含另一个标记；若允许标记重叠，再测长短键。参见 [PHP strtr](https://www.php.net/manual/en/function.strtr.php) 和 [str_replace](https://www.php.net/manual/en/function.str-replace.php)。
 
+### 匹配由正则决定时，原样替换用回调
+
+固定占位符仍按上一节处理。匹配位置确实需要正则，而替换文本只能按原样插入时，用 `preg_replace_callback($pattern, static fn (): string => $text, $subject)`。不要把这段文本直接传给 `preg_replace` 的替换参数：例如 `$1`、`${1}` 或 `\1` 会被当成分组引用。只有替换合同明确使用分组引用时，才传入固定的替换模板。
+
+返回值严格等于 `null` 才按正则错误处理；空字符串和无匹配时返回原文不是错误。整份必须成功时，失败不能覆盖旧文件。走实际导出验收字面的分组标记、重复命中、无匹配、合法空结果、用 `u` 模式处理损坏 UTF-8 的失败；按原样比对输出。参见 [PHP preg_replace_callback](https://www.php.net/manual/en/function.preg-replace-callback.php) 和 [preg_replace](https://www.php.net/manual/en/function.preg-replace.php)。
+
 ## 记录字段与函数参数要显式对应
 
 PHP 8.0 及以上把字符串键的解包参数当作命名参数，例如 `render(...$fields)` 不会忽略记录里的元数据键；不对应的名字会报错。`call_user_func_array` 也按字符串键提供命名参数。若输入是导入记录或配置，而不是为这个函数准备的参数表，先按数据合同验证，再在调用处按字段显式传参。例如字段提供时调用 `render(start: $row['start'], end: $row['end'])`；若合同允许省略 end 并沿用函数默认值，省略时调用 `render(start: $row['start'])`。
