@@ -101,3 +101,9 @@ const observedSeconds = rawSeconds.filter(isPresent);
 同一导出若允许数字编号 `0` 和文本编号 `"0"` 表示不同分组，先按合同验证键，再用 `Map` 分组。在目标运行时及 TypeScript 类型库均支持时，可用 `Map.groupBy(rows, row => row.key)`；不支持时用标准 `Map` 循环，按首次遇见的键建组，不需添加依赖。不要用 `Object.groupBy` 或普通对象键替代：数字键会转成字符串，并可能与同形文本合并。只有合同明确把编号统一成字符串时，才先规范化再分组。
 
 合同要求按首次出现顺序且保留键类型时，导出为带 `key` 字段的组数组，不转成 JSON 对象。用实际导出核对数字零和文本零、交错的同组记录、数字外形的文本键、空输入和不合法编号；核对每组键类型、组顺序和组内记录。参见 [ECMAScript Object.groupBy](https://tc39.es/ecma262/multipage/fundamental-objects.html#sec-object.groupby) 和 [Map.groupBy](https://tc39.es/ecma262/multipage/keyed-collections.html#sec-map.groupby)。
+
+### 取交集时按指定列表保留顺序
+
+需要从一个有序列表筛出另一集合也包含的编号时，显式遍历约定的列表，用另一个集合的 `has` 做判断。例如同一个编号只输出一次且按左侧首次出现顺序时，可写 `[...new Set(left)].filter(id => allowed.has(id))`。合同允许重复时直接过滤原数组，不用 `Set` 改变重复次数。
+
+`leftSet.intersection(rightSet)` 能算集合交集，但结果采用较小集合的遍历顺序；大小相等时采用接收者顺序。例如左侧 `b,a,c`，右侧 `a,b`，结果是 `a,b`。只关心成员、目标环境支持时仍可以用它。验收比较实际导出的完整数组，覆盖右侧比左侧小且同项反序、右侧变大而匹配项没变、等长、重复、空输入及无匹配。参见 [ECMAScript Set.prototype.intersection](https://tc39.es/ecma262/multipage/keyed-collections.html#sec-set.prototype.intersection)。
