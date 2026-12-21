@@ -85,9 +85,9 @@
 
 金额或费率由十进制文本提供且需精确处理时，先按字段合同校验格式、范围与小数位，再用 `Decimal(text)`。不要先转 `float` 再构造：`Decimal(float(text))` 保留的是二进制浮点数的实际值，而不是原始十进制值；`Decimal(str(float_value))` 也不能恢复已丢失的原文精度。若接口已经提供最小货币单位整数，直接按整数合同处理，不额外往返转换。
 
-只在合同规定的计算阶段舍入。例如合同要求四舍五入到分时，用 `amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)`；其他规则应选择对应舍入方式。按业务上界设置足够的运算精度，不能让中间运算先无意舍入。如果合同要求拒绝多余小数位，就直接校验拒绝，而不是自动舍入。
+只在合同规定的计算阶段舍入。如果合同要求拒绝多余小数位，就直接校验拒绝，而不是自动舍入。可被其他模块调用、且不应受调用方精度、舍入或异常设置影响的逻辑，用此操作专用的 `Context`，不修改调用方的当前上下文。例如输入至多三位整数、输出保留两位小数、允许舍入进位到 `1000.00` 时，可用 `Context(prec=6, rounding=ROUND_HALF_UP, traps=[InvalidOperation])`，再调用 `amount.quantize(Decimal("0.01"), context=ctx)`。这里允许有效输入丢掉多余小数位，不将 `Inexact` 设为异常；超出输出精度则报错，而不是写入 `NaN`。例中的六位不是通用精度。需要先做加减乘除时，也要为中间运算明确上下文，并按中间结果上界设置精度。
 
-从导入到结算或导出验证正负临界值、零、金额上界和不合法输入，直接比较最终金额。需要精确到分但接收更细精度时，至少验证一个二进制近似会改变舍入结果的中点，如 `2.675`。参见 [Python Decimal 构造](https://docs.python.org/3.13/library/decimal.html#decimal.Decimal) 与 [quantize](https://docs.python.org/3.13/library/decimal.html#decimal.Decimal.quantize)。
+从导入到结算或导出验证正负临界值、零、金额上界和不合法输入，直接比较最终金额。需要精确到分但接收更细精度时，至少验证一个二进制近似会改变舍入结果的中点，如 `2.675`。验收还要由不同精度和异常设置的调用方分别执行，覆盖进位增加整数位、无效输入不替换旧结果，确认调用方上下文不被业务操作改写。参见 [Python Decimal 构造](https://docs.python.org/3.13/library/decimal.html#decimal.Decimal) 、[quantize](https://docs.python.org/3.13/library/decimal.html#decimal.Decimal.quantize) 与 [Context](https://docs.python.org/3.13/library/decimal.html#decimal.Context)。
 
 ## 日期必须是固定格式时校验原文
 
