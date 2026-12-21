@@ -9,6 +9,12 @@
 - 用 `p-limit` 时先查项目锁定版本。例如 7.3.3 可用 `rejectOnClear: true`，让 `clearQueue()` 拒绝未开始任务的 Promise；默认行为可能使它们一直待定。清队列不会停止已开始的任务。没有该选项时，用现有支持取消的有界队列，或让待执行回调在开始前检查取消并正常拒绝，不把仍有人等待的任务直接从队列丢掉。见 [p-limit 队列说明](https://github.com/sindresorhus/p-limit/tree/v7.3.3#limitclearqueue)。
 - 多实例写库遵循 `backend/patterns/concurrency-locking.md`，不以进程内队列替代数据库并发控制。
 
+### 调用方取消与本地时限都要传给底层
+
+当读取既要响应调用方取消，也要遵守本次时限，在支持该 API 的 Node.js 版本（例如 18.17+、20.3+ 对应版本线）用 `AbortSignal.any([callerSignal, deadlineSignal])`，把合成信号交给明确支持它的 I/O。不用其中一个覆盖另一个，也不只用超时 Promise 让调用方先返回。需要创建本地时限时，可用校验过的剩余毫秒调用 `AbortSignal.timeout(ms)`。保留父任务已有的截止信号，不因重试重新获得一整段预算。
+
+采用合成信号的 `reason` 区分首次触发的取消或超时；若组合时已有多个取消的输入，按列表中第一个已取消信号取原因，不猜哪一项最早发生。其他 I/O 错误仍按原合同处理。测试实际入口：已有取消、取消与时限各自触发、两者都触发、正常完成、真实读取失败；确认失败没有发布候选结果。底层接受信号不代表已经发出的系统调用可被撤回。参见 [Node.js AbortSignal.any](https://nodejs.org/api/globals.html#static-method-abortsignalanysignals) 与 [fsPromises.readFile](https://nodejs.org/api/fs.html#fspromisesreadfilepath-options)。
+
 ## 等待批处理，不等待 forEach 的返回值
 
 数组 `forEach` 不收集回调的返回值，也不等待异步回调；即使写成 `await items.forEach(async item => ...)`，也不能据此报告批处理完成。任务要按序或共享状态时，用 `for...of` 逐项等待；任务独立且数量已满足并发上限时，可对 `map` 返回的 Promise 使用 `Promise.all`。需要收齐所有成功与失败再汇总时，使用有界执行配合 `Promise.allSettled` 等等待方式，并检查每个结果。已有任务不会因其中一个失败自动停止；需要全部写入成功或回滚时另定事务或补偿。
