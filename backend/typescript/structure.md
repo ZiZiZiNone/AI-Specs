@@ -17,9 +17,9 @@
 
 ## 导出字节视图时保留边界与内容
 
-Node.js 接收 `Uint8Array` 子视图（包括 `Buffer`）并需要保存调用时的字节时，用 `Buffer.from(view)` 复制该视图，且在排队或首次让出执行权前复制。`Buffer.from(view.buffer)` 读取整个底层数组，不能代表截取后的字节范围。只在明确需要共享内存、并且消费者读取前生产者保证不修改时，才用 `Buffer.from(view.buffer, view.byteOffset, view.byteLength)`；它保留范围但不会复制。
+Node.js 接收 `Uint8Array` 子视图（包括 `Buffer`）并需要保存调用时的字节时，用 `Buffer.from(view)` 复制该视图，且在排队或首次让出执行权前复制。`Buffer.from(view.buffer)` 读取整个底层数组，不能代表截取后的字节范围。只在消费者读完前能保证源字节不变、且明确要共享内存时，才保留视图。用 `Buffer.from(view.buffer, view.byteOffset, view.byteLength)`、`buf.subarray(start, end)` 或 `buf.slice(start, end)` 都不会复制；不能把普通 `Uint8Array.slice()` 的复制语义套到实际对象是 `Buffer` 的调用上。
 
-以上复制方式针对每元素一字节的视图，不把其他 TypedArray 的元素转换当成原始字节复制。通过实际文件输出核对非零起点、完整视图、空视图和排队后复用原缓冲区；比对输出的字节和长度，不只查写入成功。参见 [Node.js Buffer.from(ArrayBuffer)](https://nodejs.org/docs/latest-v24.x/api/buffer.html#static-method-bufferfromarraybuffer-byteoffset-length) 与 [Buffer.from(Buffer)](https://nodejs.org/docs/latest-v24.x/api/buffer.html#static-method-bufferfrombuffer)。
+以上复制方式针对每元素一字节的视图，不把其他 TypedArray 的元素转换当成原始字节复制。通过实际文件输出核对非零起点、完整视图、空视图和排队后复用原缓冲区；比对输出的字节和长度，不只查写入成功。参见 [Node.js Buffer.from(ArrayBuffer)](https://nodejs.org/docs/latest-v24.x/api/buffer.html#static-method-bufferfromarraybuffer-byteoffset-length) 、[Buffer.from(Buffer)](https://nodejs.org/docs/latest-v24.x/api/buffer.html#static-method-bufferfrombuffer) 与 [Buffer 和 TypedArray 的差异](https://nodejs.org/docs/latest-v24.x/api/buffer.html#buffers-and-typedarrays)。
 
 ### 拼接字节时不要把声明长度当作校验
 
