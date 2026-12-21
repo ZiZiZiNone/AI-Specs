@@ -21,6 +21,12 @@ if err == nil {
 } else { return err }
 ```
 
+## 切片只读共享与独立副本分开
+
+在 Go 中，从原切片取一段只是得到共享底层数组的视图。对视图内已有元素赋值会改动原数据；视图还有容量时，`append` 也可能覆盖原切片在该段后面的元素。需要独立编辑或提交时的快照，在读取原数据稳定时用 `slices.Clone(part)`（Go 1.21+）复制这段。它是浅复制；元素还含指针、切片、映射或其他可变数据时，只复制合同要求独立的内容。
+
+如果只想防止追加写入视图后面的原元素，且允许双方继续共享已有元素，可用 `part[:len(part):len(part)]` 或 `slices.Clip(part)` 限制容量。这不是副本，也不为并发访问提供保护。通过实际输出同时核对编辑或追加后的结果和原列表；覆盖有剩余容量、无剩余容量、空视图及已有元素更新。参见 [Go append](https://go.dev/ref/spec#Appending_and_copying_slices)、[slices.Clone](https://pkg.go.dev/slices#Clone) 与 [slices.Clip](https://pkg.go.dev/slices#Clip)。
+
 ## 固定格式的时间文本需要核对原文
 
 如果接口只接受一种时间拼写，例如固定为 `YYYY-MM-DDTHH:MM:SSZ`、UTC 且无小数秒，使用相应布局解析后，再用同一布局格式化并要求与原文完全一致。例如用 `layout := "2006-01-02T15:04:05Z"` 调用 `time.Parse(layout, text)`，解析无错后检查 `parsed.Format(layout) == text`。单用解析成功不等于格式合规：即使布局没写小数秒，Go 也能解析秒后的小数点或逗号加数字；只发布格式化结果会悄悄丢掉收到的小数。这里的字面 `Z` 只接受 UTC 拼写，不是用来接收任意偏移的布局。
