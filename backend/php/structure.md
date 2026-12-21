@@ -55,6 +55,13 @@ PHP 导出包含编号、邮编或目录标签的 JSON 时，按接口合同给�
 
 映射合并的测试应按原键读取实际输出：覆盖不连续整数键、同键替换、只存在于一侧的键和空输入。若合同允许 `null`，还要区分键仍存在且值为 `null` 与键不存在。参见 [array_replace](https://www.php.net/manual/en/function.array-replace.php) 和 [array_merge](https://www.php.net/manual/en/function.array-merge.php)。
 
+### 局部更新映射时按字段决定是否替换列表
+
+合同约定「对象只更新给出的字段，列表字段一旦给出就整组替换」时，先校验已知字段和类型，再显式组装新值。例如只给出设置的一项就保留同组其他设置；给出列表就直接赋整个列表，`[]` 明确清空，缺字段才沿用旧值。允许传 `null` 清除字段时，用 `array_key_exists` 或 `property_exists` 区分它与省略。JSON 对象和列表的形状有业务区别时，可先按对象模式解码并验证，不等转成 PHP 关联数组后才猜测空容器类型。
+
+不要用一次 `array_replace_recursive` 代替上述合同：它会递归按下标替换列表，较短的新列表可能留下旧尾部，空列表也可能没清掉。直接对整个对象浅覆盖又可能丢掉未提交的子字段。合同确实要按位置局部更新列表时，才按位置处理并验明下标。用实际写入入口核对省略列表、缩短及清空、只改一个子字段、显式 `null`、合法 `false` 和错误形状；失败须保留旧结果。参见 [PHP array_replace_recursive](https://www.php.net/manual/en/function.array-replace-recursive.php) 与 [PHP json_decode](https://www.php.net/manual/en/function.json-decode.php)。
+
+
 验收读取实际 JSON，区分数组和对象。在 PHP 测试中可用 `json_decode($body, false, 512, JSON_THROW_ON_ERROR)` 检查类型；关联数组模式会把对象也解成 PHP 数组。列表至少测“筛掉中间元素、保留合法零值或布尔值、空列表”；映射至少测“保留键、连续数字键、空对象”。见 PHP 手册的 [array_filter](https://www.php.net/manual/en/function.array-filter.php) 、[json_encode](https://www.php.net/manual/en/function.json-encode.php) 和 [json_decode](https://www.php.net/manual/en/function.json-decode.php)。
 
 ### 并列列表按位置配对前先核对形状和长度
