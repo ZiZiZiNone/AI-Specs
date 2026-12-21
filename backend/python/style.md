@@ -107,6 +107,12 @@
 
 从实际保存或导入入口验收合法闰日、无效日历日、紧凑日期、ISO 周日期和带时刻的文本；拒绝时不得把输入悄悄改成另一种表示后写入。参见 [Python date.fromisoformat](https://docs.python.org/3.13/library/datetime.html#datetime.date.fromisoformat) 与 [date.isoformat](https://docs.python.org/3.13/library/datetime.html#datetime.date.isoformat)。
 
+### 导出固定四位年份的日期用 date.isoformat
+
+固定格式的机器接口或文件需要写出 `YYYY-MM-DD` 时，对已经校验的日历日期调用 `date.isoformat()`。不要用 `strftime("%Y-%m-%d")` 保证年份宽度：格式化依赖系统 C 库，某些环境会把 `0001-01-01` 写成 `1-01-01`。仅用于人阅读的本地化日期仍按展示合同格式化；含时间或偏移的字段另按其合同处理，不在此处截断。
+
+从真实导出入口逐字核对输出。合同允许早期年份时至少测 `0001`、`0999`、`1000`，并将输出交给实际读回逻辑核对同一日期；另测合法闰日与无效日期的拒绝。参见 [date.isoformat](https://docs.python.org/3.13/library/datetime.html#datetime.date.isoformat) 和 [strftime 的平台差异](https://docs.python.org/3.13/library/datetime.html#strftime-and-strptime-behavior)。
+
 ### 接收日期对象时不要把时刻当作日期
 
 如果函数约定接收 Python 日期对象且不接受时刻，`isinstance(value, date)` 还不够：`datetime` 继承自 `date`，即使时刻恰好是午夜也会通过。只接受标准 `date` 对象时，用 `type(value) is date`；若合同允许其他 `date` 子类，用 `isinstance(value, date) and not isinstance(value, datetime)`，并核对允许的子类遵守日期输出格式。不要默默调用 `value.date()`；若业务主动从带时区的时刻求日历日期，先转换到约定的业务时区，再取日期。
