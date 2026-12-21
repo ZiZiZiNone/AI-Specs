@@ -113,6 +113,12 @@
 
 若容器不允许 null，改用明确的清除状态；如果合同本来就把 null 当缺失，则不要保留一个多余状态。走实际配置读入和输出入口验收：缺键使用默认值、显式 null 清除、合法空字符串及零不丢、普通值读回不变。参见 [Java Map.getOrDefault](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Map.html#getOrDefault(java.lang.Object,V)) 与 [Optional.ofNullable](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Optional.html#ofNullable(T))。
 
+### 一对一映射允许 null 时按键是否存在查重
+
+导入合同要求每个非空业务键唯一、值可为 `null` 时，验证当前行后，先用 `containsKey(key)` 查重，再向允许空值的映射 `put(key, value)`。若要保留输入顺序，选 `LinkedHashMap`。不要用 `get(key) != null` 或 `putIfAbsent` 的返回值证明键没出现：已有的空值会被当作未填。OpenJDK 21 的 `Collectors.toMap` 不接收空值，不能把合法空值抛出的异常当作重复键错误。若值本来禁止为 null，则在写入前按合同拒绝；有意允许同键合并则按合并合同实现。
+
+走实际导入验收首次空值、空值之后的同键记录、同键普通值、合法空串和零、输入顺序与空批；拒绝整批时核对旧结果保留。参见 [Java Map](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Map.html)、[LinkedHashMap](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/LinkedHashMap.html) 与 [OpenJDK 21 Collectors](https://github.com/openjdk/jdk21u/blob/master/src/java.base/share/classes/java/util/stream/Collectors.java)。
+
 ### 批次内复用查无结果，不能把查询失败缓存为空
 
 同一个有界批次内，若相同键允许复用查询结果，用批次内的局部 `Map<K, Optional<V>>` 区分「尚未查询」「查到值」和「确认查无结果」。例如在串行处理中用 `cache.computeIfAbsent(key, loader)`，让加载器返回 `Optional.empty()` 表示明确查无。直接让加载器返回 `null` 不会保存该键；下一次仍会查询。合法的零、空字符串等业务值按合同保留在 `Optional` 中。
