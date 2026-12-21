@@ -40,6 +40,8 @@ app/
 
 如果普通文本允许任意值且不能保留标记，和消费者约定转义、额外的空值标志列，或采用能保留 null 的格式，不悄悄选择一个可能冲突的字符串。走实际导出、读回验收 `None`、空字符串、文本零、带引号或换行的内容和专用标记冲突；要求整批成功时验证冲突不覆盖旧文件。参见 [Python csv.writer](https://docs.python.org/3.13/library/csv.html#csv.writer)。
 
+使用 `csv.QUOTE_NOTNULL` 前，必须用实际消费者版本读回验收。CPython 3.12 虽然提供该常量，标准读取器仍不能用它区分未加引号的空字段（`None`）和加引号的空字符串；CPython 3.13 修复了该读取行为。只升级写出端或只检查文件里有没有引号不够。仍有不支持该方言的消费者时，使用双方已验证的不同表示，例如合同保留且校验冲突的空值标记。参见 [Python 3.12 csv 的兼容说明](https://docs.python.org/3.12/library/csv.html#csv.QUOTE_NOTNULL) 和 [Python 3.13 csv.QUOTE_NOTNULL](https://docs.python.org/3.13/library/csv.html#csv.QUOTE_NOTNULL)。
+
 ## 跨语言 JSON 的对象和数值
 
 ### 不发送非有限数值
