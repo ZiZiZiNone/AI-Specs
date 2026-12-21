@@ -6,6 +6,12 @@
 1. **禁裸 `except:` 与空吞异常**：永远捕获精确异常类型；禁止 `except Exception: pass`；向上重抛保留因果链 `raise DomainError(...) from exc`。
 2. **统一领域异常基类**：定义 `DomainError(error_code: int, message: str, context: dict)`，入口层统一映射为 `common/rules/api-contract.md` 信封（`data: None`）。
 
+## 清理代码不能用 return 把失败改成成功
+
+Python 用 `finally` 做收尾时，让控制流从清理块正常结束，不从该块向外 `return`、`break` 或 `continue`。这些跳转会丢弃待抛出的异常，也可能覆盖 `try` 中原有的返回。需要返回成功时，放在所有必需操作与收尾成功之后；能用上下文管理器的文件等资源，优先用 `with` 管理。清理步骤本身若可能失败，按合同保留业务主失败及收尾信息，不把它们改成空结果。
+
+通过实际入口让操作分别成功和失败，核对清理仍执行、原始失败能到达调用者、失败时旧结果未被替换；空批次也要能与坏输入区分。参见 [Python finally 的控制流](https://docs.python.org/3.13/reference/compound_stmts.html#the-try-statement)。
+
 ## 必须执行的校验不用 assert
 
 外部输入、业务约束以及写入前必须满足的条件，用显式条件检查并返回错误或抛出相应异常。不要把这些校验写成 `assert`：Python 在 `-O` 模式下省略断言，也不会执行断言表达式。必须执行的操作也不要放在断言里。内部调试断言可以保留，但程序的正常错误处理不能依赖它。
