@@ -13,9 +13,9 @@ from pathlib import Path
 HOOKS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(HOOKS_DIR))
 
-import adapter  # noqa: E402
-import antigravity_adapter  # noqa: E402
-import session_state as ss  # noqa: E402
+import adapter
+import antigravity_adapter
+import session_state as ss
 
 
 def run_cli(payload: dict) -> dict:
@@ -153,6 +153,46 @@ class AntigravityAdapterTest(unittest.TestCase):
             self.assertEqual(second, {})
             dup0 = run_cli({**self._base("PreInvocation", tmp, "帮我修复登录 Bug"), "invocationNum": 0})
             self.assertEqual(dup0, {})
+
+    def test_stop_allows_when_background_running_or_repeated_exec(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state = ss.load_state(self.sid)
+            state["dirty_files"] = [str(adapter.SPEC_ROOT / "README.md")]
+            ss.save_state(self.sid, state)
+
+            busy = run_cli({
+                **self._base("Stop", tmp, "维护规范"),
+                "terminationReason": "NO_TOOL_CALL",
+                "fullyIdle": False,
+            })
+            self.assertEqual(busy, {"decision": "allow"})
+
+            first = run_cli({
+                **self._base("Stop", tmp, "维护规范"),
+                "terminationReason": "NO_TOOL_CALL",
+                "fullyIdle": True,
+                "executionNum": 0,
+            })
+            self.assertEqual(first["decision"], "continue")
+
+            repeated = run_cli({
+                **self._base("Stop", tmp, "维护规范"),
+                "terminationReason": "NO_TOOL_CALL",
+                "fullyIdle": True,
+                "executionNum": 1,
+                "continuationActive": False,
+            })
+            self.assertEqual(repeated, {"decision": "allow"})
+
+            state = ss.load_state(self.sid)
+            state["verification"] = {"k": ["spec", 0]}
+            ss.save_state(self.sid, state)
+            passed = run_cli({
+                **self._base("Stop", tmp, "维护规范"),
+                "terminationReason": "NO_TOOL_CALL",
+                "fullyIdle": True,
+            })
+            self.assertEqual(passed, {"decision": "allow"})
 
 
 if __name__ == "__main__":

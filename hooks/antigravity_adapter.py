@@ -91,6 +91,8 @@ def _to_ctx(adapter: Any, raw: dict[str, Any], event: str) -> dict[str, Any]:
         "tool_use_id": call.get("id"),
         "invocation_num": raw.get("invocationNum"),
         "continuation_active": bool(raw.get("continuationActive")),
+        "execution_num": int(raw.get("executionNum") or 0),
+        "fully_idle": raw.get("fullyIdle") is not False,
         "termination_reason": str(raw.get("terminationReason") or ""),
     }
 
@@ -277,7 +279,10 @@ def _collect_stop_issues(adapter: Any, ctx: dict[str, Any], state: dict[str, Any
         return issues
     evidence = [row for row in state["verification"].values() if not row[0].startswith("rules:")]
     passed = {kind for kind, code in evidence if code == 0}
-    if "spec" in passed and Path(ctx["cwd"]).resolve() == adapter.SPEC_ROOT:
+    if "spec" in passed and (
+        Path(ctx["cwd"]).resolve() == adapter.SPEC_ROOT
+        or all(adapter.is_spec_file(fp) for fp in dirty)
+    ):
         return issues
     required = adapter.required_checks(ctx, state)
     missing = [label for kind, label in required.items() if kind not in passed]
@@ -290,7 +295,7 @@ def _collect_stop_issues(adapter: Any, ctx: dict[str, Any], state: dict[str, Any
 
 
 def _on_stop(adapter: Any, ctx: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
-    if ctx["termination_reason"] in STOP_BYPASS_REASONS:
+    if ctx["termination_reason"] in STOP_BYPASS_REASONS or not ctx["fully_idle"]:
         return {"decision": "allow"}
     issues = _collect_stop_issues(adapter, ctx, state)
     if not issues:
@@ -300,7 +305,7 @@ def _on_stop(adapter: Any, ctx: dict[str, Any], state: dict[str, Any]) -> dict[s
         state["ag_stop_sig"] = ""
         return {"decision": "allow"}
     sig = hashlib.sha256("\n".join(issues).encode("utf-8")).hexdigest()[:12]
-    if ctx["continuation_active"] and state.get("ag_stop_sig") == sig:
+    if (ctx["continuation_active"] or ctx["execution_num"] > 0) and state.get("ag_stop_sig") == sig:
         return {"decision": "allow"}
     state["ag_stop_sig"] = sig
     return {"decision": "continue", "reason": "\n".join(issues[:adapter.MAX_ERRORS_PER_BLOCK])}
