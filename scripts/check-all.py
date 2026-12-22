@@ -79,6 +79,7 @@ def run_checks(args: argparse.Namespace, resources: ExitStack) -> int:
         ("规范库狗食自检 (FE-005/<=50L/<=4参/路径基准)", [py, str(root / "scripts/check-dogfood.py"), str(root)], None),
         ("门禁脚本自身单元测试", [py, str(root / "scripts/test-scripts.py")], None),
         ("通用低 Token Hooks 适配器测试", [py, str(root / "hooks/test_hooks.py")], None),
+        ("Antigravity 原生 Hooks 适配器测试", [py, str(root / "hooks/test_antigravity.py")], None),
         ("COM-020 自我对抗性门禁实测 (100轮变异+真实CLI)", [py, str(root / "scripts/adversarial-fuzz.py"), "--iterations", "100"], None),
         ("写作规范示例与反 AI 味自检", [py, str(root / "scripts/check-writing.py"), str(root / "writing"), "--genre", "auto"], None),
         ("独立建议 Skill 库与三源兜底校验", [py, str(root / "scripts/check-skills.py"), str(root)], None),
@@ -125,9 +126,12 @@ def run_checks(args: argparse.Namespace, resources: ExitStack) -> int:
         steps.append(("Node/TS 后端参考切片测试", [*node_tests, str(root / "backend/typescript/test/tests/order.test.mjs")], None))
 
     bash = ["bash", "-c"]
-    if os.name == "nt" and (git := shutil.which("git")):
-        git_bash = Path(git).parent.parent / "bin/bash.exe"
-        if git_bash.is_file():
+    if os.name == "nt":
+        candidates = []
+        if git := shutil.which("git"):
+            candidates.extend(parent / "bin/bash.exe" for parent in Path(git).resolve().parents)
+        candidates.append(Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git/bin/bash.exe")
+        if git_bash := next((cand for cand in candidates if cand.is_file()), None):
             bash = [str(git_bash), "-lc"]
     go_project = shlex.quote((root / "backend/go/test").as_posix())
     php_project = shlex.quote((root / "backend/php/test").as_posix())

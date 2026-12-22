@@ -1418,6 +1418,10 @@ def main() -> int:
         return 0
     if not isinstance(raw, dict):
         return 0
+    if "--antigravity" in sys.argv:
+        import antigravity_adapter
+
+        return antigravity_adapter.run_cli(sys.modules[__name__], raw, cli_event)
     code, out, err = dispatch(raw, cli_event)
     if out:
         if "--codex" in sys.argv:

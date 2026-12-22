@@ -33,7 +33,7 @@ git commit -m "chore: add AI-Specs as submodule"
 
 ## 让工具也做检查
 
-- **AI 会话中：** 支持的工具可以配置 [Hooks](hooks/README.md)。它是工具在写文件和结束任务等时点调用的检查；配置后要确认宿主实际加载并运行。只贴上面的提示词不等于装好了 Hook。
+- **AI 会话中：** 支持的工具（Codex、Claude Code、Antigravity）可以配置 [Hooks](hooks/README.md)。Antigravity 直接复制 `hooks/antigravity.example.json` 到 `.agents/hooks.json` 或全局 `~/.gemini/config/hooks.json` 并替换 `<YOUR_SPEC_ROOT>`；配置后要确认宿主实际加载并运行。只贴上面的提示词不等于装好了 Hook。
 - **项目提交时：** 把业务项目已有的测试、语法检查、类型检查或构建按适用范围放进项目的提交或 CI 检查，别用 AI-Specs 的参考工程检查替代它们。如需附加检查，请从 [校验脚本说明](scripts/README.md) 选用。
 - **修改 AI-Specs 时：** 在规范库根运行 `python3 scripts/check-all.py`。这个命令验证规范库自身，不验证外部业务项目。
 

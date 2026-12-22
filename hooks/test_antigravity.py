@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Antigravity 原生 Hooks 适配器单元测试与真实 CLI 管道验证。"""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+
+HOOKS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(HOOKS_DIR))
+
+import adapter  # noqa: E402
+import antigravity_adapter  # noqa: E402
+import session_state as ss  # noqa: E402
+
+
+def run_cli(payload: dict) -> dict:
+    proc = subprocess.run(
+        [sys.executable, str(HOOKS_DIR / "adapter.py"), "--antigravity"],
+        input=json.dumps(payload, ensure_ascii=False),
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+    )
+    assert proc.stderr == "", f"unexpected stderr: {proc.stderr}"
+    return json.loads(proc.stdout)
+
+
+class AntigravityAdapterTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.conv = f"test-ag-{uuid.uuid4().hex[:10]}"
+        self.sid = f"ag:{self.conv}"
+
+    def tearDown(self) -> None:
+        p = ss.state_file_path(self.sid)
+        if p.exists():
+            p.unlink()
+
+    def _base(self, event: str, cwd: str, prompt: str = "") -> dict:
+        return {
+            "conversationId": self.conv,
+            "workspacePaths": [cwd],
+            "cwd": cwd,
+            "lastUserInput": prompt,
+            "hookEventName": event,
+        }
+
+    def test_session_start_emits_compact_protojson(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "pyproject.toml").write_text('[project]\nname="x"\n', encoding="utf-8")
+            out = run_cli(self._base("SessionStart", tmp))
+            self.assertEqual(set(out.keys()), {"injectSteps"})
+            msg = out["injectSteps"][0]["systemMessage"]["systemMessage"]
+            self.assertIn("backend/python", msg)
+            self.assertLess(len(msg), 320)
+
+    def test_casual_chat_stays_zero_token(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = run_cli({**self._base("PreInvocation", tmp, "你好，今天天气真不错"), "invocationNum": 0})
+            self.assertEqual(out, {})
+            stop = run_cli({**self._base("Stop", tmp, "你好"), "terminationReason": "NO_TOOL_CALL"})
+            self.assertEqual(stop, {"decision": "allow"})
+
+    def test_pre_tool_blocks_dangerous_cmd_protected_path_and_unread_write(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
+            bad_cmd = run_cli({
+                **self._base("PreToolUse", tmp, "帮我推送"),
+                "toolCall": {"id": "c1", "name": "run_command", "args": {"CommandLine": "git push --force origin main"}},
+            })
+            self.assertEqual(bad_cmd["decision"], "deny")
+
+            env_write = run_cli({
+                **self._base("PreToolUse", tmp, "改配置"),
+                "toolCall": {"id": "c2", "name": "write_file", "args": {"Path": ".env.prod"}},
+            })
+            self.assertEqual(env_write["decision"], "deny")
+
+            unread_write = run_cli({
+                **self._base("PreToolUse", tmp, "开发订单功能"),
+                "toolCall": {"id": "c3", "name": "write_file", "args": {"Path": "app.py"}},
+            })
+            self.assertEqual(unread_write["decision"], "deny")
+            self.assertIn("RULES-ENTRY", unread_write["reason"])
+
+            # 读完必读四件后放行
+            for rel in antigravity_adapter.MANDATORY_FOUR:
+                run_cli({
+                    **self._base("PostToolUse", tmp, "开发订单功能"),
+                    "toolCall": {"id": f"r-{rel}", "name": "read_file", "args": {"Path": str(adapter.SPEC_ROOT / rel)}},
+                })
+            allowed = run_cli({
+                **self._base("PreToolUse", tmp, "开发订单功能"),
+                "toolCall": {"id": "c4", "name": "write_file", "args": {"Path": "app.py"}},
+            })
+            self.assertEqual(allowed, {"decision": "allow"})
+
+    def test_read_only_mode_blocks_mutating_actions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            run_cli({**self._base("PreInvocation", tmp, "只读审查代码"), "invocationNum": 0})
+            denied = run_cli({
+                **self._base("PreToolUse", tmp, "只读审查代码"),
+                "toolCall": {"id": "ro1", "name": "edit_file", "args": {"Path": "app.py"}},
+            })
+            self.assertEqual(denied["decision"], "deny")
+            self.assertIn("READ_ONLY", denied["reason"])
+
+    def test_post_tool_violation_surfaces_next_pre_invocation_and_stop_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
+            for rel in antigravity_adapter.MANDATORY_FOUR:
+                run_cli({
+                    **self._base("PostToolUse", tmp, "实现功能"),
+                    "toolCall": {"id": f"r-{rel}", "name": "read_file", "args": {"Path": str(adapter.SPEC_ROOT / rel)}},
+                })
+            bad_py = Path(tmp) / "bad.py"
+            bad_py.write_text("import os\nos.system('ls')\n", encoding="utf-8")
+            post = run_cli({
+                **self._base("PostToolUse", tmp, "实现功能"),
+                "toolCall": {"id": "w1", "name": "write_file", "args": {"Path": str(bad_py)}},
+            })
+            self.assertEqual(post, {})
+
+            # 即使 invocationNum > 0，待修阻塞也立刻注入
+            nxt = run_cli({**self._base("PreInvocation", tmp, "实现功能"), "invocationNum": 2})
+            self.assertEqual(set(nxt.keys()), {"injectSteps", "terminationBehavior"})
+            self.assertIn("SIN-17", nxt["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+            # Stop 在未修复且未测试前要求继续
+            stop1 = run_cli({**self._base("Stop", tmp, "实现功能"), "terminationReason": "NO_TOOL_CALL"})
+            self.assertEqual(stop1["decision"], "continue")
+            # continuationActive=True 且同签名不死循环
+            stop2 = run_cli({
+                **self._base("Stop", tmp, "实现功能"),
+                "terminationReason": "NO_TOOL_CALL",
+                "continuationActive": True,
+            })
+            self.assertEqual(stop2, {"decision": "allow"})
+
+            # 用户取消永远放行
+            bad_stop = run_cli({**self._base("Stop", tmp, "实现功能"), "terminationReason": "USER_CANCELED"})
+            self.assertEqual(bad_stop, {"decision": "allow"})
+
+    def test_pre_invocation_debounces_within_same_turn(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            first = run_cli({**self._base("PreInvocation", tmp, "帮我修复登录 Bug"), "invocationNum": 0})
+            self.assertIn("injectSteps", first)
+            second = run_cli({**self._base("PreInvocation", tmp, "帮我修复登录 Bug"), "invocationNum": 1})
+            self.assertEqual(second, {})
+            dup0 = run_cli({**self._base("PreInvocation", tmp, "帮我修复登录 Bug"), "invocationNum": 0})
+            self.assertEqual(dup0, {})
+
+
+if __name__ == "__main__":
+    unittest.main()
