@@ -67,7 +67,7 @@ UIState 描述的是**当前区块整体呈现什么**，不等于"是否发生�
 ```typescript
 // ✅ 有数据时刷新失败：保留内容，仅提示
 const hasData = state.value === 'success';
-if (!result.success) {
+if (!result.ok) {
   errorMessage.value = result.error.message;
   if (!hasData) state.value = 'error';
   return;
@@ -76,7 +76,7 @@ if (!result.success) {
 
 ```typescript
 // ❌ 刷新失败即清空并转错误态
-if (!result.success) {
+if (!result.ok) {
   list.value = [];
   state.value = 'error';
 }
@@ -287,7 +287,7 @@ else state.value = 'loading';
 ### 下拉刷新
 - **下拉中**：显示下拉指示器
 - **加载中**：顶部 loading 条
-- **成功**：平滑更新数据 + "已刷新"提示（1秒后消失）
+- **成功**：平滑更新数据 + "已刷新"提示（3–5 秒后消失或可手动关闭）
 - **失败**：Toast 提示 + 保留旧数据
 
 ### 乐观更新
@@ -306,14 +306,14 @@ const snapshot = rows.value[index].priority;
 rows.value = withPriority(rows.value, id, next);
 
 const result = await updatePriority(id, next);
-if (!result.success) {
+if (!result.ok) {
   rows.value = withPriority(rows.value, id, snapshot);
 }
 ```
 
 ```typescript
 // ❌ 失败时反推原值
-if (!result.success) {
+if (!result.ok) {
   // next 的"上一个值"无法从当前状态推出，并发时会回滚错
   rows.value = withPriority(rows.value, id, previousOf(next));
 }

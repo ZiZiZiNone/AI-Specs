@@ -77,24 +77,34 @@ function handleChange(field: keyof TicketFormValues): void {
   }
 }
 
-/** onBlur：首次显示错误的时机。 */
+/** onBlur：仅在字段已修改或已提交过时首次显示错误，未输入直接失焦不报错。 */
 function handleBlur(field: keyof TicketFormValues): void {
+  if (!dirty[field] && !isSubmitted.value) return;
   touched[field] = true;
   applyFieldError(field);
 }
 
-/** onSubmit：全量兜底，并定位首个错误字段。 */
+/** onSubmit：防重入锁 + 全量兜底校验，并定位首个错误字段。 */
 async function submit(): Promise<SubmitOutcome> {
+  if (isSubmitting.value) return { ok: false, skipped: true, focusField: null, message: '正在提交，请勿重复操作' };
   isSubmitted.value = true;
   const nextErrors = validateForm(values);
-  replaceErrors(errors, nextErrors) // 先清空已修复字段的旧键，再写入新错;
+  replaceErrors(errors, nextErrors); // 先清空已修复字段的旧键，再写入新错
 
   const focusField = resolveFirstErrorField(nextErrors);
   if (focusField) {
-    return { isSuccess: false, focusField, message: '请修正表单中的错误后再提交' };
+    return { ok: false, focusField, message: '请修正表单中的错误后再提交' };
   }
-  const result = await submitTicket(toSubmitPayload(values));
-  return result;
+  isSubmitting.value = true;
+  try {
+    const result = await submitTicket(toSubmitPayload(values));
+    if (!result.ok) {
+      return { ok: false, focusField: null, message: result.error.message };
+    }
+    return { ok: true, focusField: null, message: '保存成功' };
+  } finally {
+    isSubmitting.value = false;
+  }
 }
 ```
 
@@ -149,15 +159,18 @@ export function resolveVisibleFields(
   });
 }
 
-/** 提交载荷剔除隐藏字段残留，避免把上次填的回访时间带给后端。 */
+/** 提交载荷显式剔除 id 与隐藏字段残留，同时保留其余必填字段。 */
 export function toSubmitPayload(values: TicketFormValues): Omit<TicketFormValues, 'id'> {
   return {
     code: values.code.trim(),
     title: values.title.trim(),
     priority: values.priority,
     assigneeId: values.assigneeId,
+    contactPhone: values.contactPhone.trim(),
+    description: values.description.trim(),
     needsFollowUp: values.needsFollowUp,
     followUpAt: values.needsFollowUp ? values.followUpAt : null,
+    attachments: [...values.attachments],
   };
 }
 ```
@@ -176,11 +189,12 @@ export function toSubmitPayload(values: TicketFormValues): Omit<TicketFormValues
 const codeCheck = useAsyncSearch<boolean>(
   async (code, signal) => {
     const result = await checkTicketCode(code, editingId.value, { signal });
-    if (!result.success) return null;
+    if (!result.ok) return null;
     if (result.data.isTaken) {
       form.setFieldError('code', '该工单编号已存在，请更换后重试');
       return true;
     }
+    form.clearFieldError('code'); // 唯一性通过时清除先前占用错误
     return false;
   },
   { delayMs: 500 },
@@ -202,9 +216,16 @@ function handleChange(field: keyof TicketFormValues, value: unknown): void {
 新输入立即废弃上一次的定时器与在途请求（`hooks/useAsyncSearch.ts`）：
 
 ```typescript
-function trigger(keyword: string): void {
+function cancel(): void {
   if (timer !== null) clearTimeout(timer);
+  timer = null;
   controller?.abort();
+  controller = null;
+  isSearching.value = false;
+}
+
+function trigger(keyword: string): void {
+  cancel();
 
   isSearching.value = true;
   timer = setTimeout(async () => {
@@ -216,6 +237,8 @@ function trigger(keyword: string): void {
     isSearching.value = false;
   }, delayMs);
 }
+
+onScopeDispose(cancel);
 ```
 
 ---
@@ -227,13 +250,13 @@ function trigger(keyword: string): void {
 来源：`hooks/useTicketForm.ts`
 
 ```typescript
-if (!result.success) {
+if (!result.ok) {
   if (result.error.code === 'CODE_TAKEN') {
     setFieldError('code', result.error.message);
-    return { isSuccess: false, focusField: 'code', message: result.error.message };
+    return { ok: false, focusField: 'code', message: result.error.message };
   }
   formError.value = result.error.message;   // 其余归表单级
-  return { isSuccess: false, focusField: null, message: result.error.message };
+  return { ok: false, focusField: null, message: result.error.message };
 }
 ```
 

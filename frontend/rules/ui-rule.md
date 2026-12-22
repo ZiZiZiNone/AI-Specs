@@ -30,15 +30,14 @@ UI只负责展示与交互。
 
 ### 示例
 ```typescript
-// ✅ 正确的删除确认
-Modal.confirm({
+// ✅ 正确的删除确认（封装统一危险确认函数，具体危险色属性随组件库映射）
+const confirmed = await confirmDanger({
   title: '确认删除用户',
   content: '删除后无法恢复，该用户的所有数据将被清除',
-  okText: '确定删除',
-  okType: 'danger',
+  confirmText: '确定删除',
   cancelText: '取消',
-  onOk: handleDelete
 });
+if (confirmed) await handleDelete();
 
 // ❌ 错误的删除确认
 if (confirm('确定？')) {

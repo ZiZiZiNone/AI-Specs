@@ -13,28 +13,28 @@
 
 ## 设计 token 单一来源
 
-项目引入组件库时，以**组件库的 CSS 变量为唯一 token 来源**，
-工具类框架（Tailwind 等）不引入自己的调色板。
+**令牌来源分工**：
+- **无组件库**：使用 W3C DTCG 令牌构建产物（`src/styles/tokens.css`，见 `frontend/rules/design-system.md`）作为唯一来源。
+- **有组件库**：将组件库 CSS 变量映射到 Semantic 语义令牌层，业务代码统一消费语义令牌，工具类框架不引入自己的第二套调色板。
 
 理由：两套色板并存会导致同一语义（如"主色""危险色""次级文字"）出现两个近似值，
 主题切换时只有一套跟随变化，视觉割裂且无法统一维护。
 
 ```html
-<!-- ✅ 用组件库 token，主题切换自动跟随 -->
-<p class="text-sm text-[var(--color-text-3)]">共 128 条</p>
-<span class="text-[rgb(var(--danger-6))]">删除</span>
+<!-- ✅ 消费语义令牌，主题切换自动跟随 -->
+<p class="text-sm text-[var(--color-text-muted)]">共 128 条</p>
+<span class="text-[var(--color-text-danger)]">删除</span>
 ```
 
 ```html
-<!-- ❌ 混用工具类调色板：与组件库主色不一致，暗色主题不跟随 -->
+<!-- ❌ 混用工具类默认调色板：与语义主题色不一致，暗色主题不跟随 -->
 <p class="text-sm text-gray-500">共 128 条</p>
 <span class="text-red-500">删除</span>
 ```
 
 **约定**：
-- 颜色、文字层级、边框：一律用组件库变量。
+- 颜色、文字层级、边框：一律用语义令牌（有组件库时由组件库变量映射至 Semantic 层）。
 - 间距、栅格、flex 布局：可用工具类（这类无主题语义）。
-- 无组件库时，在业务项目 `src/styles/tokens.css`（即 `@/styles/tokens.css`）定义项目自己的变量作为唯一来源。
 
 ---
 
@@ -46,10 +46,19 @@
 
 **约定：关闭工具类框架的重置，保留组件库的。**
 
+```css
+/* ✅ Tailwind CSS v4（CSS-first）：显式省略 preflight.css，保留组件库基础样式 */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+```
+
+**版本注意**：Tailwind CSS v3 的 JS 配置 `corePlugins: { preflight: false }` 在 **Tailwind v4 中会被忽略**，升级或新建项目前先核对 `package.json` 主版本（`COM-014`）。
+
 ```javascript
-// ✅ tailwind.config.js —— 关闭 preflight，避免覆盖组件库基础样式
+// Tailwind CSS v3 存量项目：tailwind.config.js 关闭 preflight
 export default {
-  content: ['./index.html', './src/**/*.{vue,ts}'],
+  content: ['./index.html', './src/**/*.{vue,tsx,ts}'],
   corePlugins: {
     preflight: false,
   },
@@ -91,20 +100,20 @@ export default {
 状态→样式的映射属于业务规则，放 Logic 常量表：
 
 ```typescript
-// ✅ Logic 里的映射表，列表与详情共用同一份
-export const STATUS_COLORS: Record<TicketStatus, string> = {
-  open: 'orange',
-  processing: 'arcoblue',
-  closed: 'gray',
+// ✅ Logic 里的语义映射表，与具体组件库色名解耦，列表与详情共用同一份
+export const STATUS_TONES: Record<TicketStatus, 'warning' | 'info' | 'neutral'> = {
+  open: 'warning',
+  processing: 'info',
+  closed: 'neutral',
 };
 ```
 
 ```vue
-<!-- ✅ 模板只查表 -->
-<a-tag :color="STATUS_COLORS[ticket.status]">{{ STATUS_LABELS[ticket.status] }}</a-tag>
+<!-- ✅ 模板只查表（组件库特定标签颜色映射收敛在封装组件内） -->
+<StatusTag :tone="STATUS_TONES[ticket.status]">{{ STATUS_LABELS[ticket.status] }}</StatusTag>
 
 <!-- ❌ 业务判断写进模板样式 -->
-<a-tag :color="ticket.status === 'closed' ? 'gray' : ticket.priority === 'urgent' ? 'red' : 'orange'">
+<StatusTag :tone="ticket.status === 'closed' ? 'neutral' : ticket.priority === 'urgent' ? 'danger' : 'warning'">
 ```
 
 ---
@@ -119,7 +128,7 @@ export const STATUS_COLORS: Record<TicketStatus, string> = {
 
 ## 检查清单
 
-- [ ] 颜色/文字层级用单一 token 来源（组件库变量或项目 tokens.css）
+- [ ] 颜色/文字层级用单一语义 token 来源（无组件库用 DTCG `tokens.css`，有组件库将其变量映射到 Semantic 层）
 - [ ] 未引入第二套调色板
 - [ ] 工具类框架的 preflight 已关闭（存在组件库时）
 - [ ] 未用 !important 大面积压组件库样式，覆盖处有注释

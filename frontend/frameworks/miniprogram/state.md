@@ -15,24 +15,20 @@ data 归属到小程序实现的映射、setData 语义、页面间传参与全�
 
 切换筛选条件时，清空旧分页并提交完整空列表与初始页码。平常加载下一页只写该页路径；覆盖第一格不能删除旧查询剩余的第二格及后续页。验收先加载旧条件两页，再切到只有一页的新条件，检查清空后和新请求成功后的页面状态；原请求迟到也不能把旧列表写回。
 
-### 默认整体替换，路径更新为例外（已定 2026-09-03）
+### 分页采用二维路径增量更新，简单状态整体替换（已定 v2.0）
 
-logic 纯函数返回新状态，页面直接整体 `setData` 回写。
-这与 B 方案同构：状态是不可变快照，不是原地修改的对象。
+微信小程序单次 `setData` 数据量硬上限为 **1024KB**，且逻辑层到视图层需跨线程 JSON 序列化。非分页的小型不可变快照可由 logic 纯函数返回新对象并整体 `setData` 回写；**分页列表与高频局部更新**统一采用二维分页路径（`listPages[pageIndex]`）或精确路径补丁，避免整数组覆写引发掉帧。
 
 ```typescript
-// ✅ 默认形态：新状态整体回写
-async onReachBottom() {
-  this.setData(await loadMore(pickPage(this.data), fetchTickets))
+// ✅ 简单不可变状态：logic 接收 (state, query, fetcher) 返回新状态整体回写
+async onRefresh() {
+  this.setData(await loadMore(pickPage(this.data), this.data.query, fetchTickets))
 }
 ```
 
-仅当列表达到万级且高频局部更新（倒计时、实时进度）时，改用路径更新，
-并在原处注明性能理由。路径字符串禁止手拼动态 key，先组装对象再传：
-
 ```typescript
-// ✅ 例外形态：只传变化路径，须附性能理由
-this.setData({ [`list[${index}].status`]: 'done' })
+// ✅ 分页与高频局部更新：二维路径或精确路径补丁（控制单次 setData < 1024KB）
+this.setData({ [`listPages[${pageIndex}]`]: newItems, loadingMore: false })
 ```
 
 ### 只写可序列化数据，单次有上限
@@ -119,7 +115,7 @@ this.setData({ [`list[${index}].status`]: 'done' })
 
 ## v2.0 小程序 `setData` 量化红线与性能优化
 
-- **纠正“万级才路径更新”误区**：微信小程序单次 `setData` 数据量硬上限为 **1024KB**，且逻辑层到视图层需跨线程 JSON 序列化。百条图文列表整包覆写即可引发明显掉帧。
+- **量化上限**：微信小程序单次 `setData` 数据量硬上限为 **1024KB**，百条图文列表整包覆写即可引发明显掉帧。
 - **强制规范**：
   1. 分页加载采用**二维分页数组**（`listPages[pageIndex]`）或精确路径追加（`setData({ ['items[' + idx + ']']: item })`），避免整数组回写；
   2. 仅用于逻辑控制、不参与 WXML 渲染的字段（如 `requestGuard`、定时器句柄、原始分页游标）**严禁放入 `data`**，须挂载在页面/组件实例属性或声明 `pureDataPattern`；

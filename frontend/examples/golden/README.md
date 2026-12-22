@@ -50,6 +50,7 @@
 
 ## 可运行验证闭环（v2.0）
 
-本目录文档示例代码与以下零依赖可运行切片保持同源同步，改动机制类示例时必须同步运行测试：
+本目录关键机制与核心契约（`{ ok: true, data }` / `{ ok: false, error }`、HTTP 200 校验 `code === 0`、请求守卫、表单校验控制器）同以下零依赖可运行切片保持同源同步，示例中的页面与展示片段仅作结构示范；改动机制类示例时必须同步运行测试：
 - `frontend/frameworks/vue3/test/`
 - `frontend/frameworks/miniprogram/test/`
+- `frontend/frameworks/react/test/`

@@ -35,7 +35,7 @@ interface TicketDetail {
 
 **例外**：框架机制要求以 `undefined` 作为"未提供"信号的位置（如组件 props
 的默认值填充），须用 `?:`。这类例外由框架规范显式说明并给出理由，
-见 `frontend/frameworks/vue3/component.md`「可空性约定」。
+见 `frontend/frameworks/vue3/component.md`「可空性约定」；React / Next.js 组件与状态约定见 `frontend/frameworks/react/component.md` 与 `frontend/frameworks/react/nextjs/README.md`。
 
 ## 规则表与映射的类型化
 

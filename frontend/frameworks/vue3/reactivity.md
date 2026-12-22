@@ -27,7 +27,7 @@ ref / reactive / shallowRef 的选择与 watch 使用边界。
 ```typescript
 // ✅ 列表整体替换
 const list = shallowRef<Ticket[]>([]);
-list.value = result.data.list;
+list.value = result.data.items;
 
 // ✅ 行内乐观更新也整体替换
 const next = [...list.value];

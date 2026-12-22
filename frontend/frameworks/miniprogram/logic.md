@@ -31,11 +31,11 @@ logic 函数入参只收普通值：查询参数对象加前状态快照。不�
 不收整个 `data` 引用——收引用就不可单测，且把"读 data"的时机埋进逻辑内。
 
 ```typescript
-// ✅ 入参是值，出参是新状态；不碰 this，不碰 data
+// ✅ 入参是值，出参是新状态；不碰 this，不碰 data；fetcher 返回统一 Result
 export async function loadMore<T>(
   state: PageState<T>,
   query: ListQuery,
-  fetcher: (q: ListQuery, page: number) => Promise<T[]>,
+  fetcher: (q: ListQuery, page: number) => Promise<Result<T[]>>,
 ): Promise<PageState<T>>
 ```
 
@@ -60,8 +60,8 @@ export interface PageState<T> {
 
 ```typescript
 // ✅ 取消静默返回，不写 error 态
-if (!result.success) {
-  if (result.error.code === 'CANCELED') return state
+if (!result.ok) {
+  if (result.error.kind === 'CANCELED') return state
   return { ...state, loading: false, error: toUserMessage(result.error) }
 }
 ```
@@ -141,7 +141,7 @@ Component({
 })
 ```
 
-搜索防抖走 `frontend/rules/form-validation.md` 结论：用户停止输入 300ms 后才发起请求，格式未合法不发起，与 guard 双保险叠加而不替代。
+搜索防抖走 `frontend/rules/async-operations.md`「防抖（Debounce）」结论：用户停止输入 300ms 后才发起请求（表单字段异步唯一性校验仍按 `frontend/rules/form-validation.md` 为 500ms），格式未合法不发起，与 guard 双保险叠加而不替代。
 
 ## 不要制造纯转发层
 

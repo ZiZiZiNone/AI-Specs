@@ -35,7 +35,7 @@
 // ✅ 统一入口：调用方传路由名与参数，不拼字符串
 export async function goTicketDetail(id: string) {
   const allowed = checkLogin()
-  await navigateTo({ url: `/pages/ticket/detail/index?id=${id}`, needLogin: true, allowed })
+  await navigateTo({ url: `/pages/ticket/detail/index?id=${encodeURIComponent(id)}`, needLogin: true, allowed })
 }
 ```
 

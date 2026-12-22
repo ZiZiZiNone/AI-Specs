@@ -19,7 +19,7 @@ export interface TicketQuery {
 }
 
 export interface ApiError {
-  kind: 'CANCELED' | 'HTTP_ERROR' | 'BIZ_ERROR' | 'TIMEOUT' | 'NETWORK_ERROR' | 'UNKNOWN';
+  kind: 'CANCELED' | 'HTTP_ERROR' | 'BIZ_ERROR' | 'INVALID_RESPONSE' | 'TIMEOUT' | 'NETWORK_ERROR' | 'UNKNOWN';
   code: string | number;
   status?: number;
   message: string;

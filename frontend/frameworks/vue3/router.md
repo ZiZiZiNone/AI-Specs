@@ -54,9 +54,9 @@ query 的读写约定（唯一来源、容错解析、replace 而非 push、只�
 
 ```typescript
 // ✅ 守卫编排，规则在 Logic
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   const session = useSessionStore();
-  await session.ensureLoaded();                    // 未加载完不在此处阻塞
+  await session.ensureLoaded();                    // 等待会话单飞就绪，防首屏权限绕过
   if (!canAccessRoute(session.user, to.name)) {      // 判定在 Logic
     return { name: 'forbidden' };
   }

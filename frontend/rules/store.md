@@ -41,4 +41,4 @@ Store 的生命周期与应用同寿，页面数据的生命周期跟随页面�
 ```
 
 ## 框架实现
-局部状态 API、派生值写法、Store 库用法等框架细则见 `frontend/frameworks/vue3/state.md` 与 `frontend/frameworks/miniprogram/state.md`。
+局部状态 API、派生值写法、Store 库用法等框架细则见 `frontend/frameworks/vue3/state.md`、`frontend/frameworks/react/state.md`（Next.js 另见 `frontend/frameworks/react/nextjs/README.md`）与 `frontend/frameworks/miniprogram/state.md`。

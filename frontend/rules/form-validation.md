@@ -191,13 +191,13 @@ if (rule.pattern && !rule.pattern.test(String(value))) return rule.message;
 
 ```typescript
 // ✅ 按归属分流：编号冲突落到字段，其余归表单级
-if (!result.success) {
+if (!result.ok) {
   if (result.error.code === 'CODE_TAKEN') {
     setFieldError('code', result.error.message);
-    return { isSuccess: false, focusField: 'code', message: result.error.message };
+    return { ok: false, focusField: 'code', message: result.error.message };
   }
   formError.value = result.error.message;
-  return { isSuccess: false, focusField: null, message: result.error.message };
+  return { ok: false, focusField: null, message: result.error.message };
 }
 ```
 

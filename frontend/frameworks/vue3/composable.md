@@ -149,8 +149,8 @@ export function useRequestGuard() {
 
 ```typescript
 // ✅ 取消不算错误
-if (!result.success) {
-  if (result.error.code === 'CANCELED') return;
+if (!result.ok) {
+  if (result.error.kind === 'CANCELED') return;
   errorMessage.value = result.error.message;
 }
 ```

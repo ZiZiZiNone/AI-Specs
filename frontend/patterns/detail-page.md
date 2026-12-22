@@ -60,13 +60,8 @@
 
 - 注：详情页暂无专用金例，以下正例以 `frontend/examples/golden/` 通用自包含示例为准，同类形态复用，不虚构专用符号。
 
-- `frontend/examples/golden/list-page.md`「6. 页面只做组装」：页面只做组装，id 取自路由。
 - `frontend/examples/golden/list-page.md`「3. 刷新失败保留旧数据」：详情加载与五态管理同类形态，含不存在判定与 reload。
-- `frontend/examples/golden/list-page.md`「6. 页面只做组装」：信息区块只展示与回调同类形态。
-- `frontend/examples/golden/list-page.md`「6. 页面只做组装」：记录时间线展示同类形态。
-- `frontend/examples/golden/list-page.md`「6. 页面只做组装」：详情关联记录的独立加载关注点同类形态。
-- `frontend/examples/golden/list-page.md`「6. 页面只做组装」：五态统一容器同类形态。
-- `frontend/examples/golden/list-page.md`「6. 页面只做组装」：页面级错误占位同类形态，含重试与返回。
+- `frontend/examples/golden/list-page.md`「6. 页面只做组装」：页面只做组装（id 取自路由），信息区块与关联记录组件只展示与回调，五态由统一容器承担并含错误占位重试/返回。
 - `frontend/patterns/permission.md`「同一判据须覆盖三处」：行级操作许可判定同类形态，供详情操作区消费。
 
 ## 反例指针

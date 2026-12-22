@@ -73,19 +73,13 @@ async function handleSubmit(): Promise<void> {
 来源：`frontend/examples/golden/anti-examples.md`「1. 页面直接调用 Service」与「10. 页面承担 13 个函数」：确认→请求→反馈→刷新全在页面，共 13 个函数。
 
 ```typescript
-// ❌ 页面内写业务逻辑：确认→请求→反馈→刷新全在页面，共 13 个函数
-const handleDelete = useCallback(async (userId: string) => {
-  const confirmed = window.confirm('确定要删除该用户吗？此操作无法撤销。');
-  if (!confirmed) return;
-
-  const result = await userService.deleteUser(userId);   // 页面直连 Service
-  if (result.success) {
-    alert('删除成功');
-    await refreshUsers();
-  } else {
-    alert(result.error?.message || '删除失败');
-  }
-}, [refreshUsers]);
+// ❌ 反例：页面组件直接拼装参数、发 fetch、做业务判断（违背 FE-101）
+async function load() {
+  const res = await fetch('/api/v1/tickets?page=' + page.value);
+  const json = await res.json();
+  items.value = json.data.items;
+  canCancel.value = items.value.every((t: Ticket) => t.status === 'open');
+}
 ```
 
 ---
@@ -176,14 +170,10 @@ function abilityOf(row: Ticket) {
 来源：`frontend/examples/golden/anti-examples.md`「2. 展示型组件自己加载数据」：弹窗自己取详情，与接口绑定，无法脱离后端渲染。
 
 ```typescript
-// ❌ 组件内调用接口：弹窗自己取详情，与接口绑定，无法脱离后端渲染
-const loadUserDetail = async (userId: string) => {
-  setIsLoadingDetail(true);
-  const result = await userService.fetchUserDetail(userId);
-  setIsLoadingDetail(false);
-  if (result.success && result.data) setInitialData({ name: result.data.name /* … */ });
-  else setLoadError(result.error?.message || '加载用户信息失败');
-};
+// ❌ 反例：弹窗/表格展示组件内部发请求或读写全局 Store（违背 FE-102）
+import { useUserStore } from '@/store/user.ts';
+const store = useUserStore();
+onMounted(() => fetchTicketDetail(props.id));
 ```
 
 正确形态：`initialValues` / `isLoading` / `errorMessage` 由 props 传入，加载由 Hook 负责。
@@ -239,9 +229,9 @@ it('should_step_back_a_page_when_last_row_of_last_page_is_removed', () => {
 来源：`frontend/examples/golden/anti-examples.md`「11. Logic 层空转」：业务规则散落在页面与组件里。以下是两类典型污染：
 
 ```typescript
-// ❌ Logic 依赖 UI：引入框架 Hook，无法脱离组件运行
-import { useState } from 'react';
-export function useUserRules() { const [errors, setErrors] = useState({}); /* … */ }
+// ❌ Logic 依赖 UI：引入框架 API，无法脱离组件运行
+import { ref } from 'vue';
+export function useUserRules() { const errors = ref({}); /* … */ }
 
 // ❌ Logic 直接产出 UI 反馈：把提示方式写死，换成弹窗或行内提示就要改 Logic
 export function validateUser(values: UserFormData): void {
@@ -301,12 +291,8 @@ function changeFilter(patch: Partial<Omit<TicketListQuery, 'page'>>): void {
 来源：`frontend/examples/golden/anti-examples.md`「6. 受控组件自持一份状态」：组件自持一份与 URL 平行的状态，形成两个写入点。
 
 ```typescript
-// ❌ 组件自持一份与 URL 平行的状态，形成两个写入点
-export const UserFilter: React.FC<UserFilterProps> = ({
-  keyword: initialKeyword, role: initialRole, onFilterChange,
-}) => {
-  const [keyword, setKeyword] = useState(initialKeyword);   // 只在挂载时取一次
-  const [role, setRole] = useState(initialRole);
+// ❌ 反例：筛选栏或弹窗把 props.keyword 拷贝进本地 ref 后自行维护，外部重置时不同步
+const localKeyword = ref(props.keyword); // 外部 reset 后视图残留旧值
 ```
 
 后果：浏览器前进/后退或外部重置筛选时，URL 变了而组件内部不变。

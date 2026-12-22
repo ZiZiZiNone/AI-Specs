@@ -30,18 +30,19 @@
 const codeCheck = useAsyncSearch<boolean>(
   async (code, signal) => {
     const result = await checkTicketCode(code, editingId.value, { signal });
-    if (!result.success) return null;                 // 校验接口失败不阻塞用户填写
+    if (!result.ok) return null;                      // 校验接口失败不阻塞用户填写
     if (result.data.isTaken) {
       form.setFieldError('code', '该工单编号已存在，请更换后重试');
       return true;
     }
+    form.clearFieldError('code');
     return false;
   },
   { delayMs: 500 },
 );
 
-function handleChange(field: keyof TicketFormValues, value: unknown): void {
-  form.values[field] = value;
+function handleChange<K extends keyof TicketFormValues>(field: K, value: TicketFormValues[K]): void {
+  form.setField(field, value);
   form.handleChange(field);
 
   // 仅在本地格式校验已通过时才查唯一性
@@ -138,10 +139,11 @@ export function validateForm(values: TicketFormValues): ValidationErrors<TicketF
 ```
 
 ```typescript
-// ✅ 提交载荷剔除隐藏字段残留，避免把上次填的回访时间带给后端
+// ✅ 运行时显式解构剔除 id 与隐藏字段残留，避免仅靠类型标注而运行时泄漏
 export function toSubmitPayload(values: TicketFormValues): Omit<TicketFormValues, 'id'> {
+  const { id: _id, ...rest } = values;
   return {
-    ...values,
+    ...rest,
     followUpAt: values.needsFollowUp ? values.followUpAt : null,
   };
 }
@@ -243,7 +245,7 @@ it('should_accept_file_exactly_at_size_limit', () => {
 **成功**：
 - 跳转到目标页面或
 - 关闭弹窗/抽屉或
-- 显示"保存成功"提示（1秒后消失）
+- 显示"保存成功"提示（3–5 秒后消失或可手动关闭）
 - 不静默成功，必须有反馈
 
 **失败**：

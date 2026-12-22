@@ -47,16 +47,22 @@ function fetchUserData(id: string) {
 业务 Service 方法只描述"调哪个接口、返回什么类型"。
 
 ```typescript
-// ✅ 唯一出口承担 try-catch 与错误归一
-async function request<T>(method: string, path: string, options: RequestOptions) {
+// ✅ 唯一出口承担 try-catch、HTTP 状态码与业务 code === 0 双层校验及错误归一
+async function request<T>(method: string, path: string, options: RequestOptions): Promise<Result<T>> {
   try {
     const response = await send(method, path, options);
-    if (response.status >= 400) {
-      return { success: false, error: toStandardError(response.status, response.payload) };
+    if (response.status < 200 || response.status >= 300) {
+      return { ok: false, error: toStandardError(response.status, response.payload, response.headers) };
     }
-    return { success: true, data: response.payload.data as T };
+    if (!isEnvelope(response.payload)) {
+      return { ok: false, error: INVALID_RESPONSE_ERROR };
+    }
+    if (response.payload.code !== 0) {
+      return { ok: false, error: toBusinessError(response.status, response.payload) };
+    }
+    return { ok: true, data: response.payload.data as T, requestId: response.payload.requestId ?? '' };
   } catch (error) {
-    return { success: false, error: toTransportError(error) };
+    return { ok: false, error: toTransportError(error) };
   }
 }
 
@@ -70,9 +76,9 @@ export function fetchUser(id: string): Promise<Result<User>> {
 // ❌ 每个业务方法各写一遍 try-catch
 export async function fetchUser(id: string): Promise<Result<User>> {
   try {
-    return { success: true, data: await httpClient.get(`/api/users/${id}`) };
+    return { ok: true, data: await httpClient.get(`/api/users/${id}`) };
   } catch (error) {
-    return { success: false, error: transformError(error) };
+    return { ok: false, error: transformError(error) };
   }
 }
 // 问题：N 个接口产出 N 份重复捕获，错误归一规则会逐渐漂移不一致
@@ -81,7 +87,7 @@ export async function fetchUser(id: string): Promise<Result<User>> {
 **强制要求**：
 - Service 层整体不向上抛异常，一律返回 Result
 - try-catch 与错误归一只有一份实现，位于请求出口
-- 返回统一的 Result 类型（success + data/error）
+- 返回统一的 Result 类型（`{ ok: true, data }` / `{ ok: false, error }`）
 - 业务方法禁止重复包裹 try-catch
 
 
@@ -93,7 +99,7 @@ async function loadUserData(id: string) {
   
   const result = await userService.fetchUser(id);
   
-  if (!result.success) {
+  if (!result.ok) {
     setState('error');
     setError(result.error.message);
     return;
@@ -106,7 +112,7 @@ async function loadUserData(id: string) {
 
 **规则**：
 - 接收 Service 返回的 Result
-- 根据 success 判断成功/失败
+- 根据 `ok` 判断成功/失败
 - 转换错误为 UI 状态
 - 不向上抛出异常
 
@@ -130,7 +136,7 @@ async function loadUserData(id: string) {
 - 多个独立接口可以同时发起
 - 互不依赖的数据加载
 
-**先分清 Promise 拒绝与业务失败**：本规范的 Service 返回 `Result`。返回 `{ success: false, error }` 仍是 Promise 正常完成，不会让 `Promise.all` 拒绝。多个此类 Service 可以用 `Promise.all` 同时发起；等返回后，逐项读取 `success`，再决定是否能展示部分数据。
+**先分清 Promise 拒绝与业务失败**：本规范的 Service 返回 `Result`。返回 `{ ok: false, error }` 仍是 Promise 正常完成，不会让 `Promise.all` 拒绝。多个此类 Service 可以用 `Promise.all` 同时发起；等返回后，逐项读取 `ok`，再决定是否能展示部分数据。
 
 ```typescript
 const [userResult, orderResult] = await Promise.all([
@@ -139,7 +145,7 @@ const [userResult, orderResult] = await Promise.all([
 ]);
 ```
 
-如果输入的 Promise 本身会拒绝，`Promise.all` 会在出现拒绝时拒绝，但不会取消其他在途任务。需要保留其余完成结果时，使用 `Promise.allSettled` 等待每项完成或拒绝；`status === 'fulfilled'` 只能证明 Promise 正常完成。如果其值仍是 `Result`，还要检查 `value.success`。见 [ECMAScript Promise 规范](https://tc39.es/ecma262/multipage/control-abstraction-objects.html#sec-promise.all)。
+如果输入的 Promise 本身会拒绝，`Promise.all` 会在出现拒绝时拒绝，但不会取消其他在途任务。需要保留其余完成结果时，使用 `Promise.allSettled` 等待每项完成或拒绝；`status === 'fulfilled'` 只能证明 Promise 正常完成。如果其值仍是 `Result`，还要检查 `value.ok`。见 [ECMAScript Promise 规范](https://tc39.es/ecma262/multipage/control-abstraction-objects.html#sec-promise.all)。
 
 
 ---
@@ -152,7 +158,7 @@ const [userResult, orderResult] = await Promise.all([
 ```typescript
 // ✅ 顺序依赖
 const userResult = await userService.fetchUser(id);
-if (!userResult.success) return;
+if (!userResult.ok) return;
 
 const ordersResult = await orderService.fetchOrders(userResult.data.id);
 ```
@@ -223,11 +229,12 @@ export function useRequestGuard() {
   let latestToken = 0;
 
   function start() {
-    // 发起新请求前先真正中断上一在途请求（单飞覆盖）
-    activeController?.abort();
+    // 先更新当前控制器与序号，再取消旧控制器（防止同步 abort 监听器启动的新请求被覆盖）
+    const previous = activeController;
     const controller = new AbortController();
     activeController = controller;
     const token = ++latestToken;
+    previous?.abort();
 
     return {
       signal: controller.signal,
@@ -240,9 +247,10 @@ export function useRequestGuard() {
   }
 
   function abortAll(): void {
-    activeController?.abort();
+    const previous = activeController;
     activeController = null;
     latestToken += 1;
+    previous?.abort();
   }
 
   onScopeDispose(abortAll);
@@ -261,8 +269,8 @@ try {
   // signal 必须真正传给请求，否则 abort 不会中断任何东西
   const result = await fetchTicketList(query.value, { signal: request.signal });
   if (request.isStale()) return;
-  if (result.success) rows.value = result.data;
-  else if (result.error.code !== 'CANCELED') errorMessage.value = result.error.message;
+  if (result.ok) rows.value = result.data.items;
+  else if (result.error.kind !== 'CANCELED') errorMessage.value = result.error.message;
 } finally {
   if (!request.isStale()) loading.value = false;
   request.done();
@@ -343,6 +351,7 @@ export function createThrottle<A extends unknown[]>(
 ) {
   let lastRunAt = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let lastArgs: A | null = null;
 
   function invoke(...args: A): void {
     const now = Date.now();
@@ -350,15 +359,19 @@ export function createThrottle<A extends unknown[]>(
 
     if (remaining <= 0) {
       lastRunAt = now;
+      lastArgs = null;
       handler(...args);
       return;
     }
-    // 保留最后一次调用，避免用户停止操作后丢掉末次事件
+    // 保存最新参数，确保尾随调用执行的是最后一次事件数据
+    lastArgs = args;
     if (timer === null) {
       timer = setTimeout(() => {
+        const pendingArgs = lastArgs;
         timer = null;
+        lastArgs = null;
         lastRunAt = Date.now();
-        handler(...args);
+        if (pendingArgs !== null) handler(...pendingArgs);
       }, remaining);
     }
   }
@@ -366,6 +379,7 @@ export function createThrottle<A extends unknown[]>(
   invoke.cancel = () => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
+    lastArgs = null;
   };
   return invoke;
 }
@@ -384,7 +398,7 @@ window.addEventListener('scroll', throttle(onScroll, 200));
 
 ### 幂等性前置判断
 
-以 [接口幂等与重试契约](../../common/rules/api-contract.md#幂等与重试契约) 为准。GET 默认允许重试，也可显式关闭。写请求默认不自动重试；仅当项目明确声明此操作可以安全重放，且符合接口契约时才开启。对必须携带幂等键的写请求，同一次逻辑请求的所有尝试必须复用已获后端支持的同一键、同一作用域和相同载荷。不能仅凭调用方传来 `retryable: true` 或有一个同名请求头放行写请求。
+以 [接口幂等与重试契约](../../common/rules/api-contract.md#幂等与重试契约) 为准。仅以下三类请求允许自动重试：**`GET`**（可显式关闭）、显式声明幂等的 **`PUT`/`DELETE`**、或携带 **`Idempotency-Key`** 的写请求（同一次逻辑请求的所有尝试必须复用同一键、同一作用域与相同载荷）。不能仅凭调用方传来 `retryable: true` 放行非幂等写请求。
 
 ```typescript
 // ❌ 不区分幂等性，一律重试
@@ -397,7 +411,7 @@ const result = await fetchWithRetry(() => api.createTicket(values), 3);
 
 **规则**：
 - 先验证操作是否允许自动重试，再验证本次失败是否属于可重试类型；两者都成立才进入退避。
-- 最多尝试 3 次（首次 + 最多 2 次重试，退避间隔 1s、2s；如需 3 次重试则共 4 次尝试，退避 1s、2s、4s）
+- 最多尝试 3 次（首次 + 最多 2 次重试，基线退避 1s、2s 并叠加上限与随机抖动；尊重服务端 `Retry-After`）
 - 使用有上限的指数退避和随机抖动；按接口契约处理服务端的等待提示。
 - 依据 StandardError.retryable 决定，不在调用点各自判断状态码
 - 重试期间若请求已被取消（signal.aborted），立即停止后续重试
@@ -497,7 +511,7 @@ async function loadData() {
   
   const result = await service.fetchData();
   
-  if (result.success) {
+  if (result.ok) {
     setState('success');
     setData(result.data);
   } else {
@@ -516,7 +530,7 @@ async function loadData() {
 ```typescript
 // ✅ 全部成功
 const results = await Promise.all([fetchA(), fetchB()]);
-if (results.every(r => r.success)) {
+if (results.every(r => r.ok)) {
   setState('success');
 } else {
   setState('error');
@@ -526,7 +540,7 @@ if (results.every(r => r.success)) {
 **部分成功可用（Service 均返回 Result）**：
 ```typescript
 const results = await Promise.all([fetchA(), fetchB()]);
-const successData = results.flatMap(result => result.success ? [result.data] : []);
+const successData = results.flatMap(result => result.ok ? [result.data] : []);
 if (successData.length > 0) {
   setState('success');
   setData(successData);
@@ -572,15 +586,15 @@ onScopeDispose(abortAll);
 
 ```typescript
 // ✅
-if (!result.success) {
-  if (result.error.code === 'CANCELED') return;   // 静默返回
+if (!result.ok) {
+  if (result.error.kind === 'CANCELED') return;   // 静默返回
   errorMessage.value = result.error.message;
 }
 ```
 
 ```typescript
 // ❌ 用户快速切换筛选时，被取消的旧请求把页面打成错误态
-if (!result.success) state.value = 'error';
+if (!result.ok) state.value = 'error';
 ```
 
 ---
@@ -604,7 +618,7 @@ async function toggleLike(id: string) {
   const result = await likeService.toggle(id);
   
   // 3. 失败时回滚
-  if (!result.success) {
+  if (!result.ok) {
     setIsLiked(oldState);
     showError('操作失败，请重试');
   }
@@ -627,24 +641,33 @@ async function toggleLike(id: string) {
 
 **实现**：
 ```typescript
-// ✅ 短轮询
-let pollingTimer: NodeJS.Timeout | null = null;
+// ✅ 短轮询（跨环境定时器类型 + 在途防重叠 + Vue 作用域自动停止）
+let pollingTimer: ReturnType<typeof setInterval> | null = null;
+let isPollingInFlight = false;
 
 function startPolling() {
+  if (pollingTimer !== null) return;
   pollingTimer = setInterval(async () => {
-    await fetchData();
+    if (isPollingInFlight) return;
+    isPollingInFlight = true;
+    try {
+      await fetchData();
+    } finally {
+      isPollingInFlight = false;
+    }
   }, 5000); // 5秒轮询一次
 }
 
 function stopPolling() {
-  if (pollingTimer) {
+  if (pollingTimer !== null) {
     clearInterval(pollingTimer);
     pollingTimer = null;
   }
+  isPollingInFlight = false;
 }
 
-// 组件卸载时停止
-onUnmount(() => stopPolling());
+// Vue composable 使用 onScopeDispose（组件内亦可用 onUnmounted）
+onScopeDispose(stopPolling);
 ```
 
 ---
@@ -660,7 +683,7 @@ onUnmount(() => stopPolling());
 async function longPolling() {
   while (isActive) {
     const result = await fetchWithTimeout(30000);
-    if (result.success) {
+    if (result.ok) {
       handleData(result.data);
     }
     await sleep(1000); // 短暂间隔后继续
@@ -675,14 +698,14 @@ async function longPolling() {
 - [ ] 所有异步操作使用 async/await
 - [ ] try-catch 收敛在唯一请求出口，业务 Service 方法未重复包裹
 - [ ] Service 层整体不向上抛异常
-- [ ] 返回统一的 Result 类型（success + data/error）
+- [ ] 返回统一的 Result 类型（`{ ok: true, data }` / `{ ok: false, error }`）
 - [ ] Logic 层处理了错误状态
 - [ ] 独立请求使用 Promise.all 并发
 - [ ] 依赖请求按顺序执行
 - [ ] 搜索输入有防抖处理（300ms）
 - [ ] 同一列表快速切换时取消旧请求；旧请求不能更改数据、错误提示或加载状态
-- [ ] 临时性错误有自动重试（最多3次）
-- [ ] **非幂等写操作（POST）未开启自动重试**
+- [ ] 仅 `429`/`502`/`503`/`504` 与超时/断连按有上限指数退避 + 抖动重试（最多尝试 3 次），尊重 `Retry-After`
+- [ ] **仅 `GET`、显式幂等 `PUT`/`DELETE` 或携带 `Idempotency-Key` 的写请求开启自动重试**
 - [ ] 所有请求设置了超时（默认10秒）
 - [ ] 超时与外部取消联动（超时后底层请求确实被中断）
 - [ ] 组件卸载时取消了未完成的请求

@@ -6,7 +6,7 @@
 
 ## 范围
 
-- 约束业务项目源码（Vue 系 `src/`、小程序 `miniprogram/`）。
+- 约束业务项目源码（Vue 系 `src/`、React/Next.js `src/` 或项目根、小程序 `miniprogram/`）。
 - 不约束：构建配置 glob 与 CSS `url()`、规范库 `.md` 示例代码、第三方裸包
   （`vue`、`dayjs`、`@arco-design/web-vue` 等 `@scope/pkg` 形态不受影响）。
 
@@ -14,6 +14,7 @@
 
 - 只允许单一业务别名 `@/`，禁止 `@components` 等多别名。
 - Vue：`@/` = `src/`（`tsconfig paths {"@/*":["src/*"]}` + `vite resolve.alias {"@": "./src"}`）。
+- React / Next.js：见 `frontend/frameworks/react/README.md` 与 `frontend/frameworks/react/nextjs/README.md`；Vite React 与 Vue 同构配 `paths` + `resolve.alias`，Next.js 使用内置 `tsconfig.json` `paths` 别名。
 - 小程序：`@/` = `miniprogram/`（`tsconfig baseUrl:"." + paths {"@/*":["miniprogram/*"]}`，
   由开发者工具 `typescript` 编译插件解析，无需第三方插件）。
 - 测试映射：Vitest 沿用 vite alias；Jest（`ts-jest`）配

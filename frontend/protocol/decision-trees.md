@@ -36,7 +36,7 @@
 | Modal/Drawer 状态 | 触发组件内状态 | Modal 是临时 UI，不是独立页面 |
 | Tab 切换状态（需保留） | URL 参数 | 需要跨 Tab 保持且刷新后可分享 |
 | Tab 切换状态（不需保留） | 父组件状态 | 切换即重置 |
-| 表单草稿（需保留） | URL 参数或 LocalStorage | 需要持久化 |
+| 表单草稿（需保留） | URL 参数或 LocalStorage | 仅限非敏感字段持久化；**禁存密码、证件号、令牌或支付信息**，且须按用户/租户隔离并在登出时清理 |
 | 表单草稿（不需保留） | 组件内状态 | 提交或取消即清除 |
 | 列表筛选条件（需保留） | URL 参数为唯一来源 | 刷新后保持（见 `frontend/rules/store.md`「需刷新保持的状态一律以 URL 为唯一来源，不得以 Store 作为替代」） |
 | 列表筛选条件（不需保留） | 组件内状态 | 刷新即重置 |
@@ -324,13 +324,13 @@ interface Options {
 开始：捕获到错误
   ↓
 问：错误类型？
-  ├─ 网络错误（超时/断网/5xx）→ 可重试
-  ├─ 业务错误（4xx/业务码）→ 不可重试
+  ├─ 网络错误（超时/断网/502/503/504/429）→ 仅限 GET、显式幂等 PUT/DELETE 或携带 Idempotency-Key 的写请求可重试
+  ├─ 其他服务端/业务错误（500/4xx/业务码）→ 不可重试
   └─ 客户端错误（验证失败）→ 不可重试
     ↓
 可重试错误：
-  问：是否已重试 3 次？
-    ├─ 否 → 指数退避后重试
+  问：是否已达到最大尝试次数（默认 3 次：首次 + 2 次重试）？
+    ├─ 否 → 有上限指数退避 + 随机抖动后重试（尊重 Retry-After 与 AbortSignal）
     └─ 是 → 展示错误 + 手动重试按钮
     
 不可重试错误：
@@ -403,10 +403,14 @@ Hook 的职责是"取数 + 管 UI 状态"，Logic 的职责是"判定业务规�
 这些一律下沉 Logic；Hook 只负责调用顺序、UI 状态与错误分流。
 
 ```typescript
-// ✅ Hook 直连 Service 取数，判定交给 Logic
+// ✅ Hook 直连 Service 取数，先判 ok，判定交给 Logic
 const result = await fetchTicketList(query.value, { signal });
 if (isStale()) return;
-state.value = resolveListState(result.data.list);   // 判定在 Logic
+if (!result.ok) {
+  if (result.error.kind !== 'CANCELED') errorMessage.value = result.error.message;
+  return;
+}
+state.value = resolveListState(result.data.items, query.value.page);   // 判定在 Logic
 ```
 
 ```typescript

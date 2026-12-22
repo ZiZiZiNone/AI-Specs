@@ -31,6 +31,9 @@ export function useTicketQuery() {
       push(applyFilterChange(query.value, patch)),
     changePage: (page: number, pageSize: number) =>
       push(applyPageChange(query.value, page, pageSize)),
+    changeSort: (sortBy: TicketSortField, sortOrder: SortOrder) =>
+      push(applyFilterChange(query.value, { sortBy, sortOrder })),
+    goToPage: (page: number) => push(applyPageChange(query.value, page, query.value.pageSize)),
   };
 }
 ```
@@ -117,16 +120,17 @@ async function load(): Promise<void> {
   if (isStale()) return;
   isRefreshing.value = false;
 
-  if (!result.success) {
-    if (result.error.code === 'CANCELED') return;  // 取消是预期行为，不是故障
+  if (!result.ok) {
+    if (result.error.kind === 'CANCELED') return;  // 取消是预期行为，不是故障
     errorMessage.value = result.error.message;
     if (!hasData) state.value = 'error';           // 首次失败才整体转错误态
     return;
   }
 
+  errorMessage.value = null;                       // 刷新成功清空残留错误条
   list.value = result.data.items;
   total.value = result.data.page.total;
-  state.value = resolveListState(result.data.items);
+  state.value = resolveListState(result.data.items, query.value.page); // page > 1 为空时保持 success
 }
 ```
 
@@ -169,7 +173,7 @@ async function changePriority(id: string, priority: TicketPriority): Promise<Act
     rows.value = optimistic;
 
     const result = await updateTicketPriority(id, priority);
-    if (result.success) return { isSuccess: true, message: '优先级已更新' };
+    if (result.ok) return { isSuccess: true, message: '优先级已更新' };
 
     const currentIndex = rows.value.findIndex((row) => row.id === id);
     if (currentIndex >= 0) {

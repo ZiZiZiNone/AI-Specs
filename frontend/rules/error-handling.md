@@ -39,14 +39,21 @@
 - 区分超时与用户取消（前者是故障，后者是预期行为）
 - 不在 Service 层展示错误（仅返回错误对象）
 
-**标准错误对象结构**：
+**统一结果与标准错误对象结构**：
 ```typescript
+type Result<T> =
+  | { ok: true; data: T; requestId?: string }
+  | { ok: false; error: StandardError };
+
 interface StandardError {
-  code: string;           // 错误码（业务码或标准错误码）
+  kind: 'HTTP_ERROR' | 'BIZ_ERROR' | 'INVALID_RESPONSE' | 'TIMEOUT' | 'NETWORK_ERROR' | 'CANCELED' | 'UNAUTHORIZED' | 'UNKNOWN';
+  code: string | number;  // 错误码（业务码或标准错误码）
+  status?: number;        // HTTP 状态码（存在时）
   message: string;        // 用户可读的错误信息
-  type: 'network' | 'business' | 'client';
+  type?: 'network' | 'business' | 'client';
   details?: unknown;      // 详细信息（可选，供调试）
   retryable: boolean;     // 是否可重试；须被重试逻辑真实消费，不可只标不用
+  retryAfterMs?: number;  // 服务端 Retry-After 解析出的等待毫秒数
 }
 ```
 
@@ -54,20 +61,26 @@ interface StandardError {
 来源：`frontend/examples/golden/service-layer.md`「1. 统一请求出口承担 try-catch」与「4. 错误归一为 StandardError」：try-catch 只收敛在唯一请求出口，业务 Service 方法不重复包裹。
 
 ```typescript
-// ✅ Service 统一错误处理：try-catch 只在这一处
-async function attemptOnce<T>(method: string, path: string, options: RequestOptions) {
+// ✅ Service 统一错误处理：try-catch 只在这一处，双层校验 HTTP 状态与业务 code === 0
+async function attemptOnce<T>(method: string, path: string, options: RequestOptions): Promise<Result<T>> {
   const guard = withTimeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS, options.signal);
   try {
     const response = await send(method, path, options, guard.signal);
-    if (response.status >= 400) {
-      return { success: false, error: toStandardError(response.status, response.payload) };
+    if (response.status < 200 || response.status >= 300) {
+      return { ok: false, error: toStandardError(response.status, response.payload, response.headers) };
     }
-    return { success: true, data: (response.payload as SuccessPayload<T>).data };
+    if (!isEnvelope(response.payload)) {
+      return { ok: false, error: INVALID_RESPONSE_ERROR };
+    }
+    if (response.payload.code !== 0) {
+      return { ok: false, error: toBusinessError(response.status, response.payload) };
+    }
+    return { ok: true, data: response.payload.data as T, requestId: response.payload.requestId ?? '' };
   } catch (error) {
     if (isAbortError(error)) {
-      return { success: false, error: guard.isTimeout() ? TIMEOUT_ERROR : CANCELED_ERROR };
+      return { ok: false, error: guard.isTimeout() ? TIMEOUT_ERROR : CANCELED_ERROR };
     }
-    return { success: false, error: NETWORK_ERROR };
+    return { ok: false, error: NETWORK_ERROR };
   } finally {
     guard.dispose();
   }
@@ -84,9 +97,9 @@ export function fetchTicketDetail(id: string, context: RequestContext = {}) {
 export async function fetchUserList(params: UserListParams) {
   try {
     const response = await axios.get('/api/users', { params, timeout: 10000 });
-    return { success: true, data: response.data.data };
+    return { ok: true, data: response.data.data };
   } catch (error) {
-    return { success: false, error: transformError(error) };
+    return { ok: false, error: transformError(error) };
   }
 }
 ```
@@ -108,11 +121,11 @@ export async function fetchUserList(params: UserListParams) {
 
 ```typescript
 // ✅ 按错误码决定策略：取消不算故障，字段级错误落到字段
-if (!result.success) {
-  if (result.error.code === 'CANCELED') return;          // 预期行为，静默
+if (!result.ok) {
+  if (result.error.kind === 'CANCELED') return;          // 预期行为，静默
   if (result.error.code === 'CODE_TAKEN') {              // 可归属到字段
     setFieldError('code', result.error.message);
-    return { isSuccess: false, focusField: 'code', message: result.error.message };
+    return { ok: false, focusField: 'code', message: result.error.message };
   }
   errorMessage.value = result.error.message;             // 其余交由 UI 整体展示
   if (!hasData) state.value = 'error';                   // 已有数据则不整片清空
@@ -173,12 +186,13 @@ if (props.error.type === 'network') Modal.error({ content: '网络异常' });
 ## 错误处理策略
 
 ### 可重试错误
-- 网络超时
-- 服务器临时不可用（5xx）
-- 限流错误（429）
+- 网络超时或断连
+- 仅限 HTTP `502`/`503`/`504`（不可将所有 `5xx` 如 `500`/`501` 盲目重试）
+- 限流错误（`429`，须尊重 `Retry-After`）
 
 **处理**：
-- 自动重试（最多 3 次，指数退避）
+- 仅对 **`GET`**、显式声明幂等的 **`PUT`/`DELETE`** 或携带 **`Idempotency-Key`** 的写请求自动重试（最多尝试 3 次：首次 + 2 次重试）
+- 使用有上限的指数退避 + 随机抖动，并尊重 `Retry-After`；退避等待须响应 `AbortSignal`
 - 或提供"重试"按钮给用户
 
 ### 不可重试错误
@@ -247,7 +261,8 @@ if (props.error.type === 'network') Modal.error({ content: '网络异常' });
 ## 错误日志
 
 ### 必须记录
-- 错误类型和错误码
+- `requestId` / `traceId`（关联前后端全链路日志）
+- 错误类型（`kind`）和错误码（`code`）
 - 触发错误的用户操作
 - 请求参数（脱敏后）
 - 时间戳和用户标识

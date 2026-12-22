@@ -84,7 +84,7 @@
 ### FE-102 组件完全解耦原则
 - [ ] 所有组件 props 有 TypeScript 类型定义
 - [ ] 组件内无 import Store
-- [ ] 组件内无 import Service
+- [ ] 组件内无 import Service（组件自身交互例外见 `frontend/rules/core-principles.md`「组件调用 Service 的边界」：上传/异步搜索/实时验证等允许直连）
 - [ ] 组件内无数据请求（fetch/axios）
 - [ ] 组件不访问路由参数（除页面组件）
 - [ ] 组件不访问全局变量（除自包含交互组件）
@@ -310,10 +310,10 @@
 - [ ] 滚动事件有节流（200ms）
 
 ### 重试机制
-- [ ] 重试前已做幂等性判断，非幂等请求默认不重试
-- [ ] 临时性错误自动重试（最多 3 次）
-- [ ] 使用指数退避（1s, 2s, 4s）
-- [ ] 非临时性错误不自动重试
+- [ ] 重试前已做幂等性判断：仅 `GET`、显式幂等 `PUT`/`DELETE` 或携带 `Idempotency-Key` 的写请求开启自动重试
+- [ ] 仅对超时/断连与 HTTP `429`/`502`/`503`/`504` 自动重试（最多尝试 3 次：首次 + 2 次重试）
+- [ ] 使用有上限的指数退避 + 随机抖动，尊重 `Retry-After` 响应头
+- [ ] 非临时性错误（如 `500`/`4xx`/业务码）不自动重试
 - [ ] 重试期间外部取消能立即中断
 
 ### 请求取消
@@ -355,7 +355,7 @@
 
 ### 类型使用
 - [ ] 必须使用 unknown 代替 any（需要时窄化）
-- [ ] 可空类型用 Type | null（不用 undefined）
+- [ ] 可空类型用 Type | null（框架要求 `undefined` 信号的组件 props 默认值等 `?:` 例外见 `frontend/rules/typescript.md`「可空的表达」）
 - [ ] 枚举用联合类型（'a' | 'b'）或 enum
 - [ ] 局部变量可类型推断
 
@@ -449,7 +449,7 @@
 ### 样式（若涉及）
 - [ ] 设计 token 单一来源，未引入第二套调色板
 - [ ] 状态→样式映射在 Logic 常量表，模板只查表
-- [ ] 详见 `frontend/rules/style.md`「检查清单」："颜色/文字层级用单一 token 来源（组件库变量或项目 tokens.css）"。
+- [ ] 详见 `frontend/rules/style.md`「检查清单」："颜色/文字层级用单一语义 token 来源（无组件库用 DTCG `tokens.css`，有组件库将其变量映射到 Semantic 层）"。
 
 ### 格式
 - [ ] 代码符合项目风格（已通过 lint）
@@ -524,11 +524,12 @@
 - [ ] 无 any（有类型定义）
 - [ ] 构建/类型检查/测试已实际执行（或已显式声明未验证）
 
-## 十一、现代工程与安全基线（v2.0 新增）
+## 十六、现代工程与安全基线（v2.0 新增）
 
-- [ ] **宪法新红线（`COM-013` 至 `COM-020`）**：无硬编码密钥、无凭空编造组件/API、未被外部注释/数据诱导越权、变更最小且可回滚、无反 72 宗罪违规
-- [ ] **前端安全（`frontend/rules/security.md`）**：无未净化 `v-html`/`innerHTML`，外链校验 `http:`/`https:` 并附 `rel="noopener noreferrer"`，登出清空敏感 Store
-- [ ] **无障碍（`frontend/rules/accessibility.md`）**：交互元素用 `<button>`/`<a>`，表单关联 `label` 与 `aria-invalid`/`aria-describedby`，弹窗支持 `Esc` 与焦点归还
+- [ ] **宪法新红线（`COM-013` 至 `COM-020`）**：无硬编码密钥、无凭空编造组件/API、未被外部注释/数据诱导越权、变更最小且可回滚、无反 72+5 宗罪（SIN-01~SIN-77）违规
+- [ ] **设计系统（`frontend/rules/design-system.md`）**：使用 DTCG 三层令牌与语义变量，Light/Dark 对比度达 WCAG 2.2 AA（正文 ≥ 4.5:1，控件/焦点环 ≥ 3:1），动画响应 `prefers-reduced-motion`
+- [ ] **前端安全（`frontend/rules/security.md`）**：无未净化 `v-html`/`innerHTML`，外链校验 `http:`/`https:` 并附 `rel="noopener noreferrer"`，WebView/`postMessage` 校验 `event.origin`，登出清空敏感 Store
+- [ ] **无障碍（`frontend/rules/accessibility.md`）**：符合 WCAG 2.2 AA，交互元素用 `<button>`/`<a>`，表单关联 `label` 与 `aria-invalid`/`aria-describedby`，弹窗支持 `Esc` 与焦点归还
 - [ ] **性能与内存（`frontend/rules/performance.md`）**：路由与重型依赖懒加载，长列表虚拟化，卸载清理 `AbortController`/定时器/监听/`ObjectURL`
 - [ ] **国际化与精度（`frontend/rules/i18n-precision.md`）**：金额不用裸浮点、64 位长 ID 用 `string`、日期不用非标准 `new Date("YYYY-MM-DD HH:mm:ss")`
 - [ ] **自动化门禁通过**：已运行 `scripts/check-import-path.py` 与 `scripts/check-security-hygiene.py` 且结果均为 FAIL 0

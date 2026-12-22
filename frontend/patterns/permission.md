@@ -63,6 +63,6 @@ export function resolveTicketRowAbility(user: SessionUser | null, row: Ticket) {
 
 ## v2.0 异步鉴权、运行时降级与数据级权限
 
-- **异步会话等待**：路由守卫与首屏渲染必须等待 `session.ensureLoaded()` 单飞完成，未就绪时展示全屏骨架而非直接放行。
+- **异步会话等待**：路由守卫与首屏渲染须等待会话就绪再判定权限，未就绪时展示加载提示或骨架而非直接放行；复用项目现有加载入口或状态管理（Vue 侧如 `session.ensureLoaded()` 单飞等待；React 侧按 `frontend/frameworks/react/router.md` 使用现有路由加载入口，勿为凑规范新造同名方法）。
 - **运行时权限降级与切租户**：会话刷新或切换租户后若权限收缩，立即清空受限 Store 缓存并将当前无权页面重定向至工作台/403。
 - **数据级与字段级权限**：除页面/按钮权限外，涉及他人数据归属（ABAC）或敏感字段（如底价、手机号）时，由后端权威裁决并裁剪字段，前端仅按返回能力标记渲染。

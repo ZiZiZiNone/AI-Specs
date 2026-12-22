@@ -22,15 +22,22 @@ async function attemptOnce<T>(
 
   try {
     const response = await send(method, path, options, guard.signal);
-    if (response.status >= 400) {
-      return { success: false, error: toStandardError(response.status, response.payload) };
+    const httpFailed = response.status < 200 || response.status >= 300;
+    if (httpFailed) {
+      return { ok: false, error: toStandardError(response.status, response.payload, response.headers) };
     }
-    return { success: true, data: (response.payload as SuccessPayload<T>).data };
+    if (!isEnvelope(response.payload)) {
+      return { ok: false, error: INVALID_RESPONSE_ERROR };
+    }
+    if (response.payload.code !== 0) {
+      return { ok: false, error: toBusinessError(response.status, response.payload) };
+    }
+    return { ok: true, data: response.payload.data as T, requestId: response.payload.requestId ?? '' };
   } catch (error) {
     if (isAbortError(error)) {
-      return { success: false, error: guard.isTimeout() ? TIMEOUT_ERROR : CANCELED_ERROR };
+      return { ok: false, error: guard.isTimeout() ? TIMEOUT_ERROR : CANCELED_ERROR };
     }
-    return { success: false, error: NETWORK_ERROR };
+    return { ok: false, error: NETWORK_ERROR };
   } finally {
     guard.dispose();
   }
@@ -94,7 +101,7 @@ function withTimeout(timeoutMs: number, externalSignal?: AbortSignal) {
 
 ## 3. 幂等性决定是否重试
 
-**解决的问题**：请求调用方的布尔开关不应越过重放条件。本例只实现 GET 自动重试，布尔值可关闭 GET 重试，但不能开启任何写重试。业务如要支持写重试，须按 [接口契约](../../../common/rules/api-contract.md#幂等与重试契约) 另行声明并验证。以下是可取消退避的核心逻辑，生产还须按契约加抖动及处理服务端等待提示。
+**解决的问题**：请求调用方的布尔开关不应越过重放条件。仅对 **`GET`**、显式声明幂等的 **`PUT`/`DELETE`**（`options.idempotent === true`）或携带 **`Idempotency-Key`** 的写请求，在网络超时/断连或 HTTP **`429`/`502`/`503`/`504`** 下执行有上限的指数退避 + 随机抖动重试，并尊重 **`Retry-After`** 响应头（超过上限则中止重试返回错误）。契约细则见 [接口契约](../../../common/rules/api-contract.md#幂等与重试契约)。
 
 来源：`services/httpClient.ts` + `services/ticket.service.ts`
 
@@ -113,17 +120,27 @@ function delayWithSignal(ms: number, signal?: AbortSignal): Promise<boolean> {
   });
 }
 
-async function request<T>(method: string, path: string, options: RequestOptions = {}) {
-  if (options.signal?.aborted) return { success: false, error: CANCELED_ERROR };
-  const allowRetry = method.toUpperCase() === 'GET' && options.retryable !== false;
+function canAutoRetry(method: string, options: RequestOptions): boolean {
+  if (options.retryable === false) return false;
+  const upper = method.toUpperCase();
+  if (upper === 'GET') return true;
+  if ((upper === 'PUT' || upper === 'DELETE') && options.idempotent === true) return true;
+  return Boolean(options.headers?.['Idempotency-Key'] || options.headers?.['idempotency-key']);
+}
+
+async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<Result<T>> {
+  if (options.signal?.aborted) return { ok: false, error: CANCELED_ERROR };
+  const allowRetry = canAutoRetry(method, options);
   let lastResult = await attemptOnce<T>(method, path, options);
 
-  for (let attempt = 1; allowRetry && attempt < MAX_RETRY; attempt += 1) {
-    if (lastResult.success || !lastResult.error.retryable) break;
-    if (options.signal?.aborted) return { success: false, error: CANCELED_ERROR };
+  for (let attempt = 1; allowRetry && attempt < MAX_ATTEMPTS; attempt += 1) {
+    if (lastResult.ok || !lastResult.error.retryable) break;
+    if (options.signal?.aborted) return { ok: false, error: CANCELED_ERROR };
 
-    const ok = await delayWithSignal(RETRY_BASE_DELAY_MS * 2 ** (attempt - 1), options.signal);
-    if (!ok || options.signal?.aborted) return { success: false, error: CANCELED_ERROR };
+    const delayMs = resolveRetryDelayMs(lastResult.error.retryAfterMs, attempt - 1); // 指数退避 + 抖动，尊重 Retry-After
+    if (delayMs === null) break;
+    const ok = await delayWithSignal(delayMs, options.signal);
+    if (!ok || options.signal?.aborted) return { ok: false, error: CANCELED_ERROR };
     lastResult = await attemptOnce<T>(method, path, options);
   }
   return lastResult;
@@ -147,38 +164,53 @@ export function createTicket(values: Omit<TicketFormValues, 'id'>) {
 来源：`services/errorMapper.ts`
 
 ```typescript
-export function toStandardError(status: number, payload: unknown): StandardError {
+export function toStandardError(
+  status: number,
+  payload: unknown,
+  headers?: Headers,
+): StandardError {
+  const retryable = [429, 502, 503, 504].includes(status);
+  const retryAfterMs = retryable ? parseRetryAfterMs(headers) : undefined;
   // 错误种类与能否重试分别判断
   if (status >= 500) {
     return {
+      kind: 'HTTP_ERROR',
+      status,
       code: 'SERVER_ERROR',
       message: '服务暂时不可用，请稍后重试',
       type: 'network',
       details: payload,
-      retryable: [502, 503, 504].includes(status),
+      retryable,
+      retryAfterMs,
     };
   }
 
   const business = readBusinessError(payload);
   if (business) {
     return {
+      kind: 'HTTP_ERROR',
+      status,
       code: business.code,
       message: business.message,
       type: 'business',
       details: payload,
-      retryable: status === 429,
+      retryable,
+      retryAfterMs,
     };
   }
 
   const mapped = HTTP_MESSAGES[status];
   return mapped
-    ? { ...mapped, type: 'business', details: payload, retryable: status === 429 }
+    ? { kind: 'HTTP_ERROR', status, ...mapped, type: 'business', details: payload, retryable, retryAfterMs }
     : {
+        kind: 'HTTP_ERROR',
+        status,
         code: `HTTP_${status}`,
         message: '操作失败，请稍后重试或联系管理员',
         type: 'business',
         details: payload,
-        retryable: status === 429,
+        retryable,
+        retryAfterMs,
       };
 }
 ```

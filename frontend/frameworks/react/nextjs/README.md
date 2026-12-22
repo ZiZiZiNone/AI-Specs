@@ -124,7 +124,7 @@ import { updateTag } from 'next/cache';
 
 export async function POST() {
   updateTag('catalog'); // 错误：updateTag 仅允许在 Server Actions 内调用
-  return Response.json({ code: 0, message: 'ok', data: null });
+  return Response.json({ code: 0, message: 'ok', data: null, requestId: 'req_placeholder' });
 }
 ```
 
@@ -135,7 +135,8 @@ import { revalidateTag } from 'next/cache';
 export async function POST(request: Request) {
   // 先校验 Webhook 签名，再执行失效（省略签名实现）
   revalidateTag('catalog', 'max');
-  return Response.json({ code: 0, message: 'ok', data: null });
+  const requestId = request.headers.get('x-request-id') ?? crypto.randomUUID();
+  return Response.json({ code: 0, message: 'ok', data: null, requestId });
 }
 ```
 
@@ -148,6 +149,7 @@ export async function POST(request: Request) {
 ## 4. 流式渲染、错误边界与 `proxy.ts`（原 `middleware.ts`）
 
 - **局部流式降级**：对独立慢查询区块包裹 `<Suspense fallback={...}>` 或提供路由级 `loading.tsx`，避免单个慢依赖拖白整页。
+- **防 SSR Hydration 不匹配**：首屏渲染严禁依赖非确定值或仅浏览器环境状态（`Date.now()`、`Math.random()`、`window`/`localStorage`、未固定时区/locale 的日期格式化）；须在服务端传入稳定值，或延后至客户端 `useEffect` 挂载后再渲染。
 - **故障与缺失边界**：关键路由配套 `error.tsx`（必须为 `'use client'`，生产态脱敏展示并提供 `reset` 重试，严禁把堆栈或 SQL 透给用户，`COM-017`）与 `not-found.tsx`（资源不存在或归属隔离隐藏）。
 - **`proxy.ts` 取代已弃用的 `middleware.ts`**：自 Next.js 16 起，`middleware.ts` 已标记弃用并重命名为 `proxy.ts`（导出函数名 `proxy`）。关键约束：
   - `proxy.ts` 固定运行在 **Node.js runtime**，**禁止**在文件内导出 `runtime` 配置（如 `export const runtime = 'edge'` 会直接触发构建错误）。
