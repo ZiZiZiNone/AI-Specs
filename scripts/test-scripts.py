@@ -62,6 +62,9 @@ class ReferenceGatesTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("go") and shutil.which("gofmt"), "需要 Go 工具链")
     def test_go_reference_respects_configured_build_directory(self):
         cache = subprocess.check_output(["go", "env", "GOCACHE"], text=True).strip()
+        cgo_enabled = subprocess.check_output(["go", "env", "CGO_ENABLED"], text=True).strip()
+        cc_bin = subprocess.check_output(["go", "env", "CC"], text=True).strip()
+        resolved_cc = shutil.which(cc_bin) or cc_bin
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp) / "not-a-directory"
             home.touch()
@@ -70,6 +73,7 @@ class ReferenceGatesTest(unittest.TestCase):
             result = subprocess.run(
                 [sys.executable, str(SCRIPTS_DIR / "check-all.py"), "--stack", "go"],
                 env={**os.environ, "HOME": str(home), "USERPROFILE": str(home), "GOENV": "off",
+                     "CGO_ENABLED": cgo_enabled, "CC": resolved_cc,
                      "GOCACHE": cache, "GOPATH": str(Path(tmp) / "gopath"),
                      "GOTMPDIR": str(build), "PYTHONIOENCODING": "utf-8"},
                 capture_output=True, encoding="utf-8", check=False,

@@ -83,16 +83,17 @@ class HooksAdapterTest(unittest.TestCase):
             self.assertNotIn("backend/kotlin/README.md", adapter.engineering.route_files(unrelated))
 
     def test_kotlin_receipt_is_language_and_input_bound(self) -> None:
-        command = f'python3 "{adapter.HOOKS_DIR}/kotlin_verify.py" --root "/tmp/Fixture" --project Orders Orders/A.kt'
+        root = Path(tempfile.gettempdir()).resolve() / "Fixture"
+        command = f'python3 "{adapter.HOOKS_DIR}/kotlin_verify.py" --root "{root}" --project Orders Orders/A.kt'
         receipt = {"project": "Orders", "sources": ["Orders/A.kt"], "executed": 2, "fingerprint": "current"}
-        kind = "test:kotlin:/tmp/Fixture/Orders@current"
+        kind = f"test:kotlin:{root / 'Orders'}@current"
         def invalid(record):
             return adapter.invalid_verification(kind, "KOTLIN-RECEIPT " + json.dumps(record), command)
         self.assertFalse(invalid(receipt))
         self.assertTrue(invalid(receipt | {"sources": ["Orders/Other.kt"]}))
         self.assertTrue(invalid(receipt | {"fingerprint": "previous"}))
         self.assertTrue(invalid(receipt | {"executed": 0}))
-        self.assertTrue(adapter.invalid_verification("test:cpp:/tmp/Fixture/Orders@current", "", command))
+        self.assertTrue(adapter.invalid_verification(f"test:cpp:{root / 'Orders'}@current", "", command))
 
     def test_kotlin_requires_real_nonempty_passing_test_records(self) -> None:
         self.assertEqual(kotlin_verify.executed_tests("JUNIT-EVIDENCE 2 0 0 expected=2 assumptions=0"), 2)
@@ -151,8 +152,9 @@ class HooksAdapterTest(unittest.TestCase):
 
     def test_dotnet_receipt_requires_visible_matching_nonempty_evidence(self) -> None:
         entry = adapter.HOOKS_DIR / "dotnet_verify.py"
-        cmd = f'python3 "{entry}" --root "/workspace" --owner "A.csproj" --suite "A.Tests.csproj" "Order.cs"'
-        kind = "test:dotnet:/workspace/A.csproj@fingerprint"
+        root = Path(tempfile.gettempdir()).resolve() / "workspace"
+        cmd = f'python3 "{entry}" --root "{root}" --owner "A.csproj" --suite "A.Tests.csproj" "Order.cs"'
+        kind = f"test:dotnet:{root / 'A.csproj'}@fingerprint"
         data = dict(owner="A.csproj", suite="A.Tests.csproj", sources=["Order.cs"],
                     fingerprint="fingerprint", executed=2)
         encode = lambda value: "DOTNET-RECEIPT " + json.dumps(value)
@@ -1230,6 +1232,7 @@ class HooksAdapterTest(unittest.TestCase):
 
     def test_codex_transcript_progress_verification_and_cancel(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
             transcript = Path(tmp) / "rollout.jsonl"
             now = datetime.now(timezone.utc)
             records = []
