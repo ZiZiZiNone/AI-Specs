@@ -33,6 +33,12 @@
 
 验收覆盖没有标记、部分匹配、标记重复及只剩标记；应原样保留非匹配文本，有重复标记时只删一份。如果合同要求缺少标记时报错，先验证匹配，再移除，不把原样返回当作通过。参见 [Python 字符串方法](https://docs.python.org/3/library/stdtypes.html#str.removeprefix)。
 
+### 复合文件后缀按完整标记替换
+
+文件命名约定把 `.csv.gz` 当作一个完整后缀时，先检查 `path.name` 是否以它结尾，并确认移除后仍有名称；用 `removesuffix(".csv.gz")` 只移除一次，再拼目标后缀。若在原目录生成结果，用 `path.with_name(new_name)` 保留父目录；若输出到指定目录，用 `output_dir / new_name`。不要用 `with_suffix(".json")` 替换复合后缀：它只替换最后一段，把 `report.v2.csv.gz` 变成 `report.v2.csv.json`，而不是 `report.v2.json`。合同只要求替换最后一段时，仍用 `with_suffix()`。
+
+从真实导出入口核对普通文件名、带版本号的名称、重复复合后缀只去一份、父目录含点，以及缺少完整后缀或移除后无名称时拒绝。核对写入的确切文件名和内容，拒绝时不动上次结果。参见 [Python pathlib.PurePath.with_suffix](https://docs.python.org/3.13/library/pathlib.html#pathlib.PurePath.with_suffix)。
+
 ### 键和值之间只拆第一个固定分隔符
 
 格式约定「非空键 + 第一个固定分隔符 + 原样值」时，用 `key, found, value = text.partition(sep)`，其中 `sep` 必须非空；先检查 `found` 和键，再按合同处理值。没有分隔符与分隔符后值为空不是同一情况；后续出现的分隔符属于值。也可用 `split(sep, 1)` 并检查恰有两项。不要对不带次数限制的 `split(sep)` 只取前两项，也不默认去除值两端的空白。
