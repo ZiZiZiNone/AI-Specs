@@ -55,7 +55,7 @@ test('Node/TS order service rejects unsupported sort directions instead of defau
     svc.create({ userId: 'u1', itemId, quantity: 1, unitPriceCents, idempotencyKey: itemId });
   }
   const query = { userId: 'u1', sortBy: 'total_cents', pageSize: 1 };
-  for (const [sortOrder, first] of [[undefined, 'b'], ['asc', 'b'], ['desc', 'a']]) {
+  for (const [sortOrder, first] of /** @type {Array<[string | undefined, string]>} */ ([[undefined, 'b'], ['asc', 'b'], ['desc', 'a']])) {
     const result = svc.list({ ...query, sortOrder });
     assert.deepEqual(result.items.map((o) => o.itemId), [first]);
     assert.equal(result.page.total, 3);
@@ -99,9 +99,11 @@ test('Node/TS order records are read-only across creation, list, and replay', ()
     const input = { userId, itemId, quantity: 2, unitPriceCents, idempotencyKey: 'initial' };
     const created = svc.create(input);
     const listed = svc.list({ userId }).items[0];
+    if (!listed) throw new Error('expected listed order');
     const replayed = svc.create(input);
     const acceptedEdits = [created, listed, replayed].map((record) => Reflect.set(record, 'totalCents', 1));
     const reread = svc.list({ userId }).items[0];
+    if (!reread) throw new Error('expected reread order');
     cases.push([acceptedEdits, reread.totalCents, svc.create(input).totalCents, reread.id === created.id]);
   }
   assert.deepEqual(cases, [
@@ -130,4 +132,25 @@ test('Node/TS order rejects non-text order fields before writing', () => {
     assert.equal(svc.create({ ...base, idempotencyKey: 'other', couponCode: 'SUMMER' }).couponCode, 'SUMMER');
     assert.equal(store.seq, 2);
   }
+});
+
+test('Node/TS order service prevents delimiter collisions in scopeKey and payloadHash', () => {
+  const store = new MemoryOrderStore();
+  const svc = new OrderService(store, store, () => 1763884800);
+
+  const first = svc.create({ userId: 'a:b', itemId: 'sku-1', quantity: 1, unitPriceCents: 100, idempotencyKey: 'c' });
+  const second = svc.create({ userId: 'a', itemId: 'sku-1', quantity: 1, unitPriceCents: 100, idempotencyKey: 'b:c' });
+  assert.notEqual(first.id, second.id);
+
+  svc.create({
+    userId: 'u1', itemId: 'a', quantity: 1, unitPriceCents: 100,
+    couponCode: '1|q=1|p=100|c=x', idempotencyKey: 'k-delim',
+  });
+  assert.throws(
+    () => svc.create({
+      userId: 'u1', itemId: 'a|q=1|p=100|c=1', quantity: 1, unitPriceCents: 100,
+      couponCode: 'x', idempotencyKey: 'k-delim',
+    }),
+    (err) => err instanceof DomainError && err.errorCode === 40901,
+  );
 });

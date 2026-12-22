@@ -4,7 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -62,9 +63,21 @@ type PayloadInput struct {
 	CouponCode     string
 }
 
-// ComputePayloadHash 对全部关键业务载荷生成确定性哈希，避免新增字段漏检。
+func writeLenPrefixedField(b *strings.Builder, value string) {
+	b.WriteString(strconv.Itoa(len(value)))
+	b.WriteByte(':')
+	b.WriteString(value)
+	b.WriteByte(';')
+}
+
+// ComputePayloadHash 使用长度前缀编码对全部关键业务载荷生成无歧义确定性哈希。
 func ComputePayloadHash(in PayloadInput) string {
-	raw := fmt.Sprintf("u=%s|i=%s|q=%d|p=%d|c=%s", in.UserID, in.ItemID, in.Quantity, in.UnitPriceCents, in.CouponCode)
-	sum := sha256.Sum256([]byte(raw))
+	var b strings.Builder
+	writeLenPrefixedField(&b, in.UserID)
+	writeLenPrefixedField(&b, in.ItemID)
+	writeLenPrefixedField(&b, strconv.Itoa(in.Quantity))
+	writeLenPrefixedField(&b, strconv.FormatInt(in.UnitPriceCents, 10))
+	writeLenPrefixedField(&b, in.CouponCode)
+	sum := sha256.Sum256([]byte(b.String()))
 	return hex.EncodeToString(sum[:])
 }

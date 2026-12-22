@@ -7,7 +7,7 @@
 
 ## 使用标准库 sqlite3 时区分事务和连接
 
-`with conn:` 处理已有事务的提交或回滚，不负责关闭连接，也不在进入时开启事务。对于本次操作自己创建的短期连接，将连接关闭放在外层，将事务放在内层，先结束事务再关闭。下面的例子针对 Python 3.12 及以上，显式使用 `autocommit=False`：
+`with conn:` 处理已有事务的提交或回滚，不负责关闭连接，也不在进入时开启事务。对于本次操作自己创建的短期连接，将连接关闭放在外层，将事务放在内层，先结束事务再关闭。下面的例子针对 Python 3.12 及以上，显式使用 `autocommit=False`（Python 3.11 无 `autocommit` 参数，沿用默认 `isolation_level=""` 启用事务；切勿设 `isolation_level=None` 开启自动提交）：
 
 ```python
 import sqlite3

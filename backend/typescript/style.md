@@ -5,10 +5,6 @@
 ## 规则
 - 开启 `strict: true`、`noUncheckedIndexedAccess: true`；严禁 `any` 与裸类型断言；所有外部 HTTP/MQ 入参必须经 Zod/Valibot/TypeBox 运行时解析；单函数 ≤ 50 行、参数 ≤ 4 个。
 
-## 检查清单
-- [ ] 通过 `tsc --noEmit` 与自动化单元测试
-- [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
-
 ## 数值副本排序
 
 需要把每项均为有限数值的密集数组按升序排列并保留输入顺序时，必须同时提供数值比较函数并生成新数组。例如 `[...values].sort((a, b) => a - b)`；只有目标运行时和 TypeScript 库声明都支持时，才可用 `values.toSorted((a, b) => a - b)`。省略比较函数会按字符串比较；直接调用 `values.sort(...)` 会改动原数组。如果调用方明确要求原地更新，则不必为此复制。
@@ -107,3 +103,7 @@ const observedSeconds = rawSeconds.filter(isPresent);
 需要从一个有序列表筛出另一集合也包含的编号时，显式遍历约定的列表，用另一个集合的 `has` 做判断。例如同一个编号只输出一次且按左侧首次出现顺序时，可写 `[...new Set(left)].filter(id => allowed.has(id))`。合同允许重复时直接过滤原数组，不用 `Set` 改变重复次数。
 
 `leftSet.intersection(rightSet)` 能算集合交集，但结果采用较小集合的遍历顺序；大小相等时采用接收者顺序。例如左侧 `b,a,c`，右侧 `a,b`，结果是 `a,b`。只关心成员、目标环境支持时仍可以用它。验收比较实际导出的完整数组，覆盖右侧比左侧小且同项反序、右侧变大而匹配项没变、等长、重复、空输入及无匹配。参见 [ECMAScript Set.prototype.intersection](https://tc39.es/ecma262/multipage/keyed-collections.html#sec-set.prototype.intersection)。
+
+## 检查清单
+- [ ] 通过 `tsc --noEmit` 与自动化单元测试
+- [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-020`

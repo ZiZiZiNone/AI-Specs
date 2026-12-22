@@ -6,4 +6,4 @@
 - Service 业务逻辑通过 `Clock` 注入与内存 Fake 仓储跑纯单元测试（不启动 Spring 上下文）；需要真实 DB 语义时使用 Testcontainers。
 
 ## 检查清单
-- [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
+- [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-020`

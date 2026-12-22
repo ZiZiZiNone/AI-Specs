@@ -2,7 +2,7 @@
 
 路径基准：本文所有裸路径相对规范库根 `<SPEC_ROOT>` 解析，首段为 `common/`、`frontend/` 或 `backend/`。见 `<SPEC_ROOT>/README.md`「路径基准」。
 
-基准见 `common/principles.md`「单向依赖原则」与 `backend/README.md`「分层原则（PHP / Go 共用）」。框架差异见 `backend/README.md`「现有子目录」。
+基准见 `common/principles.md`「单向依赖原则」与 `backend/README.md`「分层原则（PHP / Go 共用）」。框架差异见 `backend/README.md`「现有子目录与技术栈覆盖矩阵」。
 
 ## 规则
 

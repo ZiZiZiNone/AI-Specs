@@ -12,4 +12,4 @@
 列表复制不会冻结元素。若组件仍是数组或其他可变对象，优先改为不可变表示；必须保留可变类型时，在接收和返回时都隔离副本，并核对合同期望的相等性。通过实际消费者验收：构造后增删或替换源列表的成员、修改源元素、尝试修改访问器的返回值；另测空列表、顺序与合同允许或禁止的空元素。参见 [Java Record](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Record.html) 与 [List.copyOf](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html#copyOf(java.util.Collection))。
 
 ## 检查清单
-- [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
+- [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-020`

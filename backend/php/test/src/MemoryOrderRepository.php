@@ -46,7 +46,7 @@ final class MemoryOrderRepository implements OrderRepositoryInterface
 
     private static function scopeKey(string $userId, string $key): string
     {
-        return $userId . ':' . $key;
+        return strlen($userId) . ':' . $userId . ':' . strlen($key) . ':' . $key;
     }
 
     public function insert(OrderInput $input, int $totalCents, int $nowTs, int $ttlSeconds): OrderResult

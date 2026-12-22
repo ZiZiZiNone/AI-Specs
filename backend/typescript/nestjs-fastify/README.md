@@ -59,7 +59,11 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const reply = ctx.getResponse<FastifyReply>();
     const req = ctx.getRequest<FastifyRequest>();
     const status = exception instanceof HttpException ? exception.getStatus() : 500;
-    const requestId = String(req.headers['x-request-id'] ?? req.id);
+    const rawRequestId = req.headers['x-request-id'];
+    const requestId =
+      typeof rawRequestId === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(rawRequestId)
+        ? rawRequestId
+        : req.id;
     reply.header('x-request-id', requestId).status(status).send({
       code: status * 100 + 1,
       message: status >= 500 ? 'internal server error' : 'request rejected',

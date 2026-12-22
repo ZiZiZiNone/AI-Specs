@@ -21,10 +21,10 @@ class MemoryOrderStore:
     def __init__(self) -> None:
         self._seq = 0
         self._orders: dict[str, OrderRecord] = {}
-        self._by_scope: dict[str, str] = {}
+        self._by_scope: dict[tuple[str, str], str] = {}
         self._in_tx = False
         self._staged_orders: dict[str, OrderRecord] = {}
-        self._staged_scope: dict[str, str] = {}
+        self._staged_scope: dict[tuple[str, str], str] = {}
         self.rollbacks = 0
 
     @contextmanager
@@ -45,7 +45,7 @@ class MemoryOrderStore:
             self._in_tx = False
 
     def find_by_key(self, user_id: str, key: str, now_ts: int) -> OrderRecord | None:
-        sk = f"{user_id}:{key}"
+        sk = (user_id, key)
         if self._in_tx and sk in self._staged_scope:
             return self._staged_orders[self._staged_scope[sk]]
         oid = self._by_scope.get(sk)
@@ -63,7 +63,7 @@ class MemoryOrderStore:
             quantity=data.quantity, total_cents=total_cents, coupon_code=data.coupon_code,
             status="created", payload_hash=data.payload_hash(), idem_expires_at=now_ts + ttl_seconds,
         )
-        sk = f"{data.user_id}:{data.idempotency_key}"
+        sk = (data.user_id, data.idempotency_key)
         if self._in_tx:
             self._staged_orders[rec.id], self._staged_scope[sk] = rec, rec.id
         else:

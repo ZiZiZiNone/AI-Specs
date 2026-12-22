@@ -83,7 +83,7 @@ func TestOrderList_ClampsPageSizeToMaxAndRejectsUnknownSort(t *testing.T) {
 			t.Fatalf("seed failed: %v", err)
 		}
 	}
-	res, err := svc.List(context.Background(), api.ListOrdersRequest{UserID: "u1", Page: 1, PageSize: 500})
+	res, err := svc.List(context.Background(), api.ListOrdersRequest{UserID: "u1", Page: 1, PageSize: 500, SortOrder: "asc"})
 	if err != nil {
 		t.Fatalf("list failed: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestOrderList_ClampsPageSizeToMaxAndRejectsUnknownSort(t *testing.T) {
 	if res.Items[0].ID != "ord-1" || res.Items[9].ID != "ord-10" {
 		t.Fatalf("expected numeric sequence order, got first=%s tenth=%s", res.Items[0].ID, res.Items[9].ID)
 	}
-	_, err = svc.List(context.Background(), api.ListOrdersRequest{UserID: "u1", SortBy: "drop_table"})
+	_, err = svc.List(context.Background(), api.ListOrdersRequest{UserID: "u1", SortBy: "drop_table", SortOrder: "asc"})
 	if !errors.Is(err, model.ErrUnknownSortField) {
 		t.Fatalf("expected ErrUnknownSortField, got %v", err)
 	}
@@ -146,7 +146,7 @@ func TestOrderCreate_RejectsOutOfRangeTotalBeforeWrite(t *testing.T) {
 			}
 		})
 	}
-	list, err := ctrl.List(ctx, api.ListOrdersRequest{UserID: "u1"})
+	list, err := ctrl.List(ctx, api.ListOrdersRequest{UserID: "u1", SortOrder: "asc"})
 	if err != nil || list.Page.Total != 3 {
 		t.Fatalf("want exactly three stored orders, got total=%d err=%v", list.Page.Total, err)
 	}
@@ -167,7 +167,7 @@ func TestOrderList_ValidatesSortDirection(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, tc := range []struct{ direction, first string }{{"", "b"}, {"asc", "b"}, {"desc", "a"}, {"descending", ""}, {"ASC", ""}, {" desc ", ""}} {
+	for _, tc := range []struct{ direction, first string }{{"", ""}, {"asc", "b"}, {"desc", "a"}, {"descending", ""}, {"ASC", ""}, {" desc ", ""}} {
 		t.Run(tc.direction, func(t *testing.T) {
 			got, err := ctrl.List(ctx, api.ListOrdersRequest{UserID: "u1", SortBy: "total_cents", SortOrder: tc.direction, PageSize: 1})
 			if tc.first == "" {
@@ -202,7 +202,7 @@ func TestOrderList_ReturnsEmptyForUnreachablePage(t *testing.T) {
 		{"empty", "absent", maxInt/2 + 2, 4, 0, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := ctrl.List(ctx, api.ListOrdersRequest{UserID: tc.user, Page: tc.page, PageSize: tc.size})
+			got, err := ctrl.List(ctx, api.ListOrdersRequest{UserID: tc.user, Page: tc.page, PageSize: tc.size, SortOrder: "asc"})
 			if err != nil || got.Items == nil || len(got.Items) != tc.items || got.Page.Page != tc.page ||
 				got.Page.PageSize != tc.size || got.Page.Total != tc.total || got.Page.TotalPages != tc.pages {
 				t.Fatalf("unexpected list result: %#v, err=%v", got, err)
@@ -240,7 +240,7 @@ func TestTransact_CancelBeforeCommitDiscardsStagedOrderAndKey(t *testing.T) {
 			})
 			cancel()
 			svc := logic.NewOrderLogic(store, store, nil, func() time.Time { return now })
-			list, listErr := svc.List(context.Background(), api.ListOrdersRequest{UserID: "shop"})
+			list, listErr := svc.List(context.Background(), api.ListOrdersRequest{UserID: "shop", SortOrder: "asc"})
 			record, keyErr := store.FindByIdempotencyKey(context.Background(), "shop", "draft", now)
 			if listErr != nil {
 				t.Fatalf("read after transaction: %v", listErr)
@@ -257,5 +257,44 @@ func TestTransact_CancelBeforeCommitDiscardsStagedOrderAndKey(t *testing.T) {
 				t.Fatalf("canceled after commit: err=%v items=%d keyErr=%v rollbacks=%d", err, len(list.Items), keyErr, store.Rollbacks)
 			}
 		})
+	}
+}
+
+func TestOrderCreate_NoDelimiterCollision(t *testing.T) {
+	store := dao.NewMemOrderStore()
+	now := time.Date(2026, 12, 22, 8, 0, 0, 0, time.UTC)
+	svc := logic.NewOrderLogic(store, store, nil, func() time.Time { return now })
+	ctx := context.Background()
+
+	// scopeKey 碰撞回归：("a:b", "c") 与 ("a", "b:c") 必须各自成单
+	first, err := svc.Create(ctx, api.CreateOrderRequest{
+		UserID: "a:b", ItemID: "sku-1", Quantity: 1, UnitPriceCents: 100, IdempotencyKey: "c",
+	})
+	if err != nil {
+		t.Fatalf("create (a:b, c): %v", err)
+	}
+	second, err := svc.Create(ctx, api.CreateOrderRequest{
+		UserID: "a", ItemID: "sku-1", Quantity: 1, UnitPriceCents: 100, IdempotencyKey: "b:c",
+	})
+	if err != nil {
+		t.Fatalf("create (a, b:c): %v", err)
+	}
+	if first.ID == second.ID {
+		t.Fatalf("scopeKey collided between (a:b, c) and (a, b:c): %s", first.ID)
+	}
+
+	// payloadHash 碰撞回归：含 "|" 的 itemId/couponCode 在旧格式下同串，必须判冲突
+	if _, err := svc.Create(ctx, api.CreateOrderRequest{
+		UserID: "u1", ItemID: "a", Quantity: 1, UnitPriceCents: 100,
+		CouponCode: "1|q=1|p=100|c=x", IdempotencyKey: "k-delim",
+	}); err != nil {
+		t.Fatalf("seed delim order: %v", err)
+	}
+	_, err = svc.Create(ctx, api.CreateOrderRequest{
+		UserID: "u1", ItemID: "a|q=1|p=100|c=1", Quantity: 1, UnitPriceCents: 100,
+		CouponCode: "x", IdempotencyKey: "k-delim",
+	})
+	if !errors.Is(err, model.ErrConflict) {
+		t.Fatalf("expected ErrConflict for delimiter-crafted payload mismatch, got %v", err)
 	}
 }

@@ -2,10 +2,13 @@
 
 路径基准：本文所有裸路径相对规范库根 `<SPEC_ROOT>` 解析。见 `<SPEC_ROOT>/README.md`「路径基准」。
 
-零第三方依赖的标准库 Go 工程，演示 `BE-101` 至 `BE-107` 的完整落地：
-- 薄入口 `api/`（带 `json` tag）与 `internal/controller/`（不碰底层 `model.OrderFilter` 透传）
-- `internal/logic/` 承载业务规则、分页上限截断（`> 100` 截断为 `100`）、全字段载荷哈希幂等校验、`%w` 错误包装与 `Logger` 注入
-- `internal/dao/` 内存 Fake 演示复合幂等键 `(user_id, idempotency_key)` + TTL 过期、`defer` panic 回滚守卫、嵌套事务拦截、`ctx.Err()` 检查、白名单排序与数值序分页
+零第三方依赖的标准库 Go 工程。
+
+**条款覆盖范围**：
+- 已演示：`BE-101`（薄入口 `api/` 与 `internal/controller/`，单向依赖）、`BE-102`（依赖注入与内存 Fake 脱离宿主可测）、`BE-103`（事务边界、`defer` panic 回滚守卫、嵌套事务拦截与提交前取消检查）、`BE-104`（复合幂等键 `(user_id, idempotency_key)`、无歧义长度前缀载荷哈希与 TTL 过期）、`BE-106`（白名单排序，不含真实 SQL/密码哈希）。
+- 未演示（须在业务项目补齐）：`BE-105`（认证中间件、RBAC 与 Service 层细粒度资源归属鉴权 / 防 IDOR）、`BE-106`（参数化 SQL、Argon2id/bcrypt 与 Token 哈希、完整日志脱敏）、`BE-107`（真实 DB 行锁/乐观锁/分布式锁与外部 I/O 超时；本示例仅演示内存 `sync.Mutex` 与 `ctx.Err()`）、`BE-108`（版本化迁移与在线 DDL）。
+
+列表查询的 `SortOrder` 须显式传入 `"asc"` 或 `"desc"`；空串或其他值返回 `ErrInvalidInput`（与其他语言参考切片服务层口径一致）。
 
 超过末页时保留请求页码并返回空列表。内存示例先比较请求页码与总页数，只有该页有数据时才计算偏移。
 

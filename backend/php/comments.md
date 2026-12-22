@@ -6,7 +6,7 @@
 
 ## 规则与正反示例
 
-1. **PHPDoc 补足泛型与数组形状**：PHP 8.2+ 原生类型已表达清晰时不再写废话 `@param string $id`；仅用 PHPDoc 补充 `array{...}`、`list<T>`、`@template` 供 PHPStan 静态分析。
+1. **PHPDoc 补足泛型与数组形状**：PHP 8.3+ 原生类型已表达清晰时不再写废话 `@param string $id`（注：PHP 8.2 安全支持将于 `2026-12-31` 结束，新项目基线为 PHP 8.3+）；仅用 PHPDoc 补充 `array{...}`、`list<T>`、`@template` 供 PHPStan 静态分析。
 2. **写明不变量与异常契约**：记录抛出的领域异常与幂等/事务前置条件，禁留死代码注释。
 
 ```php

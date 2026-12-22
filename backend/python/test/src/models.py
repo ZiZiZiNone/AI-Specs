@@ -41,8 +41,18 @@ class OrderInput:
     coupon_code: str = ""
 
     def payload_hash(self) -> str:
-        raw = f"u={self.user_id}|i={self.item_id}|q={self.quantity}|p={self.unit_price_cents}|c={self.coupon_code}"
-        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        parts = (
+            self.user_id,
+            self.item_id,
+            str(self.quantity),
+            str(self.unit_price_cents),
+            self.coupon_code,
+        )
+        encoded = b"".join(
+            f"{len(raw)}:".encode("ascii") + raw + b";"
+            for raw in (part.encode("utf-8") for part in parts)
+        )
+        return hashlib.sha256(encoded).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)

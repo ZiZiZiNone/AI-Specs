@@ -2,11 +2,11 @@
 
 路径基准：本文所有裸路径相对规范库根 `<SPEC_ROOT>` 解析。见 `<SPEC_ROOT>/README.md`「路径基准」。
 
-零第三方依赖的 PHP 8.2+ 工程，演示 `BE-101` 至 `BE-107` 完整落地：
-- `TransactionManagerInterface` 依赖倒置 + 嵌套事务拦截
-- 复合幂等键 `(user_id, idempotency_key)` + 全字段载荷哈希 + TTL 过期
-- `pageSize > 100` 截断为 `100` + 白名单排序 + `OrderController::list()` / `OrderService::list()` 全链路打通
-- 领域异常统一携带业务错误码与安全上下文；测试脚本无 `global` 变量
+零第三方依赖的 PHP 8.3+ 工程（注：PHP 8.2 安全支持将于 `2026-12-31` 结束）。
+
+**条款覆盖范围**：
+- 已演示：`BE-101`（薄入口 `OrderController` 与单向分层）、`BE-102`（`TransactionManagerInterface` 依赖倒置与内存 Fake 可测）、`BE-103`（事务闭包回滚与嵌套事务拦截）、`BE-104`（长度前缀复合幂等键 `(user_id, idempotency_key)`、无歧义载荷哈希与 TTL 过期）、`BE-106`（排序字段白名单与异常安全上下文；测试脚本无 `global` 变量）。
+- 未演示（须在业务项目补齐）：`BE-105`（认证中间件、RBAC 与 Service 层细粒度资源归属鉴权 / 防 IDOR）、`BE-106`（PDO 参数化 SQL、Argon2id/bcrypt 与 Token 哈希、完整日志脱敏）、`BE-107`（真实 DB 行锁/乐观锁/分布式锁与外部 I/O 超时）、`BE-108`（版本化迁移与在线 DDL）。
 
 示例控制器只接受整型数量、单价、页码和每页条数。分页字段省略才使用默认值；显式空值、浮点数、布尔值和数字字符串都会被拒绝。真实 HTTP 查询参数若是字符串，先按接口格式解析，不要直接强制转换。
 
@@ -16,7 +16,7 @@
 
 ## 验证参考工程
 
-准备 Python 3 和 PHP 8.2 或更新版本。不用安装 Composer 依赖，也不用启动服务或数据库。
+准备 Python 3 和 PHP 8.3 或更新版本（PHP 8.2 安全支持将于 `2026-12-31` 结束）。不用安装 Composer 依赖，也不用启动服务或数据库。
 
 在 AI-Specs 根目录（有 `scripts/` 的那一层）运行：
 

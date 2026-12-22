@@ -11,7 +11,7 @@
 
 ### 调用方取消与本地时限都要传给底层
 
-当读取既要响应调用方取消，也要遵守本次时限，在支持该 API 的 Node.js 版本（例如 18.17+、20.3+ 对应版本线）用 `AbortSignal.any([callerSignal, deadlineSignal])`，把合成信号交给明确支持它的 I/O。不用其中一个覆盖另一个，也不只用超时 Promise 让调用方先返回。需要创建本地时限时，可用校验过的剩余毫秒调用 `AbortSignal.timeout(ms)`。保留父任务已有的截止信号，不因重试重新获得一整段预算。
+当读取既要响应调用方取消，也要遵守本次时限，在 Node.js 22+ LTS（内建 `AbortSignal.any`；历史最低支持线 18.17+ / 20.3+ 已 EOL，新服务不再采用）用 `AbortSignal.any([callerSignal, deadlineSignal])`，把合成信号交给明确支持它的 I/O。不用其中一个覆盖另一个，也不只用超时 Promise 让调用方先返回。需要创建本地时限时，可用校验过的剩余毫秒调用 `AbortSignal.timeout(ms)`。保留父任务已有的截止信号，不因重试重新获得一整段预算。
 
 采用合成信号的 `reason` 区分首次触发的取消或超时；若组合时已有多个取消的输入，按列表中第一个已取消信号取原因，不猜哪一项最早发生。其他 I/O 错误仍按原合同处理。测试实际入口：已有取消、取消与时限各自触发、两者都触发、正常完成、真实读取失败；确认失败没有发布候选结果。底层接受信号不代表已经发出的系统调用可被撤回。参见 [Node.js AbortSignal.any](https://nodejs.org/api/globals.html#static-method-abortsignalanysignals) 与 [fsPromises.readFile](https://nodejs.org/api/fs.html#fspromisesreadfilepath-options)。
 
@@ -45,4 +45,4 @@ Node.js 的 `setTimeout` 接收毫秒。延迟大于 2,147,483,647、低于 1 �
 
 ## 检查清单
 - [ ] 通过 `tsc --noEmit` 与自动化单元测试；取消用例至少包含一个已开始任务和一个排队任务，分别验证是否停止、是否启动、两个 Promise 是否都结束
-- [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
+- [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-020`

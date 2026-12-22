@@ -149,4 +149,4 @@ Java 的 `TreeSet` 会把比较器返回 0 的元素当成同一个集合元素�
 如果合同确实要求去重，先定义业务身份及冲突时保留哪条；只有在有序集合的比较等价关系与去重合同一致时，才用集合比较器兼任去重。验收实际输出中的主排序键并列且次键不同、相同键但不同记录、合法重复及无记录；同时检查行数和顺序。参见 [Java TreeSet](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/TreeSet.html) 与 [List.sort](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html#sort(java.util.Comparator))。
 
 ## 检查清单
-- [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
+- [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-020`

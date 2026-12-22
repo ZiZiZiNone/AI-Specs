@@ -12,9 +12,14 @@ import (
 
 type txCtxKey struct{}
 
+type scopeKey struct {
+	userID string
+	key    string
+}
+
 type memTx struct {
 	stagedOrders map[string]model.Order
-	stagedKeys   map[string]string
+	stagedKeys   map[scopeKey]string
 }
 
 // MemOrderStore 线程安全的内存仓储与事务实现。
@@ -22,19 +27,15 @@ type MemOrderStore struct {
 	mu        sync.Mutex
 	seq       int64
 	orders    map[string]model.Order
-	byScope   map[string]string
+	byScope   map[scopeKey]string
 	Rollbacks int
 }
 
 func NewMemOrderStore() *MemOrderStore {
 	return &MemOrderStore{
 		orders:  make(map[string]model.Order),
-		byScope: make(map[string]string),
+		byScope: make(map[scopeKey]string),
 	}
-}
-
-func scopeKey(userID, key string) string {
-	return userID + ":" + key
 }
 
 // Transact 执行带 defer panic 回滚守卫与嵌套事务拦截的原子事务。
@@ -47,7 +48,7 @@ func (s *MemOrderStore) Transact(ctx context.Context, fn func(ctx context.Contex
 	}
 
 	s.mu.Lock()
-	tx := &memTx{stagedOrders: make(map[string]model.Order), stagedKeys: make(map[string]string)}
+	tx := &memTx{stagedOrders: make(map[string]model.Order), stagedKeys: make(map[scopeKey]string)}
 	txCtx := context.WithValue(ctx, txCtxKey{}, tx)
 	committed := false
 	defer func() {
@@ -78,7 +79,7 @@ func (s *MemOrderStore) Transact(ctx context.Context, fn func(ctx context.Contex
 	return nil
 }
 
-func (s *MemOrderStore) hasActiveKeyLocked(sk string, now time.Time) bool {
+func (s *MemOrderStore) hasActiveKeyLocked(sk scopeKey, now time.Time) bool {
 	existingID, exists := s.byScope[sk]
 	if !exists {
 		return false
@@ -91,7 +92,7 @@ func (s *MemOrderStore) Insert(ctx context.Context, o *model.Order) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	sk := scopeKey(o.UserID, o.IdempotencyKey)
+	sk := scopeKey{userID: o.UserID, key: o.IdempotencyKey}
 	if tx, ok := ctx.Value(txCtxKey{}).(*memTx); ok {
 		if s.hasActiveKeyLocked(sk, o.CreatedAt) || tx.stagedKeys[sk] != "" {
 			return model.ErrConflict
@@ -117,7 +118,7 @@ func (s *MemOrderStore) FindByIdempotencyKey(ctx context.Context, userID, key st
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	sk := scopeKey(userID, key)
+	sk := scopeKey{userID: userID, key: key}
 	if tx, ok := ctx.Value(txCtxKey{}).(*memTx); ok {
 		if id, exists := tx.stagedKeys[sk]; exists {
 			ord := tx.stagedOrders[id]

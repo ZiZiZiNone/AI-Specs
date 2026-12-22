@@ -5,10 +5,6 @@
 ## 规则
 - 采用 `src/{controller,service,repository,model,middleware}` 单向分层；统一使用 ESM（`"type": "module"`），依赖通过构造函数注入，不在模块顶层连接数据库。
 
-## 检查清单
-- [ ] 通过 `tsc --noEmit` 与自动化单元测试
-- [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
-
 ## 在启动边界解析环境变量的布尔开关
 
 如果启动选项约定只接受 `true` 或 `false`，就在启动边界精确比对这两个字符串，再把实际布尔值传给业务逻辑。`process.env` 中存在的值是字符串；`Boolean("false")` 和条件语句里的 `"false"` 都会开启开关。变量未设时才用已经约定的默认值，或按必填配置报错；显式空串和拼错的值不要悄悄回退。若兼容合同明确允许 `1` / `0` 或忽略大小写，逐项列出接受形式，不用真假判断替代解析。
@@ -72,3 +68,7 @@ Node.js 导入 UTF-8 文件或字节流且合同禁止损坏内容时，用同�
 若合同只允许已知缺测为 `null`，其余字段要求 ISO UTC 时间点，在构造 DTO 时显式保留真正的 `null`，对内部 `Date` 用 `Number.isFinite(value.getTime())` 确认是有效时间，再用 `value.toISOString()` 写出文本。无效 `Date` 应按合同返回错误，不交给 `JSON.stringify` 隐式处理：`Date.prototype.toJSON()` 会把无效时间写成 `null`。这不代替入口对原始日期文本的格式与日历校验，不把纯日历日期改成时间点。
 
 从实际输出核对有效时间、Unix 纪元零毫秒及真正缺测；用越界或其他路径产生无效 `Date`，确认不会写出 `null` 掩盖错误，且整批发布时旧结果仍在。参见 [ECMAScript Date.prototype.toJSON](https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-date.prototype.tojson)。
+
+## 检查清单
+- [ ] 通过 `tsc --noEmit` 与自动化单元测试
+- [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-020`

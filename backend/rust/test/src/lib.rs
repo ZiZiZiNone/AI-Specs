@@ -24,14 +24,23 @@ pub struct OrderInput {
     pub coupon_code: String,
 }
 
+fn hash_field(h: &mut DefaultHasher, bytes: &[u8]) {
+    bytes.len().hash(h);
+    h.write(bytes);
+    0xffu8.hash(h);
+}
+
 impl OrderInput {
+    /// 零依赖演示哈希：采用域分离 + 长度前缀防分隔符碰撞。
+    /// 注意：DefaultHasher 非密码学安全且跨 Rust 版本不保证稳定；生产必须改用 sha2 / blake3。
     pub fn payload_hash(&self) -> u64 {
         let mut h = DefaultHasher::new();
-        self.user_id.hash(&mut h);
-        self.item_id.hash(&mut h);
-        self.quantity.hash(&mut h);
-        self.unit_price_cents.hash(&mut h);
-        self.coupon_code.hash(&mut h);
+        hash_field(&mut h, b"ai-specs:order-payload:v1");
+        hash_field(&mut h, self.user_id.as_bytes());
+        hash_field(&mut h, self.item_id.as_bytes());
+        hash_field(&mut h, self.quantity.to_string().as_bytes());
+        hash_field(&mut h, self.unit_price_cents.to_string().as_bytes());
+        hash_field(&mut h, self.coupon_code.as_bytes());
         h.finish()
     }
 }
@@ -67,12 +76,12 @@ pub struct PageResult {
 pub struct MemoryOrderStore {
     seq: u64,
     orders: HashMap<String, OrderRecord>,
-    by_scope: HashMap<String, String>,
+    by_scope: HashMap<(String, String), String>,
 }
 
 impl MemoryOrderStore {
     pub fn find_by_key(&self, user_id: &str, key: &str, now_ts: u64) -> Option<OrderRecord> {
-        let sk = format!("{}:{}", user_id, key);
+        let sk = (user_id.to_owned(), key.to_owned());
         let oid = self.by_scope.get(&sk)?;
         let rec = self.orders.get(oid)?;
         if rec.idem_expires_at > now_ts { Some(rec.clone()) } else { None }
@@ -94,7 +103,7 @@ impl MemoryOrderStore {
             payload_hash: input.payload_hash(),
             idem_expires_at: now_ts + DEFAULT_TTL_SEC,
         };
-        let sk = format!("{}:{}", input.user_id, input.idempotency_key);
+        let sk = (input.user_id.clone(), input.idempotency_key.clone());
         self.orders.insert(rec.id.clone(), rec.clone());
         self.by_scope.insert(sk, rec.id.clone());
         Ok(rec)
@@ -235,5 +244,37 @@ mod tests {
             let result = svc.list(&q).expect("list succeeds");
             assert_eq!((result.page, result.page_size, result.items.len(), result.total), (page, size, items, total));
         }
+    }
+
+    #[test]
+    fn scope_key_and_payload_hash_avoid_delimiter_collision() {
+        let mut svc = OrderService::new(MemoryOrderStore::default());
+        let now = 1_763_884_800;
+
+        let first = svc.create(&mk("a:b", "c", ""), now).expect("first ok");
+        let second = svc.create(&mk("a", "b:c", ""), now).expect("second ok");
+        assert_ne!(first.id, second.id);
+
+        let left = OrderInput {
+            user_id: "u1".into(),
+            item_id: "a".into(),
+            quantity: 1,
+            unit_price_cents: 100,
+            idempotency_key: "k-delim".into(),
+            coupon_code: "1|q=1|p=100|c=x".into(),
+        };
+        let right = OrderInput {
+            user_id: "u1".into(),
+            item_id: "a|q=1|p=100|c=1".into(),
+            quantity: 1,
+            unit_price_cents: 100,
+            idempotency_key: "k-delim".into(),
+            coupon_code: "x".into(),
+        };
+        svc.create(&left, now).expect("seed delim ok");
+        assert_eq!(
+            svc.create(&right, now).err(),
+            Some(DomainError::Conflict("idempotency payload mismatch"))
+        );
     }
 }

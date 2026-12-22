@@ -1,8 +1,10 @@
-# Spring Boot 3 框架差异规范
+# Spring Boot 3/4 框架差异规范
 
 路径基准：本文所有裸路径相对规范库根 `<SPEC_ROOT>` 解析。见 `<SPEC_ROOT>/README.md`「路径基准」。
 
-本页仅记录 Spring Boot 3（附 JDK 24 虚拟线程变更与 Boot 4 依赖拆分提示）引入的框架差异、生产故障陷阱与验收口径；通用后端红线见 `backend/rules/core-principles.md`（`BE-101` 至 `BE-108`），Java 通用规则见 `backend/java/structure.md`、`backend/java/error-handling.md`、`backend/java/concurrency.md`、`backend/java/transaction.md` 与 `backend/java/testing.md`。
+**版本支持提示（截至 2026-12）**：Spring Boot 3.5 的开源免费支持（OSS）已于 `2026-06-30` 结束；Spring Boot 4.0 的 OSS 支持将于 `2026-12-31` 结束。新建服务推荐直接采用 **Spring Boot 4.x 最新受支持次版本**；本页保留 Spring Boot 3.x 迁移与依赖拆分提示供存量系统参照。
+
+本页仅记录 Spring Boot（附 JDK 24 虚拟线程变更与 Boot 3 → Boot 4 依赖拆分提示）引入的框架差异、生产故障陷阱与验收口径；通用后端红线见 `backend/rules/core-principles.md`（`BE-101` 至 `BE-108`），Java 通用规则见 `backend/java/structure.md`、`backend/java/error-handling.md`、`backend/java/concurrency.md`、`backend/java/transaction.md` 与 `backend/java/testing.md`。
 
 ## 1. OSIV、Actuator 暴露面与强类型配置
 

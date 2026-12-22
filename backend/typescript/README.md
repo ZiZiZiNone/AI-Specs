@@ -2,7 +2,7 @@
 
 路径基准：本文所有裸路径相对规范库根 `<SPEC_ROOT>` 解析。见 `<SPEC_ROOT>/README.md`「路径基准」。
 
-承接 `backend/rules/core-principles.md`（`BE-101` 至 `BE-108`），适用于 Node.js 18+ / Fastify / NestJS / Express 后端服务。
+承接 `backend/rules/core-principles.md`（`BE-101` 至 `BE-108`），适用于 Node.js 22+ LTS / Fastify / NestJS / Express 后端服务（截至 2026-12，Node.js 22 为 Maintenance LTS、EOL 为 `2027-04-30`，Node.js 24 为 Maintenance LTS、EOL 为 `2028-04-30`；旧版 Node.js 18/20 已 EOL，新服务不再采用）。
 
 ## 目录索引
 - `backend/typescript/structure.md`：分层目录与 ESM 规范

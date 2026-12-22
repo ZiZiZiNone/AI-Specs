@@ -13,8 +13,7 @@ type SecretToken string
 func (SecretToken) LogValue() slog.Value { return slog.StringValue("[REDACTED]") }
 
 // ❌ 反例：fmt.Printf 裸打非结构化日志并泄露明文 token
-fmt.Printf("login user=%s token=%s
-", user, token)
+fmt.Printf("login user=%s token=%s\n", user, token)
 ```
 
 ## 在操作退出时计算耗时

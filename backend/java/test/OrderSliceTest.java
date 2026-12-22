@@ -10,12 +10,31 @@ import java.util.Set;
 import java.util.function.LongSupplier;
 
 public final class OrderSliceTest {
+    private static void updateNullablePart(MessageDigest digest, String value) {
+        if (value == null) {
+            digest.update((byte) 0);
+            digest.update((byte) ';');
+            return;
+        }
+        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+        digest.update((byte) 1);
+        digest.update((Integer.toString(bytes.length) + ":").getBytes(StandardCharsets.US_ASCII));
+        digest.update(bytes);
+        digest.update((byte) ';');
+    }
+
+    record ScopeKey(String userId, String idempotencyKey) {}
+
     record OrderInput(String userId, String itemId, int quantity, long unitPriceCents, String idempotencyKey, String couponCode) {
         String payloadHash() {
             try {
-                String raw = "u=" + userId + "|i=" + itemId + "|q=" + quantity + "|p=" + unitPriceCents + "|c=" + couponCode;
-                byte[] digest = MessageDigest.getInstance("SHA-256").digest(raw.getBytes(StandardCharsets.UTF_8));
-                return HexFormat.of().formatHex(digest);
+                MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                updateNullablePart(digest, userId);
+                updateNullablePart(digest, itemId);
+                updateNullablePart(digest, Integer.toString(quantity));
+                updateNullablePart(digest, Long.toString(unitPriceCents));
+                updateNullablePart(digest, couponCode);
+                return HexFormat.of().formatHex(digest.digest());
             } catch (Exception e) {
                 throw new IllegalStateException(e);
             }
@@ -40,10 +59,10 @@ public final class OrderSliceTest {
         private static final Set<String> ALLOWED_SORTS = Set.of("created_at", "total_cents");
         private long seq = 0;
         private final Map<String, OrderRecord> orders = new HashMap<>();
-        private final Map<String, String> byScope = new HashMap<>();
+        private final Map<ScopeKey, String> byScope = new HashMap<>();
 
         OrderRecord findByKey(String userId, String key, long nowTs) {
-            String id = byScope.get(userId + ":" + key);
+            String id = byScope.get(new ScopeKey(userId, key));
             if (id == null) return null;
             OrderRecord rec = orders.get(id);
             return rec.idemExpiresAt() > nowTs ? rec : null;
@@ -56,12 +75,12 @@ public final class OrderSliceTest {
             seq++;
             OrderRecord rec = new OrderRecord(seq, "ord-" + seq, in.userId(), totalCents, in.payloadHash(), nowTs + ttlSec);
             orders.put(rec.id(), rec);
-            byScope.put(in.userId() + ":" + in.idempotencyKey(), rec.id());
+            byScope.put(new ScopeKey(in.userId(), in.idempotencyKey()), rec.id());
             return rec;
         }
 
         PageResult list(ListQuery q) {
-            if (!ALLOWED_SORTS.contains(q.sortBy())) {
+            if (q == null || q.userId() == null || q.sortBy() == null || !ALLOWED_SORTS.contains(q.sortBy())) {
                 throw new DomainException(40001, "Unknown sort field");
             }
             List<OrderRecord> matched = new ArrayList<>();
@@ -73,8 +92,11 @@ public final class OrderSliceTest {
                 : Comparator.comparingLong(OrderRecord::seq);
             matched.sort(q.sortOrder().equals("desc") ? cmp.reversed() : cmp);
             int total = matched.size();
-            int totalPages = total > 0 ? (total + q.pageSize() - 1) / q.pageSize() : 0;
-            int start = Math.min((q.page() - 1) * q.pageSize(), total);
+            int totalPages = total > 0 ? (total - 1) / q.pageSize() + 1 : 0;
+            if (q.page() > totalPages) {
+                return new PageResult(List.of(), new PageMeta(q.page(), q.pageSize(), total, totalPages));
+            }
+            int start = (q.page() - 1) * q.pageSize();
             int end = Math.min(start + q.pageSize(), total);
             return new PageResult(matched.subList(start, end), new PageMeta(q.page(), q.pageSize(), total, totalPages));
         }
@@ -92,7 +114,8 @@ public final class OrderSliceTest {
         }
 
         OrderRecord create(OrderInput in) {
-            if (in.userId().isBlank() || in.itemId().isBlank() || in.idempotencyKey().isBlank() ||
+            if (in == null || in.userId() == null || in.itemId() == null || in.idempotencyKey() == null ||
+                in.userId().isBlank() || in.itemId().isBlank() || in.idempotencyKey().isBlank() ||
                 in.quantity() <= 0 || in.unitPriceCents() <= 0) {
                 throw new DomainException(40001, "Invalid input");
             }
@@ -114,7 +137,7 @@ public final class OrderSliceTest {
         }
 
         PageResult list(ListQuery q) {
-            if (!"asc".equals(q.sortOrder()) && !"desc".equals(q.sortOrder())) {
+            if (q == null || (!"asc".equals(q.sortOrder()) && !"desc".equals(q.sortOrder()))) {
                 throw new DomainException(40001, "Unknown sort direction");
             }
             int safePage = Math.max(1, q.page());
@@ -123,8 +146,11 @@ public final class OrderSliceTest {
         }
     }
 
+    private static int passed = 0;
+
     private static void assertTrue(boolean cond, String msg) {
         if (!cond) throw new AssertionError("FAIL: " + msg);
+        passed++;
     }
 
     private static void verifyExactTotals() {
@@ -211,6 +237,52 @@ public final class OrderSliceTest {
         assertTrue(page.page().pageSize() == 100, "pageSize > 100 clamps to 100");
         verifyExactTotals();
         verifySortDirection();
-        System.out.println("Java tests passed=7 failed=0");
+        verifyEdgeGuardsAndDelimiterIsolation();
+        System.out.println("Java tests passed=" + passed + " failed=0");
+    }
+
+    private static void verifyEdgeGuardsAndDelimiterIsolation() {
+        OrderService svc = new OrderService(new MemoryOrderStore(), () -> 1763884800L);
+        OrderRecord d1 = svc.create(new OrderInput("a:b", "sku-1", 1, 100, "c", ""));
+        OrderRecord d2 = svc.create(new OrderInput("a", "sku-1", 1, 100, "b:c", ""));
+        assertTrue(!d1.id().equals(d2.id()), "scopeKey distinguishes (a:b, c) from (a, b:c)");
+
+        svc.create(new OrderInput("u1", "a", 1, 100, "k-delim", "1|q=1|p=100|c=x"));
+        boolean delimConflict = false;
+        try {
+            svc.create(new OrderInput("u1", "a|q=1|p=100|c=1", 1, 100, "k-delim", "x"));
+        } catch (DomainException e) {
+            delimConflict = e.errorCode == 40901;
+        }
+        assertTrue(delimConflict, "payloadHash rejects delimiter-crafted mismatch with 40901");
+
+        String nullHash = new OrderInput("u1", "sku-1", 1, 100, "k-null", null).payloadHash();
+        String emptyHash = new OrderInput("u1", "sku-1", 1, 100, "k-null", "").payloadHash();
+        assertTrue(!nullHash.equals(emptyHash), "payloadHash distinguishes null couponCode from empty string");
+
+        OrderInput[] invalidInputs = {
+            null,
+            new OrderInput(null, "sku-1", 1, 100, "k1", ""),
+            new OrderInput("u1", null, 1, 100, "k1", ""),
+            new OrderInput("u1", "sku-1", 1, 100, null, "")
+        };
+        for (OrderInput bad : invalidInputs) {
+            boolean rejected = false;
+            try {
+                svc.create(bad);
+            } catch (DomainException e) {
+                rejected = e.errorCode == 40001;
+            }
+            assertTrue(rejected, "null order input or field returns 40001 instead of NPE");
+        }
+
+        PageResult overflowPage = svc.list(new ListQuery("u1", Integer.MAX_VALUE, 100, "created_at", "asc"));
+        assertTrue(
+            overflowPage.items().isEmpty()
+                && overflowPage.page().page() == Integer.MAX_VALUE
+                && overflowPage.page().total() == 1
+                && overflowPage.page().totalPages() == 1,
+            "unreachable large page returns empty items without int overflow"
+        );
     }
 }

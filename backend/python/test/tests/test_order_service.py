@@ -149,6 +149,19 @@ class OrderServiceTest(unittest.TestCase):
                     pass
         self.assertEqual(store.rollbacks, 1)
 
+    def test_scope_key_and_payload_hash_avoid_delimiter_collision(self) -> None:
+        store = MemoryOrderStore()
+        svc = OrderService(store, store, clock=lambda: 1763884800)
+
+        first = svc.create(OrderInput("a:b", "sku-1", 1, 100, "c"))
+        second = svc.create(OrderInput("a", "sku-1", 1, 100, "b:c"))
+        self.assertNotEqual(first.id, second.id)
+
+        svc.create(OrderInput("u1", "a", 1, 100, "k-delim", coupon_code="1|q=1|p=100|c=x"))
+        with self.assertRaises(ConflictError) as rejected:
+            svc.create(OrderInput("u1", "a|q=1|p=100|c=1", 1, 100, "k-delim", coupon_code="x"))
+        self.assertEqual(rejected.exception.error_code, 40901)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -11,7 +11,7 @@
 3. 按「现有子目录与技术栈覆盖矩阵」进入对应语言。不要读无关语言。
 4. 按场景取用：
    - 决策点：`backend/protocol/decision-trees.md`
-   - 读写与生产模式：`backend/patterns/README.md`（列表、幂等写、事务更新、鉴权安全、并发锁、缓存、韧性、在线 DDL、可观测、异步 Outbox）
+   - 读写与生产模式：`backend/patterns/README.md`（列表、幂等写、事务更新、API 协议、鉴权安全、并发锁、缓存、韧性、在线 DDL、可观测、异步 Outbox）
    - 反模式警戒：`backend/anti-patterns/README.md`
    - 拿不准写法时看 `backend/examples/golden/service-slice.md`，或按下表找本语言的验证步骤。
    - 任务模板与自检：`backend/tasks/README.md`、`backend/checklists/self-check.md`、`backend/checklists/detailed-check.md`
@@ -45,4 +45,4 @@
 | Ruby（Linux 独立 Minitest 窄范围） | [Ruby](ruby/README.md) | 不适用 | [行为验收](ruby/README.md#怎样确认) |
 | Swift（Linux SwiftPM / Swift Testing 窄范围） | [Swift](swift/README.md) | 不适用 | [行为验收](swift/README.md#怎样确认) |
 
-Go 的协程并发及 PHP 的多进程 / Octane 并发都要遵循 `BE-107`，不能跳过检查。
+全部后端语言与并发模型（Go 协程、PHP 多进程 / Octane、Python asyncio / 多进程、Node.js 事件循环、Java 线程、Rust 异步任务）均须遵循 `BE-107`，不能跳过检查。GraphQL / gRPC / tRPC 暂未单列规范，遵循 `common/` 通用规则及各自 Schema 契约校验。

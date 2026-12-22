@@ -64,13 +64,6 @@ Go 的 `encoding/csv.Reader` 会把 CRLF 规范化为 LF，包括带引号的多
 
 `encoding/csv.Writer` 的 `Flush()` 不返回错误。逐条生成时检查每次 `Write`，完成后调用 `Flush()`，再检查 `Error()`；调用过刷新不代表成功。若记录已在内存中，可直接用 `WriteAll(records)` 并检查返回错误，它会处理最后的刷新。不为使用 `WriteAll` 把大型流整批载入内存。发布与验收沿用本节的缓冲输出规则。参见 [Go CSV Writer](https://pkg.go.dev/encoding/csv#Writer) 与 [WriteAll](https://pkg.go.dev/encoding/csv#Writer.WriteAll)。
 
-## 检查清单
-
-- [ ] 依赖装配集中在 `cmd/`，业务包无 `init()` 隐式连接数据库
-- [ ] 依赖方向单向无环，可运行示范见 `backend/go/test/`
-
-- 核心红线：controller 只做参数绑定、调 service、写响应，无业务分支。dao 封装全部 SQL，logic 不直接操作数据库连接，不拼 SQL 字符串。
-
 ## 流式读取同次返回字节和 EOF 时保留字节
 
 自行循环调用 `io.Reader.Read(buf)` 时，先处理 `buf[:n]`（当 `n > 0`），再判断 `err`。合法的 Reader 可以在同一次返回最后一段数据和 `io.EOF`；先因 EOF 退出会丢掉尾段。一次返回 `0, nil` 也不等于 EOF。只需原样复制时，优先用 `io.Copy` 并检查错误，不重复写读取循环。
@@ -130,3 +123,10 @@ JSON 字段固定且合同要求整数时，优先解码到带具体整数类型
 文件代表完整快照时，把 JSON 解码到每次新建的零值 DTO（如 `var next Snapshot`），字段验证通过后才替换当前快照。不要解码进当前快照或浅复制它来复用里面的 map：`encoding/json` 的 `Unmarshal` 只写匹配的字段，解码到已有 map 时保留输入未提及的键；遇到部分类型错误也可能已经写入其他字段。
 
 这是完整替换的规则，不适用于故意保留未提供字段的局部更新。需要区分缺失和显式 `null` 时，按字段合同记录存在状态，不依赖零值推断。从真实文件入口验证先加载非空旧快照，再载入省略可选字段或包含空 map 的新快照，确认旧字段和旧键不会残留；另测有效零值、必填字段缺失和类型错误，失败时当前快照的标量和 map 均保持原样。参见 [Go json.Unmarshal](https://pkg.go.dev/encoding/json#Unmarshal)。
+
+## 检查清单
+
+- [ ] 依赖装配集中在 `cmd/`，业务包无 `init()` 隐式连接数据库
+- [ ] 依赖方向单向无环，可运行示范见 `backend/go/test/`
+
+- 核心红线：controller 只做参数绑定、调 service、写响应，无业务分支。dao 封装全部 SQL，logic 不直接操作数据库连接，不拼 SQL 字符串。

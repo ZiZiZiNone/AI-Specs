@@ -2,6 +2,8 @@
 
 路径基准：规范路径相对规范库根 `<SPEC_ROOT>`。命令中的业务路径相对业务 Git 根目录。
 
+通用后端红线（`BE-101` 至 `BE-108`）与安全底线见 `backend/rules/core-principles.md` 与 `common/rules/security.md`；本页仅补充本语言窄范围规则与验证。
+
 修改小写 `.c` 文件时读本页。仅改 `.h` 或 CMake 配置不触发本门禁；同名头文件也可能由 C++ 使用，不用扩展名猜归属。
 
 ## 默认做法

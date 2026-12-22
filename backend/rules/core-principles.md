@@ -20,7 +20,7 @@
 - 事务必须有 `defer` / `try-finally` 级别的异常与 panic 回滚守卫，并拦截非法嵌套事务覆盖风险。
 
 ## BE-104 幂等键作用域隔离与防重放 [MUST]
-- 非幂等写接口必须校验 `Idempotency-Key`，且唯一键必须绑定作用域 `(tenant_id/user_id, method/action, idempotency_key)`，**严禁全局唯一键**导致跨用户阻塞或信息探测。
+- 非幂等写接口必须校验 `Idempotency-Key`，且唯一键必须绑定作用域 `(tenantId/userId, method, path, idempotencyKey)`，**严禁全局唯一键**导致跨用户阻塞或信息探测。
 - 同键同载荷返回历史结果快照；同键异载荷（通过载荷哈希校验）返回 `409 Conflict`；在途并发冲突返回 `409 Conflict`；幂等记录须带 TTL 过期清理机制。
 
 ## BE-105 认证与鉴权三层清晰分工 [MUST]

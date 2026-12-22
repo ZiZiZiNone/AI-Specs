@@ -235,4 +235,31 @@ $runner->assertTrue(
     'omitted optional text uses defaults and numeric-looking string IDs remain unchanged',
 );
 
+// 12. 复合幂等键与载荷哈希不得发生分隔符碰撞。
+$delimRepo = new MemoryOrderRepository();
+$delimTx = new TransactionManager($delimRepo);
+$delimController = new OrderController(new OrderService($delimRepo, $delimTx));
+$d1 = $delimController->create([
+    'userId' => 'a:b', 'itemId' => 'sku-1', 'quantity' => 1, 'unitPriceCents' => 100, 'idempotencyKey' => 'c',
+]);
+$d2 = $delimController->create([
+    'userId' => 'a', 'itemId' => 'sku-1', 'quantity' => 1, 'unitPriceCents' => 100, 'idempotencyKey' => 'b:c',
+]);
+$runner->assertTrue($d1->id !== $d2->id, 'scopeKey must distinguish (a:b, c) from (a, b:c)');
+
+$delimController->create([
+    'userId' => 'u1', 'itemId' => 'a', 'quantity' => 1, 'unitPriceCents' => 100,
+    'couponCode' => '1|q=1|p=100|c=x', 'idempotencyKey' => 'k-delim',
+]);
+$delimConflict = false;
+try {
+    $delimController->create([
+        'userId' => 'u1', 'itemId' => 'a|q=1|p=100|c=1', 'quantity' => 1, 'unitPriceCents' => 100,
+        'couponCode' => 'x', 'idempotencyKey' => 'k-delim',
+    ]);
+} catch (ConflictException $e) {
+    $delimConflict = ($e->errorCode === 40901);
+}
+$runner->assertTrue($delimConflict, 'payloadHash must reject delimiter-crafted payload mismatch with 40901');
+
 exit($runner->summary());

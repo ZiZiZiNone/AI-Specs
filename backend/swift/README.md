@@ -2,6 +2,8 @@
 
 路径基准：规范路径相对规范库根 `<SPEC_ROOT>`；命令中的业务路径相对业务 Git 根目录。
 
+通用后端红线（`BE-101` 至 `BE-108`）与安全底线见 `backend/rules/core-principles.md` 与 `common/rules/security.md`；本页仅补充本语言窄范围规则与验证。
+
 按需阅读：修改 `.swift` 源文件时读取。单改 `Package.swift`、Apple 项目配置或 Xcode 工程文件不在本自动验收范围内。
 
 ## 默认做法

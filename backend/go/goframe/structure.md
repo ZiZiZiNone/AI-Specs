@@ -14,7 +14,7 @@
 3. **API 契约与校验 tag**：
    - `api/<domain>/v1/` 中结构体使用 `g.Meta` 声明路由/方法，字段同时声明 `json:"..."` 与 `v:"required|..."` 格式校验标签；`v` 标签仅做格式校验，业务存在性与细粒度鉴权归 `internal/logic/`（`BE-105`）。
 4. **事务闭包**：
-   - 在 `internal/logic/` 通过注入的事务封装调用 `g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error { ... })`，DAO 方法从 `ctx` 透明获取事务连接，严禁 Controller 层开启 `Transaction`。
+   - 在 `internal/logic/` 通过构造函数注入的 `dao.TxManager` 接口开启事务；具体实现层封装 `g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error { ... })`，DAO 方法从 `ctx` 透明获取事务连接，严禁 `logic` 直接调用 `g.DB()` 或在 Controller 层开启事务。
 
 ## 检查清单
 

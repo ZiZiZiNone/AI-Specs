@@ -16,13 +16,17 @@ final readonly class OrderInput
 
     public function payloadHash(): string
     {
-        return hash('sha256', sprintf(
-            'u=%s|i=%s|q=%d|p=%d|c=%s',
+        $parts = [
             $this->userId,
             $this->itemId,
-            $this->quantity,
-            $this->unitPriceCents,
+            (string) $this->quantity,
+            (string) $this->unitPriceCents,
             $this->couponCode,
-        ));
+        ];
+        $encoded = '';
+        foreach ($parts as $part) {
+            $encoded .= strlen($part) . ':' . $part . ';';
+        }
+        return hash('sha256', $encoded);
     }
 }

@@ -7,7 +7,7 @@
     "allowJs": true,
     "checkJs": true,
     "types": [],
-    "noImplicitAny": false,
+    "noUncheckedIndexedAccess": true,
     "noEmit": true
   },
   "include": ["src/**/*.mjs", "src/**/*.d.ts", "tests/**/*.mjs"]

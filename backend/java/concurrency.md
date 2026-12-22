@@ -20,4 +20,4 @@
 不要把单调读数持久化、当成日期，或拿不同 JVM 的读数相减。跨进程或重启后仍要生效的有效期用明确的业务时刻和时钟策略，不把这个进程内计时方案套过去。验收通过可控制的时钟进入等待判定，覆盖墙钟前跳和回拨、尚未到期、恰好到期、超过预算及读数跨整数边界；不靠真实改系统时间或长时间睡眠。参见 [Java System.nanoTime](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/System.html#nanoTime())。
 
 ## 检查清单
-- [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-018`
+- [ ] 严格遵守 `BE-101` 至 `BE-108` 与 `COM-013` 至 `COM-020`
