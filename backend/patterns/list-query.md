@@ -164,6 +164,12 @@ END
 
 一种可控做法是应用按同一规则生成查询键与存储键，并在 SQLite 上按二进制规则比较键；显示仍用原来的名称。例如合同选择 Unicode 规范无大小写匹配时，先做 NFD，再做 Unicode 默认 case folding，然后再做 NFD。Python 可用 `unicodedata.normalize` 和 `str.casefold`。固定所用规则与 Unicode 版本；变更时确认历史键有一致的重算方案。不要默认删重音、合并宽度、模拟某个语言的特殊大小写或把同键记录当成同一条。验收实际查询和原文读回：ASCII、非 ASCII 大小写、组合字符、只差重音、多个同键记录及无匹配。参见 [SQLite NOCASE](https://sqlite.org/datatype3.html#collation) 与 [Unicode 规范无大小写匹配 D145](https://www.unicode.org/versions/Unicode17.0.0/core-spec/chapter-3/)。
 
+### 多字段组合按列去重，再统计组合数量
+
+一个业务组合由多个字段共同决定时，用 `SELECT COUNT(*) FROM (SELECT DISTINCT a, b FROM source WHERE …) AS combinations`，在内层用完整字段去重，再统计行数。不要用 `COUNT(DISTINCT a || '|' || b)`：`('A|B', 'C')` 与 `('A', 'B|C')` 拼接后相同；若任一字段为 `NULL`，拼接结果也可能被 `COUNT` 忽略。
+
+先按合同决定是否把缺失字段的组合计入。允许计入且相同位置的 `NULL` 属于同一组合时，SQLite 和 PostgreSQL 的 `SELECT DISTINCT` 可保留一组；不允许时在内层过滤，并明确是否拒绝输入。字符串大小写等相等规则仍由字段与排序规则决定。用实际报表验收空输入、重复组合、分隔符出现在不同字段、空字符串与 `NULL`、过滤前后数量。参见 [SQLite SELECT DISTINCT](https://www.sqlite.org/lang_select.html#distinct) 与 [PostgreSQL DISTINCT](https://www.postgresql.org/docs/17/queries-select-lists.html#QUERIES-DISTINCT)。
+
 ## 合并多来源明细前明确哪些行算同一笔
 
 来源覆盖不同事件、每条真实记录都必须计入时，用 `UNION ALL` 合并明细，再统计条数或金额。不要用 `UNION` 误去重：它比较的是查询输出的整行，而非业务身份。例如只选金额时，不同订单里两笔同额付款会被合成一行。
