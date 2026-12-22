@@ -28,6 +28,12 @@
 
 用真实报表入口验收同值不同输入小数位、循环小数、正负中点、零和除数为零，核对输出值及小数位；失败不替换上一份结果。参见 [Java BigDecimal.divide](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/math/BigDecimal.html#divide(java.math.BigDecimal,int,java.math.RoundingMode))。
 
+## 有符号偏移分桶时按约定选择取整方向
+
+若合同把整数偏移按**正宽度**分到连续的半开区间，并让原点前一格属于上一桶，用 `Math.floorDiv(offset, width)` 算桶号，用 `Math.floorMod(offset, width)` 算桶内非负位置。例如宽度为 60 时，偏移 `-1` 属于桶 `-1`，桶内位置是 59；整数 `/` 和 `%` 则得到 0 和 -1。只有合同确实要求向零截断时才沿用普通整数除法；不要改用浮点数再取整来处理大整数。
+
+先验证宽度大于零，偏移与宽度在目标类型内；如果偏移由两个坐标相减得到，需另检查减法是否溢出。桶号可表示不等于用桶号乘宽度就能安全重建边界。走实际导出比较桶号和桶内位置，覆盖原点前一格、两侧整边界、原点、极小的合法整数和非法宽度，失败不得覆盖旧结果。参见 [Java Math.floorDiv](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Math.html#floorDiv(long,long)) 与 [Math.floorMod](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Math.html#floorMod(long,long))。
+
 ## 全部满足不代表至少有一项
 
 `Stream.allMatch` 对空流返回 `true`。若业务规则是「至少有一条记录，且每条都符合」，对同一批待判定记录分别判断非空与全部匹配，例如 `!items.isEmpty() && items.stream().allMatch(predicate)`。如果记录先经过过滤，不要用过滤前的集合大小替代非空判断。若业务允许空集合通过，不额外禁止。
