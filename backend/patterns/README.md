@@ -12,7 +12,7 @@
 
 ### 生产级架构与稳定性模式
 - `backend/patterns/authz-security.md`：认证/RBAC/ABAC 三层鉴权、防 IDOR/BOLA、SSRF 防护与审计日志
-- `backend/patterns/concurrency-locking.md`：跨 Go/PHP 并发写安全（悲观锁、乐观锁、原子更新、分布式锁）
+- `backend/patterns/concurrency-locking.md`：跨语言并发写安全（悲观锁、乐观锁、原子更新、分布式锁）
 - `backend/patterns/caching.md`：Cache-Aside 一致性、防击穿/穿透/雪崩与热 Key 治理
 - `backend/patterns/resilience.md`：超时传递（Deadline）、退避重试、熔断降级与多维限流
 - `backend/patterns/migration-online-ddl.md`：在线 DDL 锁表防护、Expand-Contract、分批回填与主从延迟
