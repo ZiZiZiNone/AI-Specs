@@ -39,7 +39,7 @@ export async function summarize(
 
 - **Prompt 当作代码管理**：系统提示词、工具描述与输出 Schema 独立文件存放（如业务仓库 `prompts/`、`schemas/`），纳入 Git 版本评审与变更记录，禁止把长段 Prompt 硬编码在业务控制器里。
 - **结构化输出强校验与显式拒答契约**：需程序消费的模型输出一律使用 JSON Schema（Draft 2020-12）约束解码或等效工具参数 Schema，并**先检查 `refusal` 字段、再经服务端运行时校验器验证类型/枚举/业务不变量**。禁止正则抠 JSON 块、禁止 `as TargetType` 类型断言盲信模型字段（OWASP `LLM05:2025`、`LLM09:2025`）。
-- **Schema 严格约束要求**：对象节点显式声明 `"additionalProperties": false`，并将全部 `properties` 列入 `required`（可选字段显式允许 `"null"`），避免模型编造多余键或遗漏字段。
+- **Schema 严格约束要求**：对象节点显式声明 `"additionalProperties": false`。部分模型厂商的严格结构化输出（strict structured output）要求将全部 `properties` 列入 `required`（可选字段显式允许 `"null"`），此为厂商兼容约束，并非通用 JSON Schema Draft 2020-12 本身的强制要求；对接此类接口时须按厂商约束补全，避免模型编造多余键或遗漏字段。
 
 **常见失效模式**：用 `text.replace(/```json|```/g, '')` + `JSON.parse` 提取结果；忽略模型拒答分支导致下游把拒答文本当业务数据解析或抛 500。
 
@@ -206,9 +206,9 @@ for (let stepIdx = 0; stepIdx < budget.maxSteps; stepIdx += 1) {
 return { status: 'stopped', reason: 'max_steps_reached' };
 ```
 
-- **遵循 OpenTelemetry GenAI 语义约定与脱敏追踪**：Span 与指标字段对齐 `open-telemetry/semantic-conventions-genai`，默认**关闭原文采集**（提示词与响应内容仅可按显式 opt-in 开启并经脱敏处理）；严禁将 API Key、未脱敏 PII、完整提示词默认写入日志或 Span（`COM-017`，见 `common/rules/observability.md`「PII 与凭证强制脱敏（红线）」）。
+- **遵循 OpenTelemetry GenAI 语义约定与脱敏追踪**：Span 与指标字段对齐 `open-telemetry/semantic-conventions-genai`，默认**关闭原文采集**（提示词与响应内容仅可按显式 opt-in 开启并经脱敏处理）；严禁将 API Key、未脱敏 PII、完整提示词默认写入日志或 Span（`COM-017`，见 `common/rules/observability.md`「3. PII 与凭证强制脱敏（红线）」）。
   - 推荐默认记录属性：`gen_ai.operation.name`（如 `chat` / `invoke_agent` / `execute_tool`）、`gen_ai.request.model`、`gen_ai.usage.input_tokens`、`gen_ai.usage.output_tokens`，以及业务侧 `prompt.version`、`trace_id`、端到端耗时、缓存命中、终止原因与错误码。
-  - **Metrics 低基数约束**：严禁把 `userId`、`tenantId`、`requestId` 或原始查询文本用作指标标签（见 `common/rules/observability.md`「指标与追踪约束」）。
+  - **Metrics 低基数约束**：严禁把 `userId`、`tenantId`、`requestId` 或原始查询文本用作指标标签（见 `common/rules/observability.md`「4. 指标与追踪约束」）。
 
 ```json
 {

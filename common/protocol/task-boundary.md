@@ -4,7 +4,7 @@
 
 宪法 COM-012 的细则。COM-012 管**该不该做这一步**，不管这一步写得好不好。
 代码质量由相应技术栈的规则和自检清单负责：[前端规则](../../frontend/rules/)与[前端自检](../../frontend/checklists/detailed-check.md)，或[后端规则](../../backend/rules/)与[后端自检](../../backend/checklists/detailed-check.md)。
-代码质量检查不能替代任务授权检查，反之亦然。
+代码质量检查不能替代任务授权检查，反之亦然。核心必读为 **4 件**（`README.md`、`common/rules/constitution.md`、`common/principles.md`、本文件）；启用 Hooks 时适配器额外注入基础协作 **4 件**（`common/protocol/task-analysis.md`、`common/rules/communication.md`、`common/protocol/final-gate.md`、`common/rules/command-shell.md`，合计 8 件 `BASE_RULES`）。
 
 ## 授权面三档
 
@@ -104,10 +104,14 @@ FE-004「禁止反复猜测、推演、防御不存在的问题」。
 
 | 任务类型 | 默认授权面 | 边界要点 |
 |---|---|---|
-| Feature | 开放写（限需求范围） | 四问用于拦截需求外功能 |
+| Feature | 定向写 / 开放写（限需求范围） | 四问用于拦截需求外功能 |
 | Bugfix | 定向写 | 改动点 + 真实调用链；不夹带重构 |
 | Refactor | 定向写 | 行为不变；不夹带功能改动 |
 | Review | **只读** | 只报告不修改；升档需用户明确要求 |
+| Hotfix | 定向写（最小变更） | 线上止血最小改动并附回滚方案，后补根因与回归测试 |
+| Migration / Ops | 定向写 | 须叠加 `common/rules/compatibility.md`、`common/rules/delivery-and-ops.md` 与 `backend/patterns/migration-online-ddl.md` |
+| Docs / Spec | 定向写 | 纯文档与规范维护，须过 `scripts/check-citations.py --strict` |
+| Research / Spike | **只读**（除非明确授权原型） | 仅输出方案报告，不改业务源码 |
 
 任务类型判定见 `common/protocol/task-analysis.md`，输出模板见对应端 `frontend/tasks/` 或 `backend/tasks/` 对应文件。
 

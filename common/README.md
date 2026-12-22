@@ -13,7 +13,7 @@
 3. `common/principles.md`
 4. `common/protocol/task-boundary.md`
 
-本文件（`common/README.md`）是目录导航索引，不属于必读四件，按需查阅即可。
+本文件（`common/README.md`）是目录导航索引，不属于必读四件，按需查阅即可。启用 Hooks 时，适配器会在核心必读 4 件之外额外注入基础协作 **4 件**（`common/protocol/task-analysis.md`、`common/rules/communication.md`、`common/protocol/final-gate.md`、`common/rules/command-shell.md`，合计 8 件 `BASE_RULES`）。
 
 ## 目录索引
 
@@ -28,7 +28,7 @@
 - `common/rules/observability.md`：可观测性与隐私脱敏（结构化日志、`requestId`/`traceId`、PII 脱敏）
 - `common/rules/ai-safety.md`：AI 辅助开发防线（防 API/依赖幻觉、供应链核验、防提示词注入）
 - `common/rules/ai-app-engineering.md`：AI 原生应用与智能体工程（模型网关、Prompt 版本化、RAG 权限与引证、Eval 回归门禁、HITL 安全）
-- `common/rules/ai-execution-discipline.md`：AI 执行纪律与反 72 宗罪不可绕过红线（COM-020：6 条硬不变量 × 72 宗罪，根治偷懒、假完成、噪音墙/黑话、半截停工挤牙膏、防御性甩锅、复杂化、造轮子与老旧伪方法论）
+- `common/rules/ai-execution-discipline.md`：AI 执行纪律与反 72+5 宗罪（SIN-01~SIN-77）不可绕过红线（COM-020：6 条硬不变量 × 72 宗罪 + 实战新增 5 条，根治偷懒、假完成、噪音墙/黑话、半截停工挤牙膏、防御性甩锅、复杂化、造轮子与老旧伪方法论）
 - `common/rules/lifecycle-blueprint.md`：全链路产品开发总纲（0→1→10→100 成熟度裁剪、7 步现代闭环、模块化单体、多租户与 ACL）
 - `common/rules/product-and-analytics.md`：产品发现、Spec-Driven 验收契约、ADR、Event Taxonomy 埋点与 A/B 实验规范
 - `common/rules/delivery-and-ops.md`：现代交付与平台运维（CI/CD、容器/IaC、GitOps、Feature Flag/灰度发布、1 秒回滚、SBOM、SLO/错误预算）

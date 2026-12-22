@@ -10,7 +10,7 @@
 
 ## 加载策略
 
-开工前按顺序读四个文件：**本页** → [通用硬规则](common/rules/constitution.md) → [工程原则](common/principles.md) → [任务边界](common/protocol/task-boundary.md)。
+开工前按顺序读**核心必读 4 件**：**本页** → [通用硬规则](common/rules/constitution.md) → [工程原则](common/principles.md) → [任务边界](common/protocol/task-boundary.md)。启用 Hooks 时，适配器还会额外注入基础协作 **4 件**（[任务分析](common/protocol/task-analysis.md) · [用户沟通](common/rules/communication.md) · [交付检查](common/protocol/final-gate.md) · [命令规则](common/rules/command-shell.md)，合计 8 件 `BASE_RULES`）。
 
 只读当前任务命中的部分。没有对应技术栈时，只用通用规则：
 

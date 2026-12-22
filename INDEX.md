@@ -17,7 +17,9 @@
 
 ### 通用规范（`common/`）
 - 引用可验伪：COM-011 `common/rules/constitution.md`「编号 + 文件路径 + 原文逐字摘录」
-- 授权面与任务边界：COM-012 `common/protocol/task-boundary.md`「授权面」
+- 授权面与任务边界：COM-012 `common/protocol/task-boundary.md`「授权面三档」
+- 任务类型判定与启动协议：`common/protocol/task-analysis.md`
+- 极致解耦与四条通用原则：`common/principles.md`
 - 安全红线与防幻觉：COM-013 / COM-014 / COM-015 `common/rules/constitution.md`、`common/rules/security.md`、`common/rules/ai-safety.md`
 - 可观测性与日志脱敏：COM-017 `common/rules/observability.md`
 - 向后兼容与数据演进：COM-016 `common/rules/compatibility.md`
@@ -25,7 +27,14 @@
 - 需求完整度分级：`common/protocol/requirement-completeness.md`「阻塞项与非阻塞项判定」
 - 许愿式编程、进度、用户操作与交付：COM-019 `common/rules/communication.md`
 - 现役技术选型、根因修复与复用：`common/rules/reusability.md`「选用当前受支持的成熟方案」
-- AI 执行纪律与反 72 宗罪红线：COM-020 `common/rules/ai-execution-discipline.md`
+- AI 执行纪律与反 72+5 宗罪（SIN-01~SIN-77）红线：COM-020 `common/rules/ai-execution-discipline.md`
+- 业务规则建模与归属：`common/rules/business-rule.md`
+- 通用注释规范：`common/rules/comment.md`
+- 通用命名规范：`common/rules/naming.md`
+- 通用性能原则：`common/rules/performance.md`
+- 业务项目根 README 必载项：`common/rules/readme.md`
+- 安全重构协议：`common/rules/refactor.md`
+- 跨语言测试原则：`common/rules/test.md`
 - 全链路产品开发总纲（0→1 / 1→10 / 10→100、7 步闭环、模块化单体、多租户与 ACL）：`common/rules/lifecycle-blueprint.md`
 - 现代交付、CI/CD、IaC、灰度发布与 SLO：`common/rules/delivery-and-ops.md`
 - AI 原生应用、RAG、模型网关与 Eval 评测：`common/rules/ai-app-engineering.md`
@@ -49,7 +58,7 @@
 - 认证与鉴权防越权：`backend/patterns/authz-security.md`
 - 并发锁、缓存、韧性、可观测、异步 Outbox：`backend/patterns/concurrency-locking.md`、`backend/patterns/caching.md`、`backend/patterns/resilience.md`、`backend/patterns/observability.md`、`backend/patterns/outbox-async.md`
 - 分层、事务、重试与复用决策：`backend/protocol/decision-trees.md`（按章取用）
-- 后端标准模式与反模式：`backend/patterns/`（含 `backend/patterns/list-query-aggregation.md`）、`backend/anti-patterns/`
+- 后端标准模式与反模式：`backend/patterns/`（含 `backend/patterns/list-query-aggregation.md`、`backend/patterns/api-protocols.md`）、`backend/anti-patterns/`
 - 后端六大语言子树与可运行测试：`backend/go/`、`backend/php/`、`backend/python/`、`backend/typescript/`、`backend/java/`、`backend/rust/`
 
 ### 写作规范（`writing/`，按需 1+1 加载）
@@ -63,10 +72,13 @@
 - 宿主门禁接入与验证范围：`hooks/README.md`
 - 引用验伪：`scripts/check-citations.py`
 - 结构一致性：`scripts/check-spec-integrity.py`
+- 规范库自身合规（Dogfooding）：`scripts/check-dogfood.py`
+- Python 参考测试运行器：`scripts/check-python-reference.py`
+- 门禁脚本自身单测套件：`scripts/test-scripts.py`
 - 安全基线扫描：`scripts/check-security-hygiene.py`
 - 导入路径校验：`scripts/check-import-path.py`
 - 写作与网文专属风格校验：`scripts/check-writing.py`
-- AI 反 72 宗罪确定性门禁：`scripts/check-ai-sins.py`
+- AI 反 72+5 宗罪（SIN-01~SIN-77）确定性门禁：`scripts/check-ai-sins.py`
 - 24 小时持续自我对抗性测试引擎：`scripts/adversarial-fuzz.py`
 
 ## 知识库结论

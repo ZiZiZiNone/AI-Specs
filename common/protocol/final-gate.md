@@ -9,7 +9,7 @@
 1. **行为与宪法合规**：核对 `AGENTS.md`（`FE-000` 至 `FE-005`）与 `common/rules/constitution.md`（`COM-007` 至 `COM-020`），无越权写入、无凭空引文、无硬编码密钥。
 2. **端专项自检**：
    - 前端：过 `frontend/checklists/self-check.md`（小改动）或 `frontend/checklists/detailed-check.md`（完整交付）。
-   - 后端：过 `backend/checklists/self-check.md`「精简自检」或 `backend/checklists/detailed-check.md`「适用性判定」（结合 `backend/rules/core-principles.md` 与反模式核查）。
+   - 后端：过 `backend/checklists/self-check.md`「精简自检（每条缺省处以详细版为准）」或 `backend/checklists/detailed-check.md`「适用性判定（先做这一步）」（结合 `backend/rules/core-principles.md` 与反模式核查）。
 3. **Mock 与假数据披露**：遵循 `common/rules/test.md`「Mock 与假数据」原文要求：
    > 交付文档中若引用了 mock 产生的数字（README / 验收报告 / 结论），必须标注来源为 mock
 4. **安全与依赖核验**：无新增硬编码凭证/PII 明文日志；新增第三方依赖已核验来源与版本（`COM-013`、`COM-014`、`COM-017`）。

@@ -64,9 +64,9 @@
 
 - **实战失败模式**：代码里自由拼字符串（`clickBtn`、`orderSubmit`、`OrderSubmitted` 并存）；同名字段类型混杂（金额一会儿元字符串、一会儿分整数）；无幂等键导致重复上报虚增转化；把明文邮箱/手机号/完整 URL Token 塞进第三方分析平台。
 - **命名与语义规则**：
-  - 统一采用小写 `snake_case` 的 `<object>_<action>` 命名（如 `checkout_submitted`），属性名尽量对齐 [OpenTelemetry Semantic Conventions](https://opentelemetry.io/docs/specs/otel/semantic-conventions/)。
+  - 统一采用小写 `snake_case` 的 `<object>_<action>` 命名（如 `checkout_submitted`）；事件信封顶层字段用 `camelCase`（如 `eventName`、`eventId`、`schemaVersion`、`occurredAt`、`amountMinor`），导出为 OpenTelemetry 属性时按 [OpenTelemetry Semantic Conventions](https://opentelemetry.io/docs/specs/otel/semantic-conventions/) 使用 `snake_case`（如 `gen_ai.operation.name`），映射层显式转换。
   - 埋点表纳入 Git 版本管理并使用 [JSON Schema](https://json-schema.org/specification)（draft `2020-12`）强校验。
-  - 强制携带 `eventId`（去重）、`schemaVersion`（兼容演进）、`occurredAt`（ISO-8601 UTC）；金额统一最小货币整数单位 + ISO-4217 `currency`；禁止写入任何明文 PII、凭证或自由输入原文。
+  - 强制携带 `eventId`（去重）、`schemaVersion`（兼容演进）、`occurredAt`（ISO-8601 UTC）；单币种内部业务字段沿用 `common/rules/naming.md` 的 `*Cents` 约定，多币种分析事件或跨币种结算使用最小货币整数单位 `amountMinor` + ISO-4217 `currency`（避免将非“分”币种误标为 `Cents`）；禁止写入任何明文 PII、凭证或自由输入原文。
   - 涉及跨站点跟踪或个性化画像时，必须先过目标法域的知情同意门禁与退出机制；未授权前仅采集必要匿名运行状态。
 
 ```json
