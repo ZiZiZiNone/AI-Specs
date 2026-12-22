@@ -9,14 +9,16 @@
 """
 from __future__ import annotations
 
-import importlib.util
 import hashlib
+import importlib.util
+import io
 import json
 import os
 import re
 import subprocess
 import sys
 import time
+import tokenize
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -86,8 +88,8 @@ WRITING_ROUTES: tuple[tuple[str, re.Pattern[str], str], ...] = (
 LIFECYCLE_ROUTES: tuple[tuple[str, re.Pattern[str], str], ...] = (
     ("lifecycle", re.compile(r"从零(?:做|开发|搭建)|全链路|工业级|模块化单体|微服务拆分|多租户|测试金字塔|\bplaywright\b|契约测试", re.I), "common/rules/lifecycle-blueprint.md"),
     ("delivery", re.compile(r"\b(?:ci/?cd|docker(?:file)?|terraform|iac|gitops|kubernetes|k8s|slo|sbom)\b|feature\s*flag|灰度发布|金丝雀|错误预算", re.I), "common/rules/delivery-and-ops.md"),
-    ("ai-app", re.compile(r"\b(?:rag|llm|eval(?:s)?)\b|模型网关|提示词版本|智能体(?:工程|安全)|评测集", re.I), "common/rules/ai-app-engineering.md"),
-    ("product-analytics", re.compile(r"产品发现|双轨敏捷|event\s*taxonomy|埋点|a/?b\s*实验|功能下线|\badr\b", re.I), "common/rules/product-and-analytics.md"),
+    ("ai-app", re.compile(r"\b(?:rag|llm|evals)\b|\b(?:llm|rag|agent|prompt|model)\s+eval\b|模型网关|提示词版本|智能体(?:工程|安全)|模型评测|评测集|评估集|回归评测|黄金评测", re.I), "common/rules/ai-app-engineering.md"),
+    ("product-analytics", re.compile(r"产品发现|双轨敏捷|event\s*taxonomy|埋点|a/?b\s*实验|功能下线|架构决策记录|(?<![A-Za-z0-9_/\\-])(?-i:ADR)(?![A-Za-z0-9_/\\-])", re.I), "common/rules/product-and-analytics.md"),
     ("design-system", re.compile(r"设计系统|设计令牌|design\s*tokens?|主题切换", re.I), "frontend/rules/design-system.md"),
     ("flutter", re.compile(r"\bflutter\b|\briverpod\b", re.I), "frontend/frameworks/mobile-cross-platform/flutter.md"),
     ("react-native", re.compile(r"\breact[\s-]?native\b|\bexpo\b|\btestflight\b", re.I), "frontend/frameworks/mobile-cross-platform/react-native.md"),
@@ -151,7 +153,7 @@ BASE_RULES = (
     "common/rules/communication.md", "common/protocol/final-gate.md", "common/rules/command-shell.md",
 )
 PATCH_PATH_RE = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", re.M)
-PROTECTED_PATH_RE = re.compile(r"(?:^|/)(?:\.env(?:\.local|\.prod)?|id_rsa|internal/dao/internal/)")
+PROTECTED_PATH_RE = re.compile(r"(?:^|/)(?:\.env(?!\.example(?:$|/))(?:\.[\w.-]+)?|id_rsa|internal/dao/internal/)")
 
 
 def load_script_module(name: str, filename: str):
@@ -729,6 +731,78 @@ def source_gate_key(fp: str, imports: bool) -> str:
     return f"{fp}::imports:{int(imports)}"
 
 
+TOMBSTONE_RE = re.compile(r"旧逻辑已删|墓碑注释")
+
+
+def _extract_non_py_comments(text: str, suffix: str) -> list[tuple[int, str]]:
+    """提取非 Python 源码中的注释片段，跳过引号内的字面量。"""
+    comments: list[tuple[int, str]] = []
+    block_end: str | None = None
+    hash_comment = suffix in {".php", ".rb", ".sh", ".yml", ".yaml", ".sql"}
+    sql_comment = suffix == ".sql"
+    for line_no, line in enumerate(text.splitlines(), 1):
+        parts: list[str] = []
+        quote: str | None = None
+        i, n = 0, len(line)
+        while i < n:
+            if block_end:
+                end = line.find(block_end, i)
+                if end == -1:
+                    parts.append(line[i:])
+                    break
+                parts.append(line[i : end + len(block_end)])
+                i = end + len(block_end)
+                block_end = None
+                continue
+            ch = line[i]
+            if quote:
+                if ch == "\\":
+                    i += 2
+                    continue
+                if ch == quote:
+                    quote = None
+                i += 1
+                continue
+            if ch in ("'", '"', "`"):
+                quote = ch
+                i += 1
+                continue
+            if line.startswith("//", i) or (hash_comment and ch == "#") or (sql_comment and line.startswith("--", i)):
+                parts.append(line[i:])
+                break
+            if line.startswith("/*", i):
+                block_end = "*/"
+                parts.append("/*")
+                i += 2
+                continue
+            if line.startswith("<!--", i):
+                block_end = "-->"
+                parts.append("<!--")
+                i += 4
+                continue
+            i += 1
+        if parts:
+            comments.append((line_no, " ".join(parts)))
+    return comments
+
+
+def iter_comment_lines(text: str, suffix: str) -> list[tuple[int, str]]:
+    """提取源码中的注释文本及行号，避免字符串字面量或正则定义误触发 FE-005。"""
+    if suffix != ".py":
+        return _extract_non_py_comments(text, suffix)
+    comments: list[tuple[int, str]] = []
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+            if tok.type == tokenize.COMMENT:
+                comments.append((tok.start[0], tok.string))
+    except (tokenize.TokenError, IndentationError):
+        seen = {line_no for line_no, _ in comments}
+        for line_no, line in enumerate(text.splitlines(), 1):
+            if line_no not in seen and line.lstrip().startswith("#"):
+                comments.append((line_no, line))
+    return comments
+
+
 def scan_single_file(fp: str, workspace: Path, imports: bool) -> list[tuple[str, str]]:
     """按扩展名懒加载对应 L2 校验器，返回 [(ruleId, compact_msg)]。"""
     issues: list[tuple[str, str]] = []
@@ -752,8 +826,8 @@ def scan_single_file(fp: str, workspace: Path, imports: bool) -> list[tuple[str,
                 issues.append(("FE-IMPORT", f"[BLOCK FE-IMPORT] {p.name}:{finding['line']} {finding['reason']}"))
         except (OSError, RuntimeError, ValueError) as error:
             issues.append(("FE-IMPORT", f"[BLOCK FE-IMPORT] {p.name} 导入检查未完成：{error}"))
-    for i, line in enumerate(text.splitlines(), 1):
-        if re.search(r"旧逻辑已删|墓碑注释", line):
+    for i, comment in iter_comment_lines(text, p.suffix.lower()):
+        if TOMBSTONE_RE.search(comment):
             issues.append(("FE-005", f"[BLOCK FE-005] {p.name}:{i} 禁止残留墓碑注释 -> 删净旧实现痕迹"))
 
     sins = load_script_module("check_ai_sins", "check-ai-sins.py")

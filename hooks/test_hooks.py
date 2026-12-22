@@ -145,9 +145,56 @@ class HooksAdapterTest(unittest.TestCase):
     def test_lifecycle_routes_stay_on_demand_and_capped(self) -> None:
         self.assertEqual(adapter.detect_lifecycle_routes("你好，今天天气真不错"), [])
         self.assertEqual(adapter.detect_lifecycle_routes("帮我修复登录 Bug"), [])
+        self.assertEqual(adapter.detect_lifecycle_routes("普通聊天：给我讲个笑话"), [])
+        self.assertEqual(adapter.detect_lifecycle_routes("帮我写一个 Vue 3 登录页"), [])
+        self.assertEqual(adapter.detect_lifecycle_routes("帮我修复 Python eval() 注入漏洞"), [])
+        self.assertEqual(adapter.detect_lifecycle_routes("排查 PHP eval 函数安全问题"), [])
+        self.assertEqual(adapter.detect_lifecycle_routes("把 /adr/1 接口改成 404"), [])
+        self.assertEqual(adapter.detect_lifecycle_routes("把 /ADR/1 接口改成 404"), [])
+        self.assertEqual(adapter.detect_lifecycle_routes("重命名 foo_ADR 和 ADR-1 路由"), [])
         hits = adapter.detect_lifecycle_routes("从零做一个带 RAG、灰度发布、埋点实验和 Flutter 的全链路 App")
         self.assertEqual(len(hits), 3)
         self.assertEqual([topic for topic, _ in hits], ["lifecycle", "delivery", "ai-app"])
+        self.assertEqual(
+            adapter.detect_lifecycle_routes("帮我加一个 RAG 知识库检索和 Eval 评测集"),
+            [("ai-app", "common/rules/ai-app-engineering.md")],
+        )
+        self.assertEqual(
+            adapter.detect_lifecycle_routes("做一个 LLM eval 框架"),
+            [("ai-app", "common/rules/ai-app-engineering.md")],
+        )
+        self.assertEqual(
+            adapter.detect_lifecycle_routes("写一份 ADR"),
+            [("product-analytics", "common/rules/product-and-analytics.md")],
+        )
+        self.assertEqual(
+            adapter.detect_lifecycle_routes("补充一条架构决策记录"),
+            [("product-analytics", "common/rules/product-and-analytics.md")],
+        )
+        self.assertEqual(
+            adapter.detect_lifecycle_routes("帮我设计双轨敏捷和 A/B 实验埋点"),
+            [("product-analytics", "common/rules/product-and-analytics.md")],
+        )
+        self.assertEqual(
+            adapter.detect_lifecycle_routes("从零做一个 SaaS 多租户平台"),
+            [("lifecycle", "common/rules/lifecycle-blueprint.md")],
+        )
+        self.assertEqual(
+            adapter.detect_lifecycle_routes("把 React 项目部署到 Kubernetes 并做灰度发布"),
+            [("delivery", "common/rules/delivery-and-ops.md")],
+        )
+        self.assertEqual(
+            adapter.detect_lifecycle_routes("帮我做一个 Flutter 列表页"),
+            [("flutter", "frontend/frameworks/mobile-cross-platform/flutter.md")],
+        )
+        self.assertEqual(
+            adapter.detect_lifecycle_routes("用 Expo + React Native 打包 TestFlight"),
+            [("react-native", "frontend/frameworks/mobile-cross-platform/react-native.md")],
+        )
+        self.assertEqual(
+            adapter.detect_lifecycle_routes("帮我搭建 Design Tokens 和暗黑模式"),
+            [("design-system", "frontend/rules/design-system.md")],
+        )
         self.assertEqual(adapter.detect_lifecycle_routes("配置 Design Tokens 暗黑主题"), [("design-system", "frontend/rules/design-system.md")])
         self.assertEqual(adapter.detect_lifecycle_routes("用 Expo 发 TestFlight"), [("react-native", "frontend/frameworks/mobile-cross-platform/react-native.md")])
 
@@ -399,6 +446,15 @@ class HooksAdapterTest(unittest.TestCase):
         patch_payload = {"session_id": self.sid, "tool_name": "apply_patch",
                          "tool_input": {"command": "*** Begin Patch\n*** Add File: .env\n*** End Patch"}}
         self.assertIn("COM-013", adapter.dispatch(patch_payload, "PreToolUse")[2])
+        self.assertEqual(adapter.dispatch(
+            {"session_id": self.sid, "tool_name": "Write", "tool_input": {"file_path": "/app/.env.example"}},
+            "PreToolUse",
+        )[0], 0)
+        for blocked_env in ("/app/.env.production", "/app/.env.example.local"):
+            self.assertEqual(adapter.dispatch(
+                {"session_id": self.sid, "tool_name": "Write", "tool_input": {"file_path": blocked_env}},
+                "PreToolUse",
+            )[0], 2)
 
         c2, _, e2 = adapter.dispatch(
             {"session_id": self.sid, "tool_name": "Bash", "tool_input": {"command": "rm -rf /"}},
@@ -409,14 +465,58 @@ class HooksAdapterTest(unittest.TestCase):
 
     def test_post_edit_blocks_tombstone_comment_fe005(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            f = Path(tmp) / "svc.py"
-            f.write_text("# 旧逻辑已删，保留占位\nx = 1\n", encoding="utf-8")
+            root = Path(tmp)
+            # Python 真实注释仍拦截，字符串字面量与正则定义放行
+            py_bad = root / "svc.py"
+            py_bad.write_text("# 旧逻辑已删，保留占位\nx = 1\n", encoding="utf-8")
             c, _, e = adapter.dispatch(
-                {"session_id": self.sid, "tool_name": "Write", "tool_input": {"file_path": str(f)}},
+                {"session_id": self.sid, "tool_name": "Write", "tool_input": {"file_path": str(py_bad)}},
                 "PostToolUse",
             )
             self.assertEqual(c, 2)
             self.assertIn("FE-005", e)
+
+            py_str = root / "pattern.py"
+            py_str.write_text('PAT = r"旧逻辑已删|墓碑注释"\nMSG = "# 旧逻辑已删"\n', encoding="utf-8")
+            self.assertEqual(
+                [r for r, _ in adapter.scan_single_file(str(py_str), root, False) if r == "FE-005"],
+                [],
+            )
+
+            # Python 语法不完整时回退到注释前缀扫描仍拦截真实注释
+            py_broken = root / "broken.py"
+            py_broken.write_text('s = "unclosed\n# 旧逻辑已删\n', encoding="utf-8")
+            self.assertIn(
+                "FE-005",
+                [r for r, _ in adapter.scan_single_file(str(py_broken), root, False)],
+            )
+
+            # 非 Python 源码：引号字面量放行，// 和 /* */ 注释仍拦截
+            js_ok = root / "fixture.js"
+            js_ok.write_text('export const a = "旧逻辑已删";\nexport const b = "http://x // 墓碑注释";\n', encoding="utf-8")
+            self.assertEqual(
+                [r for r, _ in adapter.scan_single_file(str(js_ok), root, False) if r == "FE-005"],
+                [],
+            )
+            for name, content in (
+                ("line.js", "const x = 1; // 墓碑注释\n"),
+                ("block.js", "/*\n * 旧逻辑已删\n */\nconst x = 1;\n"),
+                ("inline_block.js", "/* 旧逻辑已删 */\n"),
+            ):
+                js_bad = root / name
+                js_bad.write_text(content, encoding="utf-8")
+                with self.subTest(name=name):
+                    self.assertIn(
+                        "FE-005",
+                        [r for r, _ in adapter.scan_single_file(str(js_bad), root, False)],
+                    )
+
+            # 适配器自身与本测试文件中的正则/夹具字符串不得误触发 FE-005
+            for own_file in (adapter.HOOKS_DIR / "adapter.py", Path(__file__).resolve()):
+                self.assertEqual(
+                    [r for r, _ in adapter.scan_single_file(str(own_file), adapter.SPEC_ROOT, False) if r == "FE-005"],
+                    [],
+                )
 
     def test_adversarial_evasion_and_parallel_cli(self) -> None:
         adapter_path = str(Path(__file__).resolve().parent / "adapter.py")

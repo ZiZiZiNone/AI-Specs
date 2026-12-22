@@ -205,6 +205,27 @@ class AntigravityAdapterTest(unittest.TestCase):
             self.assertIn("common/rules/delivery-and-ops.md", msg)
             self.assertIn("common/rules/ai-app-engineering.md", msg)
 
+    def test_stop_deduplicates_pending_and_rescanned_issues(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
+            for rel in antigravity_adapter.MANDATORY_FOUR:
+                run_cli({
+                    **self._base("PostToolUse", tmp, "实现功能"),
+                    "toolCall": {"id": f"r-{rel}", "name": "read_file", "args": {"Path": str(adapter.SPEC_ROOT / rel)}},
+                })
+            bad_py = Path(tmp) / "bad.py"
+            bad_py.write_text("# 旧逻辑已删\nx = 1\n", encoding="utf-8")
+            run_cli({
+                **self._base("PostToolUse", tmp, "实现功能"),
+                "toolCall": {"id": "w1", "name": "write_file", "args": {"Path": str(bad_py)}},
+            })
+            stop = run_cli({**self._base("Stop", tmp, "实现功能"), "terminationReason": "NO_TOOL_CALL"})
+            self.assertEqual(stop["decision"], "continue")
+            lines = stop["reason"].splitlines()
+            self.assertEqual(len(lines), len(set(lines)))
+            self.assertTrue(any("FE-005" in line for line in lines))
+            self.assertTrue(any("FINAL-GATE" in line for line in lines))
+
 
 if __name__ == "__main__":
     unittest.main()

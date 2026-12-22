@@ -275,6 +275,7 @@ def _collect_stop_issues(adapter: Any, ctx: dict[str, Any], state: dict[str, Any
         if adapter.is_source(fp):
             imports = adapter.needs_import_gate(fp, root)
             issues.extend(msg for _, msg in adapter.scan_single_file(fp, root, imports)[:3])
+    issues = list(dict.fromkeys(issues))
     if not dirty:
         return issues
     evidence = [row for row in state["verification"].values() if not row[0].startswith("rules:")]
