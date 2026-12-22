@@ -194,6 +194,17 @@ class AntigravityAdapterTest(unittest.TestCase):
             })
             self.assertEqual(passed, {"decision": "allow"})
 
+    def test_pre_invocation_surfaces_lifecycle_routes_on_demand(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = run_cli({
+                **self._base("PreInvocation", tmp, "从零做一个带 RAG 和灰度发布的全链路 App"),
+                "invocationNum": 0,
+            })
+            msg = out["injectSteps"][0]["systemMessage"]["systemMessage"]
+            self.assertIn("common/rules/lifecycle-blueprint.md", msg)
+            self.assertIn("common/rules/delivery-and-ops.md", msg)
+            self.assertIn("common/rules/ai-app-engineering.md", msg)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -30,7 +30,9 @@ PHP_RUNNERS = ("test/run.php", "tests/run.php")
 VUE = "frontend/frameworks/vue3"
 REACT = "frontend/frameworks/react"
 MINIPROGRAM = "frontend/frameworks/miniprogram"
+MOBILE = "frontend/frameworks/mobile-cross-platform"
 TYPESCRIPT_BACKEND = "backend/typescript"
+FLUTTER_DEP_RE = re.compile(r"(?m)^[ \t]+flutter[ \t]*:")
 JS_FILE_ROUTES = {
     ".vue": VUE, ".wxml": MINIPROGRAM, ".wxss": MINIPROGRAM, ".wxs": MINIPROGRAM,
     ".sql": TYPESCRIPT_BACKEND,
@@ -41,6 +43,7 @@ JS_ROUTES = (
     ({"vue", "nuxt"}, VUE),
     ({"react", "next"}, REACT),
     ({"miniprogram-api-typings"}, MINIPROGRAM),
+    ({"react-native", "expo"}, MOBILE),
     ({"fastify", "@nestjs/core", "express"}, TYPESCRIPT_BACKEND),
 )
 LABELS = {
@@ -79,6 +82,8 @@ class Project:
         return f"{category}:{self.language}:{self.root}"
 
     def routes(self, paths: tuple[Path, ...] = ()) -> tuple[str, ...]:
+        if self.language == "dart" and _is_flutter_dir(self.root):
+            return (MOBILE,)
         if self.language != "javascript":
             return (f"backend/{self.language}",)
         evidence = tuple(file_route(path) for path in paths)
@@ -205,12 +210,25 @@ def projects_for(root: Path, paths: tuple[str, ...]) -> tuple[Project, ...]:
     return tuple(scope_for(root, paths))
 
 
+def _is_flutter_dir(folder: Path) -> bool:
+    pubspec = folder / "pubspec.yaml"
+    if not pubspec.is_file():
+        return False
+    try:
+        return bool(FLUTTER_DEP_RE.search(pubspec.read_text(encoding="utf-8-sig")))
+    except (OSError, UnicodeError):
+        return False
+
+
 def hinted_projects(folder: Path) -> tuple[Project, ...]:
-    return tuple(Project(name, folder) for name, markers in MARKERS.items()
-                 if nearest(folder, folder, markers) is not None) + tuple(
-                     project for f in sorted(folder.glob("*.csproj"))
-                     if f.is_file() and not f.is_symlink()
-                     for project in (Project("dotnet", f),))
+    projects = tuple(Project(name, folder) for name, markers in MARKERS.items()
+                     if nearest(folder, folder, markers) is not None) + tuple(
+                         project for f in sorted(folder.glob("*.csproj"))
+                         if f.is_file() and not f.is_symlink()
+                         for project in (Project("dotnet", f),))
+    if _is_flutter_dir(folder):
+        projects = (*projects, Project("dart", folder))
+    return projects
 
 
 def route_files(scope: dict[Project, tuple[Path, ...]]) -> tuple[str, ...]:

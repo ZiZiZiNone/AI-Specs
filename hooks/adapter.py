@@ -83,6 +83,15 @@ WRITING_ROUTES: tuple[tuple[str, re.Pattern[str], str], ...] = (
     ("documentation", re.compile(r"操作手册|产品手册|使用文档|使用手册|帮助文档|知识库文档|操作指南|使用教程|(?:写|编写).{0,6}sop"), "writing/rules/documentation.md"),
     ("correspondence", re.compile(r"(?:写|起草|回复|拟定).{0,14}(?:邮件|通知|公告|致函|函件|纪要)|会议纪要|全员公告"), "writing/rules/correspondence.md"),
 )
+LIFECYCLE_ROUTES: tuple[tuple[str, re.Pattern[str], str], ...] = (
+    ("lifecycle", re.compile(r"从零(?:做|开发|搭建)|全链路|工业级|模块化单体|微服务拆分|多租户|测试金字塔|\bplaywright\b|契约测试", re.I), "common/rules/lifecycle-blueprint.md"),
+    ("delivery", re.compile(r"\b(?:ci/?cd|docker(?:file)?|terraform|iac|gitops|kubernetes|k8s|slo|sbom)\b|feature\s*flag|灰度发布|金丝雀|错误预算", re.I), "common/rules/delivery-and-ops.md"),
+    ("ai-app", re.compile(r"\b(?:rag|llm|eval(?:s)?)\b|模型网关|提示词版本|智能体(?:工程|安全)|评测集", re.I), "common/rules/ai-app-engineering.md"),
+    ("product-analytics", re.compile(r"产品发现|双轨敏捷|event\s*taxonomy|埋点|a/?b\s*实验|功能下线|\badr\b", re.I), "common/rules/product-and-analytics.md"),
+    ("design-system", re.compile(r"设计系统|设计令牌|design\s*tokens?|主题切换", re.I), "frontend/rules/design-system.md"),
+    ("flutter", re.compile(r"\bflutter\b|\briverpod\b", re.I), "frontend/frameworks/mobile-cross-platform/flutter.md"),
+    ("react-native", re.compile(r"\breact[\s-]?native\b|\bexpo\b|\btestflight\b", re.I), "frontend/frameworks/mobile-cross-platform/react-native.md"),
+)
 
 DANGEROUS_BASH = (
     re.compile(r"\brm\s+-(?:[a-z]*r[a-z]*f|[a-z]*f[a-z]*r)\s+(?:/|\.|~|\*)"),
@@ -160,6 +169,12 @@ def detect_writing_genre(prompt: str) -> tuple[str | None, str | None]:
         if any(pattern.search(clause) and not (genre == "report" and REPORT_DENIAL_RE.search(clause)) for clause in clauses):
             return genre, rule_path
     return None, None
+
+
+def detect_lifecycle_routes(prompt: str) -> list[tuple[str, str]]:
+    """按需路由全链路/交付/AI 应用/跨端主题，最多返回 3 条，无关闲聊返回空列表。"""
+    hits = [(topic, path) for topic, pattern, path in LIFECYCLE_ROUTES if pattern.search(prompt)]
+    return hits[:3]
 
 
 USER_SKILL_RE = re.compile(
@@ -422,6 +437,8 @@ def handle_user_prompt(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int,
         hints.append("[AI-Specs] 本轮按 common/protocol/task-analysis.md 的「逐轮交付」执行")
     if genre and rule_path:
         hints.append(f"[AI-Specs] writing={genre} | load=writing/rules/core.md,{rule_path}")
+    for topic, path in detect_lifecycle_routes(ctx["prompt"]):
+        hints.append(f"[AI-Specs] lifecycle={topic} | load={path}")
     if ctx["host_event"] and not state["cancelled"] and (state.get("require_engineering") or genre):
         scopes = (["engineering"] if state.get("require_engineering") else []) + ([genre] if genre else [])
         for scope in scopes:

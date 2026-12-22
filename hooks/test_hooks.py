@@ -125,6 +125,9 @@ class HooksAdapterTest(unittest.TestCase):
             ("package.json", '{"dependencies":{"vue":"1"}}', "frontend/frameworks/vue3"),
             ("package.json", '{"dependencies":{"next":"1"}}', "frontend/frameworks/react"),
             ("package.json", '{"devDependencies":{"miniprogram-api-typings":"1"}}', "frontend/frameworks/miniprogram"),
+            ("package.json", '{"dependencies":{"expo":"52"}}', "frontend/frameworks/mobile-cross-platform"),
+            ("package.json", '{"dependencies":{"react-native":"0.76"}}', "frontend/frameworks/mobile-cross-platform"),
+            ("pubspec.yaml", "dependencies:\n  flutter:\n    sdk: flutter\n", "frontend/frameworks/mobile-cross-platform"),
             ("project.config.json", '{}', "frontend/frameworks/miniprogram"),
         )
         for manifest, content, stack in cases:
@@ -138,6 +141,15 @@ class HooksAdapterTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "package.json").write_text('{"name":"vue-react-next-express-training"}', encoding="utf-8")
             self.assertEqual(adapter.detect_stacks(tmp), [])
+
+    def test_lifecycle_routes_stay_on_demand_and_capped(self) -> None:
+        self.assertEqual(adapter.detect_lifecycle_routes("你好，今天天气真不错"), [])
+        self.assertEqual(adapter.detect_lifecycle_routes("帮我修复登录 Bug"), [])
+        hits = adapter.detect_lifecycle_routes("从零做一个带 RAG、灰度发布、埋点实验和 Flutter 的全链路 App")
+        self.assertEqual(len(hits), 3)
+        self.assertEqual([topic for topic, _ in hits], ["lifecycle", "delivery", "ai-app"])
+        self.assertEqual(adapter.detect_lifecycle_routes("配置 Design Tokens 暗黑主题"), [("design-system", "frontend/rules/design-system.md")])
+        self.assertEqual(adapter.detect_lifecycle_routes("用 Expo 发 TestFlight"), [("react-native", "frontend/frameworks/mobile-cross-platform/react-native.md")])
 
     def test_dotnet_routing_matches_changed_csharp_not_unrelated_python(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
