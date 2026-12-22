@@ -2,7 +2,7 @@
 
 路径基准：本文所有裸路径相对规范库根 `<SPEC_ROOT>` 解析。见 `<SPEC_ROOT>/README.md`「路径基准」。
 
-端专属性能细则见 `frontend/rules/performance.md`、`backend/go/performance.md`、`backend/php/performance.md`、`backend/patterns/caching.md`。
+端专属性能细则见 `frontend/rules/performance.md`、`backend/go/performance.md`、`backend/php/performance.md`、`backend/patterns/caching.md`。跨端 App 性能预算见 `frontend/frameworks/mobile-cross-platform/README.md`。
 
 ## 核心原则
 

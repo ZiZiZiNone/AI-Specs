@@ -16,8 +16,9 @@
 
 | 要做的事 | 从这里开始 |
 | --- | --- |
-| 前端开发 | [前端规范](frontend/README.md)，再选 Vue、React 或小程序 |
+| 前端开发 | [前端规范](frontend/README.md)，再选 Vue、React、小程序或跨端 App |
 | 后端开发 | [后端规范](backend/README.md) → [后端原则](backend/rules/core-principles.md)，再选对应语言 |
+| 交付运维 / AI 应用 / 产品实验 | 按需取 [交付运维](common/rules/delivery-and-ops.md) · [AI 应用](common/rules/ai-app-engineering.md) · [产品与实验](common/rules/product-and-analytics.md) |
 | 写作 | [写作规范](writing/README.md)，只选当前场景 |
 | 查具体规则或找 Skill | [规范索引](INDEX.md)；未指定 Skill 且任务需要时再看 [Skill 入口](skills/README.md) |
 

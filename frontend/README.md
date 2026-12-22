@@ -15,12 +15,13 @@
 | Vue 3 | [Vue 3](frameworks/vue3/README.md) | [Vue 3 验证](frameworks/vue3/test/README.md) |
 | React / Next.js | [React / Next.js](frameworks/react/README.md) | [React 验证](frameworks/react/test/README.md) |
 | 微信小程序 | [微信小程序](frameworks/miniprogram/README.md) | [小程序验证](frameworks/miniprogram/test/README.md) |
+| 跨端 App（Flutter / React Native / Expo） | [跨端移动应用](frameworks/mobile-cross-platform/README.md) | 暂无内置切片，按业务项目实跑 |
 
 未收录的框架只用通用规范，不套用其他框架的规则。
 
 ## 子目录
 
-- 查规则：[前端核心原则](rules/core-principles.md)、[状态与实现决策](protocol/decision-trees.md)、[接口调用](rules/api.md)（`frontend/rules/api.md`）。
+- 查规则：[前端核心原则](rules/core-principles.md)、[设计系统与令牌](rules/design-system.md)、[状态与实现决策](protocol/decision-trees.md)、[接口调用](rules/api.md)（`frontend/rules/api.md`）、[复杂表单场景](rules/form-validation-scenarios.md)。
 - 找做法：[页面和组件模式](patterns/README.md)、[示例](examples/golden/README.md)。
 - 交付时：[前端自检清单](checklists/detailed-check.md)。
 

@@ -2,7 +2,7 @@
 
 路径基准：本文所有裸路径相对规范库根 `<SPEC_ROOT>` 解析。见 `<SPEC_ROOT>/README.md`「路径基准」。
 
-语言级大小写与缩写细则分别由 `frontend/rules/style.md`、`frontend/rules/typescript.md`、`backend/go/naming.md`、`backend/php/naming.md` 定义；本文件仅规定跨语言语义命名原则。
+语言级大小写与缩写细则分别由 `frontend/rules/style.md`、`frontend/rules/typescript.md`、`backend/go/naming.md`、`backend/php/naming.md` 及各语言 `style.md` 定义；本文件仅规定跨语言语义命名原则。
 
 ## 跨语言规则
 

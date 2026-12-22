@@ -2,7 +2,7 @@
 
 路径基准：本文所有裸路径相对规范库根 `<SPEC_ROOT>` 解析。见 `<SPEC_ROOT>/README.md`「路径基准」。
 
-本文件是前后端共享的架构总纲。具体语言目录结构见 `frontend/rules/architecture.md`、`backend/go/structure.md`、`backend/php/structure.md`。
+本文件是前后端共享的架构总纲。具体语言目录结构见 `frontend/rules/architecture.md`、`backend/go/structure.md`、`backend/php/structure.md`、`backend/python/structure.md`、`backend/typescript/structure.md`、`backend/java/structure.md`、`backend/rust/structure.md`。
 
 ## 总纲：极致解耦
 
@@ -41,4 +41,4 @@
 - [ ] 模块间无循环依赖，无反向依赖上层
 - [ ] 框架胶水代码被严格限制在入口适配层，未渗透进领域逻辑
 - [ ] 所有外部依赖（DB、HTTP 客户端、时钟、随机数）均通过参数或接口注入，而非全局隐式获取
-- [ ] 落地目录结构符合对应端规范（`frontend/rules/architecture.md`、`backend/go/structure.md`、`backend/php/structure.md`）
+- [ ] 落地目录结构符合对应端规范（`frontend/rules/architecture.md`、`backend/{go,php,python,typescript,java,rust}/structure.md`）

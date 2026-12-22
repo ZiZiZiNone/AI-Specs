@@ -5,7 +5,8 @@
 后端标准工程模式目录，按场景按需取用：
 
 ### 基础读写模式
-- `backend/patterns/list-query.md`：分页、过滤与白名单排序列表查询
+- `backend/patterns/list-query.md`：分页、过滤与白名单排序列表查询（基础链路）
+- `backend/patterns/list-query-aggregation.md`：列表查询进阶聚合、SQLite 精确求和/JSON/Unicode、窗口与并列排名（按需）
 - `backend/patterns/write-idempotent.md`：作用域隔离的幂等写操作
 - `backend/patterns/update-transactional.md`：多表/多行事务更新
 

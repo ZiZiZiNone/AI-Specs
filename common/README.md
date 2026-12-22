@@ -27,7 +27,12 @@
 - `common/rules/security.md`：通用安全基线（鉴权默认拒绝、输入校验、密钥治理、防越权）
 - `common/rules/observability.md`：可观测性与隐私脱敏（结构化日志、`requestId`/`traceId`、PII 脱敏）
 - `common/rules/ai-safety.md`：AI 辅助开发防线（防 API/依赖幻觉、供应链核验、防提示词注入）
+- `common/rules/ai-app-engineering.md`：AI 原生应用与智能体工程（模型网关、Prompt 版本化、RAG 权限与引证、Eval 回归门禁、HITL 安全）
 - `common/rules/ai-execution-discipline.md`：AI 执行纪律与反 72 宗罪不可绕过红线（COM-020：6 条硬不变量 × 72 宗罪，根治偷懒、假完成、噪音墙/黑话、半截停工挤牙膏、防御性甩锅、复杂化、造轮子与老旧伪方法论）
+- `common/rules/product-and-analytics.md`：产品发现、Spec-Driven 验收契约、ADR、Event Taxonomy 埋点与 A/B 实验规范
+- `common/rules/delivery-and-ops.md`：现代交付与平台运维（CI/CD、容器/IaC、GitOps、Feature Flag/灰度发布、1 秒回滚、SBOM、SLO/错误预算）
+- `common/rules/command-shell.md`：命令 Shell 精简核心与 Windows/管道/机器输出约定
+- `common/rules/command-shell-reference.md`：命令 Shell 复杂脚本与批处理细则详册（按需查阅）
 - `common/rules/compatibility.md`：向后兼容与数据演进（Expand-Contract、滚动发布兼容、回滚预案）
 - `common/rules/test.md`：跨语言行为测试原则、边界/互逆断言与 Mock 标注纪律
 - `common/rules/naming.md`：跨语言语义命名原则与单位/时间/金额后缀约定
@@ -49,9 +54,9 @@
 | 通用规范 | 前端落地 | 后端落地 |
 |---|---|---|
 | `common/principles.md` | `frontend/rules/core-principles.md`（`FE-101`~`FE-104`） | `backend/rules/core-principles.md`（`BE-101`~`BE-108`） |
-| `common/rules/naming.md` | `frontend/rules/style.md`、`frontend/rules/typescript.md` | `backend/go/naming.md`、`backend/php/naming.md` |
-| `common/rules/security.md` | `frontend/rules/security.md` | `backend/patterns/authz-security.md`、`backend/go/security.md`、`backend/php/security.md` |
+| `common/rules/naming.md` | `frontend/rules/style.md`、`frontend/rules/typescript.md` | `backend/go/naming.md`、`backend/php/naming.md`、`backend/{python,typescript,java,rust}/style.md` |
+| `common/rules/security.md` | `frontend/rules/security.md` | `backend/patterns/authz-security.md`、`backend/{go,php,python,typescript,java,rust}/security.md` |
 | `common/rules/observability.md` | `frontend/rules/error-handling.md` | `backend/patterns/observability.md`、`backend/go/logging.md`、`backend/php/logging.md` |
 | `common/rules/performance.md` | `frontend/rules/performance.md` | `backend/go/performance.md`、`backend/php/performance.md`、`backend/patterns/caching.md` |
-| `common/rules/test.md` | `frontend/frameworks/vue3/testing.md`、`frontend/frameworks/miniprogram/testing.md` | `backend/go/testing.md`、`backend/php/testing.md` |
-| 目录结构落地 | `frontend/rules/architecture.md` | `backend/go/structure.md`、`backend/php/structure.md` |
+| `common/rules/test.md` | `frontend/frameworks/{vue3,react,miniprogram}/testing.md` | `backend/{go,php,python,typescript,java,rust}/testing.md` |
+| 目录结构落地 | `frontend/rules/architecture.md`、`frontend/frameworks/mobile-cross-platform/README.md` | `backend/{go,php,python,typescript,java,rust}/structure.md` |

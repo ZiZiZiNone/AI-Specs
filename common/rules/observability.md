@@ -2,7 +2,7 @@
 
 路径基准：本文所有裸路径相对规范库根 `<SPEC_ROOT>` 解析。见 `<SPEC_ROOT>/README.md`「路径基准」。
 
-后端 OpenTelemetry/Metrics/健康检查落地见 `backend/patterns/observability.md`；语言细则见 `backend/go/logging.md`、`backend/php/logging.md`。
+后端 OpenTelemetry/Metrics/健康检查落地见 `backend/patterns/observability.md`；Go/PHP 日志细则见 `backend/go/logging.md`、`backend/php/logging.md`。
 
 ## 1. 结构化日志契约
 服务端日志一律输出结构化 JSON（开发本地可格式化渲染），每条日志必须包含基础上下文字段：

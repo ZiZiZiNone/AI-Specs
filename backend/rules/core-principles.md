@@ -36,7 +36,7 @@
 
 ## BE-107 显式超时、上下文传递与并发数据安全 [MUST]
 - 所有外部 I/O（DB、Redis、HTTP、RPC、MQ）必须传递上下文（Go `context.Context` / PHP 请求取消与超时配置）并设置显式超时，严禁无超时阻塞。
-- **并发数据安全适用于 Go 与 PHP（含 PHP-FPM 多进程与 Swoole/Octane）**：凡涉及库存扣减、余额变更、状态跃迁、并发写同一资源，必须使用数据库行锁（`SELECT ... FOR UPDATE`）、条件原子更新、乐观锁版本号或带 Fencing Token 的分布式锁（见 `backend/patterns/concurrency-locking.md`），禁止“先查后改无锁覆盖”。
+- **并发数据安全适用于全部后端语言与并发模型（Go 协程、PHP-FPM / Swoole / Octane、Python asyncio/多进程、Node.js 事件循环、Java 线程、Rust 异步任务）**：凡涉及库存扣减、余额变更、状态跃迁、并发写同一资源，必须使用数据库行锁（`SELECT ... FOR UPDATE`）、条件原子更新、乐观锁版本号或带 Fencing Token 的分布式锁（见 `backend/patterns/concurrency-locking.md`），禁止“先查后改无锁覆盖”。
 
 ## BE-108 可回滚迁移与在线 DDL 防护 [MUST]
 - 数据库 Schema 变更必须通过版本化迁移脚本管理，并按 `common/rules/compatibility.md` 与 `backend/patterns/migration-online-ddl.md` 采用 Expand-Contract 策略；大表加索引/改字段须评估锁表（Metadata Lock）风险并使用在线 DDL 工具或低峰分批执行。

@@ -2,7 +2,7 @@
 
 路径基准：本文所有裸路径相对规范库根 `<SPEC_ROOT>` 解析。见 `<SPEC_ROOT>/README.md`「路径基准」。
 
-本文件为 `COM-013` 的端无关安全基线。前端细则见 `frontend/rules/security.md`，后端细则见 `backend/patterns/authz-security.md`、`backend/go/security.md`、`backend/php/security.md`。
+本文件为 `COM-013` 的端无关安全基线。前端细则见 `frontend/rules/security.md`，后端细则见 `backend/patterns/authz-security.md` 与对应语言 `backend/{go,php,python,typescript,java,rust}/security.md`。
 
 ## 1. 认证与鉴权（默认拒绝）
 - 所有受保护接口与资源默认拒绝访问，仅对显式声明公开的端点（如登录、健康检查）放行。
