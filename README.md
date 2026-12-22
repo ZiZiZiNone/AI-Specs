@@ -16,6 +16,7 @@
 
 | 要做的事 | 从这里开始 |
 | --- | --- |
+| 从 0 到工业级全链路规划 | [全链路总纲](common/rules/lifecycle-blueprint.md)（按阶段与体量跳读，禁全量通读） |
 | 前端开发 | [前端规范](frontend/README.md)，再选 Vue、React、小程序或跨端 App |
 | 后端开发 | [后端规范](backend/README.md) → [后端原则](backend/rules/core-principles.md)，再选对应语言 |
 | 交付运维 / AI 应用 / 产品实验 | 按需取 [交付运维](common/rules/delivery-and-ops.md) · [AI 应用](common/rules/ai-app-engineering.md) · [产品与实验](common/rules/product-and-analytics.md) |

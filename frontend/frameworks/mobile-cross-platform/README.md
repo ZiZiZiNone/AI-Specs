@@ -6,6 +6,10 @@
 
 **范围说明**：当前本库尚未内置本机可运行的 Flutter / React Native 参考测试切片；实际业务项目验收必须执行该项目自己的分析器、类型检查、测试与真机/模拟器构建命令（未运行项按 `common/protocol/final-gate.md` 声明）。
 
+**框架细则（命中才读）**：
+- Flutter：[Flutter 现代工程规范](flutter.md)
+- React Native / Expo：[React Native / Expo 现代工程规范](react-native.md)
+
 ## 1. 选型边界（跨端 vs 原生）
 
 - **默认优先跨端**：常规内容、表单、电商、工具与 SaaS 移动端优先 Flutter 或 React Native / Expo，共享核心业务规则与设计令牌，避免双端逻辑漂移。

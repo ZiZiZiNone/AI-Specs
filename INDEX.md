@@ -26,6 +26,7 @@
 - 许愿式编程、进度、用户操作与交付：COM-019 `common/rules/communication.md`
 - 现役技术选型、根因修复与复用：`common/rules/reusability.md`「选用当前受支持的成熟方案」
 - AI 执行纪律与反 72 宗罪红线：COM-020 `common/rules/ai-execution-discipline.md`
+- 全链路产品开发总纲（0→1 / 1→10 / 10→100、7 步闭环、模块化单体、多租户与 ACL）：`common/rules/lifecycle-blueprint.md`
 - 现代交付、CI/CD、IaC、灰度发布与 SLO：`common/rules/delivery-and-ops.md`
 - AI 原生应用、RAG、模型网关与 Eval 评测：`common/rules/ai-app-engineering.md`
 - 产品发现、Spec 契约、ADR、埋点与 A/B 实验：`common/rules/product-and-analytics.md`
@@ -40,7 +41,7 @@
 - 架构分层与状态归属：`frontend/rules/architecture.md`「规则」、`frontend/rules/store.md`「状态归属决策」
 - 前端安全、无障碍、性能、精度、设计系统：`frontend/rules/security.md`、`frontend/rules/accessibility.md`、`frontend/rules/performance.md`、`frontend/rules/i18n-precision.md`、`frontend/rules/design-system.md`
 - 表单校验核心与进阶场景：`frontend/rules/form-validation.md`、`frontend/rules/form-validation-scenarios.md`
-- 前端框架与跨端入口：`frontend/frameworks/vue3/`、`frontend/frameworks/react/`、`frontend/frameworks/miniprogram/`、`frontend/frameworks/mobile-cross-platform/`
+- 前端框架与跨端入口：`frontend/frameworks/vue3/`、`frontend/frameworks/react/`（含 `nextjs/`）、`frontend/frameworks/miniprogram/`、`frontend/frameworks/mobile-cross-platform/`（含 `flutter.md`、`react-native.md`）
 
 ### 后端规范（`backend/`）
 - 后端核心红线：BE-101 至 BE-108 `backend/rules/core-principles.md`

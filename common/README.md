@@ -29,6 +29,7 @@
 - `common/rules/ai-safety.md`：AI 辅助开发防线（防 API/依赖幻觉、供应链核验、防提示词注入）
 - `common/rules/ai-app-engineering.md`：AI 原生应用与智能体工程（模型网关、Prompt 版本化、RAG 权限与引证、Eval 回归门禁、HITL 安全）
 - `common/rules/ai-execution-discipline.md`：AI 执行纪律与反 72 宗罪不可绕过红线（COM-020：6 条硬不变量 × 72 宗罪，根治偷懒、假完成、噪音墙/黑话、半截停工挤牙膏、防御性甩锅、复杂化、造轮子与老旧伪方法论）
+- `common/rules/lifecycle-blueprint.md`：全链路产品开发总纲（0→1→10→100 成熟度裁剪、7 步现代闭环、模块化单体、多租户与 ACL）
 - `common/rules/product-and-analytics.md`：产品发现、Spec-Driven 验收契约、ADR、Event Taxonomy 埋点与 A/B 实验规范
 - `common/rules/delivery-and-ops.md`：现代交付与平台运维（CI/CD、容器/IaC、GitOps、Feature Flag/灰度发布、1 秒回滚、SBOM、SLO/错误预算）
 - `common/rules/command-shell.md`：命令 Shell 精简核心与 Windows/管道/机器输出约定
