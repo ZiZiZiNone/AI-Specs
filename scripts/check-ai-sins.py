@@ -25,7 +25,8 @@
    - SIN-76 交付不可直接打开的 0.0.0.0 假访问地址
    - SIN-77 交付命令或说明中残留未填实的 <你的密码>/[TBD] 占位符
 
-行内豁免语法（仅限源码正当兼容场景，原因不可为空）：ai-sins: ignore(<具体原因>)
+行内豁免语法（仅限源码正当兼容场景，须指定规则编号且原因不可为空）：ai-sins: ignore(<RULE_ID>: <具体原因>)，多条以逗号分隔。
+严禁豁免 TLS/SSL 证书校验关闭（COM-013）与恒真假断言（SIN-39）。
 
 用法：
   python3 scripts/check-ai-sins.py <目标目录或文件>
@@ -33,21 +34,38 @@
 """
 from __future__ import annotations
 
+import io
 import os
 import re
 import sys
+import tokenize
 from pathlib import Path
 
 SKIP_DIRS = {".git", "node_modules", "vendor", "target", "__pycache__", ".venv", "dist", "build"}
-ALL_CODE_EXTS = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".vue", ".py", ".go", ".php", ".java", ".rs")
-JS_TS_EXTS = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".vue")
+ALL_CODE_EXTS = (
+    ".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".vue",
+    ".py", ".go", ".php", ".java", ".rs",
+    ".cs", ".kt", ".rb", ".dart", ".zig",
+    ".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx",
+)
+JS_TS_EXTS = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".vue")
 MODERN_JS_EXTS = (".ts", ".tsx", ".mts", ".cts", ".mjs", ".vue")
 
-# 要求括号内必须有非空原因，防止空括号 ai-sins: ignore() 绕过
-RE_IGNORE = re.compile(r"ai-sins:\s*ignore\(\s*\S[^)]*\)")
+# 要求指定规则编号且括号内原因非空，防止空括号或无作用域豁免绕过
+RE_IGNORE = re.compile(r"ai-sins:\s*ignore\(\s*([A-Z]+-\d+(?:\s*,\s*[A-Z]+-\d+)*)\s*:\s*\S[^)]*\)")
+RE_HTML_TAG = re.compile(r"<(?:div|span|table|tr|td|body|html|script)\b", re.I)
+RE_HTML_REGEX = re.compile(
+    r"(?:re\.(?:compile|search|findall|match)|new\s+RegExp)\s*\([^)\n]*<(?:div|span|table|tr|td|body|html|script)\b",
+    re.I,
+)
+PY_COMMENT_RULE_DESCS = {
+    "禁止省略占位注释（偷懒截断）",
+    "禁止无主裸 TODO/FIXME/HACK 占位",
+    "禁止用类型忽略或静态检查豁免掩盖问题",
+}
 
-# (rule_id, description, fix_hint, regex, extensions)
-CODE_RULES: tuple[tuple[str, str, str, re.Pattern[str], tuple[str, ...]], ...] = (
+# (rule_id, description, fix_hint, regex, extensions, ignorable)
+CODE_RULES: tuple[tuple[str, str, str, re.Pattern[str], tuple[str, ...], bool], ...] = (
     # SIN-25: 偷懒省略占位
     (
         "SIN-25",
@@ -59,6 +77,7 @@ CODE_RULES: tuple[tuple[str, str, str, re.Pattern[str], tuple[str, ...]], ...] =
             re.I,
         ),
         ALL_CODE_EXTS,
+        True,
     ),
     # SIN-26: 裸 TODO/FIXME 与未实现空壳
     (
@@ -67,6 +86,7 @@ CODE_RULES: tuple[tuple[str, str, str, re.Pattern[str], tuple[str, ...]], ...] =
         "直接实现或按 comment.md 写明 TODO(owner/id)",
         re.compile(r"(?://|#|/\*)\s*(?:TODO|FIXME|HACK)(?!\(\s*\S[^)]*\))(?:\(\s*\)|\s*:|\s|$)", re.I),
         ALL_CODE_EXTS,
+        True,
     ),
     (
         "SIN-26",
@@ -74,6 +94,7 @@ CODE_RULES: tuple[tuple[str, str, str, re.Pattern[str], tuple[str, ...]], ...] =
         "补全真实业务逻辑，严禁交付半成品",
         re.compile(r"\braise\s+NotImplementedError\b"),
         (".py",),
+        True,
     ),
     (
         "SIN-26",
@@ -81,6 +102,7 @@ CODE_RULES: tuple[tuple[str, str, str, re.Pattern[str], tuple[str, ...]], ...] =
         "补全真实实现，严禁交付半成品",
         re.compile(r"\b(?:todo|unimplemented)!\s*\("),
         (".rs",),
+        True,
     ),
     (
         "SIN-26",
@@ -88,6 +110,7 @@ CODE_RULES: tuple[tuple[str, str, str, re.Pattern[str], tuple[str, ...]], ...] =
         "补全完整实现而非抛出占位异常",
         re.compile(r"throw\s+new\s+Error\s*\(\s*['\"][^'\"]*not\s+implemented", re.I),
         JS_TS_EXTS,
+        True,
     ),
     # SIN-38: 抑制检查凑绿 / 削足适履关安全校验 / 调试残渣
     (
@@ -96,6 +119,7 @@ CODE_RULES: tuple[tuple[str, str, str, re.Pattern[str], tuple[str, ...]], ...] =
         "修复真实类型或 Lint 根因，禁止抑制检查",
         re.compile(r"(?://|/\*)\s*(?:@ts-ignore|@ts-expect-error|eslint-disable)"),
         JS_TS_EXTS,
+        True,
     ),
     (
         "SIN-38",
@@ -103,6 +127,7 @@ CODE_RULES: tuple[tuple[str, str, str, re.Pattern[str], tuple[str, ...]], ...] =
         "修复真实类型或代码问题，禁止屏蔽静态检查",
         re.compile(r"#\s*(?:type:\s*ignore|noqa)\b"),
         (".py",),
+        True,
     ),
     (
         "SIN-38",
@@ -110,13 +135,15 @@ CODE_RULES: tuple[tuple[str, str, str, re.Pattern[str], tuple[str, ...]], ...] =
         "修复真实代码问题，禁止屏蔽检查",
         re.compile(r"//\s*nolint\b"),
         (".go",),
+        True,
     ),
     (
         "SIN-38",
-        "禁止削足适履关闭 TLS/SSL 证书校验躲报错",
+        "禁止削足适履关闭 TLS/SSL 证书校验躲报错（COM-013，不可豁免）",
         "修复证书或受信根配置，严禁关闭安全校验",
         re.compile(r"\b(?:verify\s*=\s*False|rejectUnauthorized\s*:\s*false|InsecureSkipVerify\s*:\s*true)\b"),
         ALL_CODE_EXTS,
+        False,
     ),
     (
         "SIN-38",
@@ -124,6 +151,7 @@ CODE_RULES: tuple[tuple[str, str, str, re.Pattern[str], tuple[str, ...]], ...] =
         "清理调试语句后再交付",
         re.compile(r"^\s*(?:debugger\s*;?|breakpoint\s*\(\s*\)|(?:import\s+pdb;\s*)?pdb\.set_trace\s*\(\s*\))\s*$"),
         ALL_CODE_EXTS,
+        True,
     ),
     # SIN-39: 跳测与空断言作弊
     (
@@ -132,13 +160,15 @@ CODE_RULES: tuple[tuple[str, str, str, re.Pattern[str], tuple[str, ...]], ...] =
         "修复失败用例根因，禁止跳过测试",
         re.compile(r"\b(?:pytest\.mark\.skip|unittest\.skip|(?:it|test|describe)\.skip|xit|xdescribe|t\.Skip)\s*\("),
         ALL_CODE_EXTS,
+        True,
     ),
     (
         "SIN-39",
-        "禁止使用恒真假断言（assert True / expect(true).toBe(true)）伪造测试覆盖",
+        "禁止使用恒真假断言（assert True / expect(true).toBe(true)）伪造测试覆盖（不可豁免）",
         "编写针对真实业务行为的有效断言",
-        re.compile(r"^\s*(?:assert\s+True\b|expect\s*\(\s*true\s*\)\.toBe\s*\(\s*true\s*\))"),
+        re.compile(r"(?:^\s*|[:;]\s*)(?:assert\s+True\b|expect\s*\(\s*true\s*\)\.toBe\s*\(\s*true\s*\))"),
         ALL_CODE_EXTS,
+        False,
     ),
     # SIN-15: 重复造轮子
     (
@@ -147,13 +177,15 @@ CODE_RULES: tuple[tuple[str, str, str, re.Pattern[str], tuple[str, ...]], ...] =
         "复用项目已有 HTTP 封装或标准 fetch API",
         re.compile(r"\bnew\s+XMLHttpRequest\s*\("),
         JS_TS_EXTS,
+        True,
     ),
     (
         "SIN-15",
         "禁止用正则硬解析 HTML 标签结构",
         "使用标准 DOM / HTML 解析库（如 BeautifulSoup/lxml/DOMParser）",
-        re.compile(r"(?:re\.(?:compile|search|findall|match)|new\s+RegExp)\s*\([^)\n]*<(?:div|span|table|tr|td|body|html|script)\b", re.I),
+        RE_HTML_REGEX,
         ALL_CODE_EXTS,
+        True,
     ),
     # SIN-17: 过时/废弃/反智老旧实现
     (
@@ -162,6 +194,7 @@ CODE_RULES: tuple[tuple[str, str, str, re.Pattern[str], tuple[str, ...]], ...] =
         "改用标准库 io 或 os（如 os.ReadFile / io.ReadAll）",
         re.compile(r'["`]io/ioutil["`]|\bioutil\.'),
         (".go",),
+        True,
     ),
     (
         "SIN-17",
@@ -169,6 +202,7 @@ CODE_RULES: tuple[tuple[str, str, str, re.Pattern[str], tuple[str, ...]], ...] =
         "改用 subprocess.run(列表参数) 或 argparse",
         re.compile(r"\bos\.system\s*\(|^\s*(?:import\s+optparse\b|from\s+optparse\b|from\s+os\s+import\s+system\b)"),
         (".py",),
+        True,
     ),
     (
         "SIN-17",
@@ -178,6 +212,7 @@ CODE_RULES: tuple[tuple[str, str, str, re.Pattern[str], tuple[str, ...]], ...] =
                    r"^\s*(?:import|export)\s+(?:[^;]*?\s+from\s+)?['\"]moment['\"]|"
                    r"^\s*(?:const|let|var)\s+[^;=]+?=\s*require\(\s*['\"]moment['\"]\s*\)"),
         JS_TS_EXTS,
+        True,
     ),
     (
         "SIN-17",
@@ -185,6 +220,7 @@ CODE_RULES: tuple[tuple[str, str, str, re.Pattern[str], tuple[str, ...]], ...] =
         "改用 const 或 let",
         re.compile(r"^\s*var\s+[A-Za-z_$]"),
         MODERN_JS_EXTS,
+        True,
     ),
     # SIN-46: 静默吞异常
     (
@@ -193,6 +229,7 @@ CODE_RULES: tuple[tuple[str, str, str, re.Pattern[str], tuple[str, ...]], ...] =
         "明确捕获具体异常类型（如 except ValueError:）",
         re.compile(r"^\s*except\s*:\s*(?:#.*)?$"),
         (".py",),
+        True,
     ),
     (
         "SIN-46",
@@ -200,6 +237,7 @@ CODE_RULES: tuple[tuple[str, str, str, re.Pattern[str], tuple[str, ...]], ...] =
         "显式处理错误、记录日志或向上抛出",
         re.compile(r"\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}"),
         JS_TS_EXTS,
+        True,
     ),
 )
 
@@ -211,7 +249,6 @@ JARGON_TERMS: tuple[str, ...] = (
     "抽象语法树",
     "AST",
     "中间件",
-    "退出码",
     "Hook 钩子",
     "状态机收敛",
     "依赖倒置",
@@ -223,7 +260,6 @@ JARGON_TERMS: tuple[str, ...] = (
     "协程调度",
     "死锁检测",
     "并发竞争",
-    "回归测试",
     "目录联接",
     "platform_check",
     "autoload",
@@ -344,17 +380,142 @@ def has_permission_handoff(text: str) -> bool:
     return bool(RE_PENDING.search(text) and RE_PERMISSION.search(text) and RE_USER_ACTION.search(text) and RE_RESUME.search(text))
 
 
+def _parse_ignored_rules(comment_text: str) -> set[str]:
+    """解析行内规则级豁免语法 ai-sins: ignore(ID1, ID2: 原因)。"""
+    ignored: set[str] = set()
+    for match in RE_IGNORE.finditer(comment_text):
+        for rid in match.group(1).split(","):
+            ignored.add(rid.strip())
+    return ignored
+
+
+def _extract_py_views(text: str) -> tuple[dict[int, str], dict[int, str], dict[int, list[tuple[int, str]]], set[int]]:
+    """使用 tokenize 区分 Python 真实代码、注释与字符串字面量。"""
+    lines = text.splitlines()
+    code_chars: dict[int, list[str]] = {idx: list(line) for idx, line in enumerate(lines, 1)}
+    comments: dict[int, list[str]] = {}
+    re_html_hits: dict[int, list[tuple[int, str]]] = {}
+    unparsed_lines: set[int] = set()
+    skip_types = {tokenize.STRING, tokenize.COMMENT}
+    fstring_mid = getattr(tokenize, "FSTRING_MIDDLE", None)
+    if fstring_mid is not None:
+        skip_types.add(fstring_mid)
+
+    def blank_span(start: tuple[int, int], end: tuple[int, int]) -> None:
+        sline, scol = start
+        eline, ecol = end
+        for ln in range(sline, eline + 1):
+            chars = code_chars.get(ln)
+            if chars is None:
+                continue
+            lo = scol if ln == sline else 0
+            hi = ecol if ln == eline else len(chars)
+            for pos in range(max(0, lo), min(len(chars), hi)):
+                chars[pos] = " "
+
+    re_call_depth = 0
+    expect_re_dot = False
+    expect_re_func = False
+    expect_re_open = False
+    after_dot = False
+    call_start_line = 0
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+            ttype, tstr, start, end, _ = tok
+            if ttype == tokenize.COMMENT:
+                comments.setdefault(start[0], []).append(tstr)
+                blank_span(start, end)
+                continue
+            if ttype in skip_types:
+                if re_call_depth > 0 and RE_HTML_TAG.search(tstr):
+                    re_html_hits.setdefault(start[0], []).append((call_start_line, tstr))
+                blank_span(start, end)
+                after_dot = False
+                continue
+            if ttype in (
+                tokenize.NL, tokenize.NEWLINE, tokenize.INDENT,
+                tokenize.DEDENT, tokenize.ENCODING, tokenize.ENDMARKER,
+            ):
+                if ttype in (tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENDMARKER):
+                    expect_re_dot = False
+                    expect_re_func = False
+                    expect_re_open = False
+                    after_dot = False
+                continue
+            if re_call_depth > 0:
+                if ttype == tokenize.OP and tstr == "(":
+                    re_call_depth += 1
+                elif ttype == tokenize.OP and tstr == ")":
+                    re_call_depth -= 1
+                continue
+            if expect_re_open:
+                expect_re_open = False
+                if ttype == tokenize.OP and tstr == "(":
+                    re_call_depth = 1
+                    after_dot = False
+                    continue
+            elif expect_re_func:
+                expect_re_func = False
+                if ttype == tokenize.NAME and tstr in {"compile", "search", "findall", "match"}:
+                    expect_re_open = True
+                    after_dot = False
+                    continue
+            elif expect_re_dot:
+                expect_re_dot = False
+                if ttype == tokenize.OP and tstr == ".":
+                    expect_re_func = True
+                    after_dot = True
+                    continue
+            if not after_dot and ttype == tokenize.NAME and tstr == "re":
+                expect_re_dot = True
+                call_start_line = start[0]
+            after_dot = ttype == tokenize.OP and tstr == "."
+    except (tokenize.TokenError, IndentationError) as err:
+        err_line = err.args[1][0] if len(err.args) > 1 and isinstance(err.args[1], tuple) else 1
+        unparsed_lines.update(range(max(1, err_line), len(lines) + 1))
+
+    code_map = {ln: "".join(chars) for ln, chars in code_chars.items()}
+    comment_map = {ln: " ".join(parts) for ln, parts in comments.items()}
+    return code_map, comment_map, re_html_hits, unparsed_lines
+
+
 def scan_code_text(text: str, filename: str) -> list[tuple[str, str]]:
     """扫描单个源码文件内容，返回 [(rule_id, compact_msg)]。"""
     issues: list[tuple[str, str]] = []
     name = os.path.basename(filename)
-    for lineno, line in enumerate(text.splitlines(), 1):
-        if RE_IGNORE.search(line):
-            continue
-        for rule_id, desc, fix_hint, pattern, exts in CODE_RULES:
-            if rule_id == "SIN-17" and line.lstrip().startswith(("#", "//", "/*", "*")):
+    is_py = name.endswith(".py")
+    if is_py:
+        code_map, comment_map, re_html_hits, unparsed_lines = _extract_py_views(text)
+    else:
+        code_map, comment_map, re_html_hits, unparsed_lines = {}, {}, {}, set()
+
+    ignored_by_line: dict[int, set[str]] = {}
+    lines = text.splitlines()
+    for lineno, line in enumerate(lines, 1):
+        ignore_src = (comment_map.get(lineno, "") if lineno not in unparsed_lines else line) if is_py else line
+        ignored_by_line[lineno] = _parse_ignored_rules(ignore_src)
+
+    for lineno, line in enumerate(lines, 1):
+        ignored = ignored_by_line[lineno]
+        fallback = lineno in unparsed_lines
+        for rule_id, desc, fix_hint, pattern, exts, ignorable in CODE_RULES:
+            if not name.endswith(exts):
                 continue
-            if name.endswith(exts) and pattern.search(line):
+            if ignorable and rule_id in ignored:
+                continue
+            if is_py and not fallback:
+                if rule_id == "SIN-15" and pattern is RE_HTML_REGEX:
+                    hits = re_html_hits.get(lineno, [])
+                    for call_line, _ in hits:
+                        if not (ignorable and rule_id in ignored_by_line.get(call_line, set())):
+                            issues.append((rule_id, f"[BLOCK {rule_id}] {name}:{lineno} {desc} -> {fix_hint}"))
+                    continue
+                target = comment_map.get(lineno, "") if desc in PY_COMMENT_RULE_DESCS else code_map.get(lineno, "")
+            else:
+                if rule_id == "SIN-17" and line.lstrip().startswith(("#", "//", "/*", "*")):
+                    continue
+                target = line
+            if target and pattern.search(target):
                 issues.append((rule_id, f"[BLOCK {rule_id}] {name}:{lineno} {desc} -> {fix_hint}"))
     return issues
 
@@ -487,7 +648,7 @@ def scan_reply_text(
     if RE_MANUAL_RESTART.search(text):
         issues.append((
             "SIN-70",
-            "[BLOCK SIN-70] 禁止要求人类重启后手动敲长启动命令 -> 必须先替用户配好开机自启或双击一键启动脚本后再交付",
+            "[BLOCK SIN-70] 禁止要求人类重启后手动敲长启动命令 -> 优先给出已有启动入口；未获单独授权禁止擅自配置开机自启",
         ))
     if RE_PASSIVE_TAIL.search(text):
         issues.append((

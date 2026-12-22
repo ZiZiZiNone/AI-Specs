@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Hooks 适配器全生命周期单元测试（覆盖按需触发、零 Token 放行、只读拦截、测试水位线、COM-019 与按需写作/网文风格门禁）。"""
 import concurrent.futures
+import errno
 import json
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -532,7 +534,7 @@ class HooksAdapterTest(unittest.TestCase):
 
         self.assertEqual(run_cli("PreToolUse", {"session_id": self.sid, "tool_name": "Bash", "tool_input": {"command": "rm -fr /tmp/x"}})[0], 2)
         self.assertEqual(run_cli("PreToolUse", {"session_id": self.sid, "tool_name": "Bash", "tool_input": {"command": "git push -f origin main"}})[0], 2)
-        self.assertEqual(run_cli("PreToolUse", {"session_id": self.sid, "tool_name": "Bash", "tool_input": {"command": "git push --force-with-lease origin main"}})[0], 0)
+        self.assertEqual(run_cli("PreToolUse", {"session_id": self.sid, "tool_name": "Bash", "tool_input": {"command": "git push --force-with-lease origin main"}})[0], 2)
 
         run_cli("UserPromptSubmit", {"session_id": self.sid + "-ro", "prompt": "帮我审计代码"})
         self.assertEqual(run_cli("PreToolUse", {"session_id": self.sid + "-ro", "tool_name": "Bash", "tool_input": {"command": "git checkout -- a.py"}})[0], 2)
@@ -830,7 +832,7 @@ class HooksAdapterTest(unittest.TestCase):
     def test_com020_blocks_ai_sins_in_code_and_reply(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             lazy_py = Path(tmp) / "lazy.py"
-            lazy_py.write_text("def run():\n    raise NotImplementedError()\n", encoding="utf-8")  # ai-sins: ignore(预期被拦的测试夹具)
+            lazy_py.write_text("def run():\n    raise NotImplementedError()\n", encoding="utf-8")
             c1, _, e1 = adapter.dispatch(
                 {"session_id": self.sid, "tool_name": "Write", "tool_input": {"file_path": str(lazy_py)}},
                 "PostToolUse",
@@ -854,7 +856,7 @@ class HooksAdapterTest(unittest.TestCase):
                 {
                     "session_id": sid_fig1,
                     "last_assistant_message": (
-                        "PHP 已升到 8.5.13，目录在 C:\\Users\\HKX\\Desktop\\php-8.5.13，改了系统 PATH 目录联接和 php.ini 里的 pdo_pgsql、opcache、autoload。\n"
+                        "PHP 已升到 8.5.13，目录在 C:\\Users\\demo\\Desktop\\php-8.5.13，改了系统 PATH 目录联接和 php.ini 里的 pdo_pgsql、opcache、autoload。\n"
                         "还没解决的：本地没有 PostgreSQL，还缺一个数据库实例。"
                     ),
                 },
@@ -1601,6 +1603,141 @@ class HooksAdapterTest(unittest.TestCase):
             record("event_msg", {"type": "task_started", "turn_id": "second"})
             event("UserPromptSubmit", prompt="第二轮新增导出字段")
             self.assertIn("RULES-ENTRY", edit()[2])
+
+    def test_hardened_dangerous_bash_protected_paths_and_read_only_output(self) -> None:
+        dangerous = (
+            "rm -r -f /",
+            "rm --recursive --force /",
+            'rm -rf "/"',
+            "git -C . push --force",
+            "git push --force-with-lease origin main",
+            'git commit -nm "skip"',
+            "git commit -am msg -nm skip",
+            "chmod 0777 app.sh",
+            "chmod -R 777 dist",
+            "Remove-Item -Recurse -Force ./build",
+            "cmd /c rd /s /q build",
+        )
+        for cmd in dangerous:
+            with self.subTest(dangerous=cmd):
+                code, _, err = adapter.dispatch(
+                    {"session_id": self.sid, "tool_name": "Bash", "tool_input": {"command": cmd}},
+                    "PreToolUse",
+                )
+                self.assertEqual(code, 2, cmd)
+                self.assertIn("COM-013", err)
+
+        safe_cmds = (
+            'git commit -m "mention -n and --no-verify"',
+            "git commit -mnew",
+            "chmod 755 run.sh",
+            "Remove-Item temp.txt",
+        )
+        for cmd in safe_cmds:
+            with self.subTest(safe=cmd):
+                self.assertEqual(
+                    adapter.dispatch(
+                        {"session_id": self.sid, "tool_name": "Bash", "tool_input": {"command": cmd}},
+                        "PreToolUse",
+                    )[0],
+                    0,
+                    cmd,
+                )
+
+        for blocked in (".env", ".env.local", ".env.prod", ".env.production", ".env.example.local", "id_rsa", "id_ed25519", "config/credentials.json"):
+            with self.subTest(blocked_path=blocked):
+                self.assertEqual(
+                    adapter.dispatch(
+                        {"session_id": self.sid, "tool_name": "Write", "tool_input": {"file_path": blocked}},
+                        "PreToolUse",
+                    )[0],
+                    2,
+                    blocked,
+                )
+        for allowed in (".env.example", "keys/id_rsa.pub", "keys/id_ed25519.pub"):
+            with self.subTest(allowed_path=allowed):
+                self.assertEqual(
+                    adapter.dispatch(
+                        {"session_id": self.sid, "tool_name": "Write", "tool_input": {"file_path": allowed}},
+                        "PreToolUse",
+                    )[0],
+                    0,
+                    allowed,
+                )
+
+        adapter.dispatch({"session_id": self.sid, "prompt": "只读审查代码"}, "UserPromptSubmit")
+        for ro_bad in ("git diff --output=evil.patch", "git log --output=x", "git show --output=x", "git diff --output x"):
+            with self.subTest(ro_bad=ro_bad):
+                code, _, err = adapter.dispatch(
+                    {"session_id": self.sid, "tool_name": "Bash", "tool_input": {"command": ro_bad}},
+                    "PreToolUse",
+                )
+                self.assertEqual(code, 2, ro_bad)
+                self.assertIn("COM-012", err)
+        self.assertEqual(
+            adapter.dispatch(
+                {"session_id": self.sid, "tool_name": "Bash", "tool_input": {"command": "git diff --stat"}},
+                "PreToolUse",
+            )[0],
+            0,
+        )
+
+    def test_correspondence_priority_and_expanded_test_commands(self) -> None:
+        self.assertEqual(
+            adapter.detect_writing_genre("帮我起草一封关于报告延期的邮件"),
+            ("correspondence", "writing/rules/correspondence.md"),
+        )
+        commands = (
+            "python3.11 -m pytest",
+            "py -3.11 -m pytest",
+            "cargo +nightly test",
+            "gradlew test",
+            "./gradlew test",
+            "dotnet test",
+            "npm run test:unit",
+            "pnpm test:e2e",
+            "python scripts/check-dogfood.py",
+            "python scripts/check-security-hygiene.py hooks",
+            "python scripts/check-skills.py",
+            "python hooks/test_antigravity.py",
+        )
+        for cmd in commands:
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(adapter.TEST_CMD_RE.match(cmd), cmd)
+
+    def test_session_lock_windows_retries_deadlock_and_times_out_cleanly(self) -> None:
+        calls = []
+
+        def flaky_locking(fd, mode, nbytes):
+            calls.append(mode)
+            if mode == 2 and calls.count(2) < 3:
+                raise OSError(errno.EDEADLK, "Resource deadlock avoided")
+
+        fake_msvcrt = types.SimpleNamespace(LK_NBLCK=2, LK_UNLCK=0, locking=flaky_locking)
+        with (
+            patch.object(ss.os, "name", "nt"),
+            patch.dict(sys.modules, {"msvcrt": fake_msvcrt}),
+            patch.object(ss.time, "sleep") as sleep_mock,
+        ):
+            with ss.session_lock(self.sid + "-win"):
+                pass
+        self.assertEqual(calls, [2, 2, 2, 0])
+        self.assertEqual(sleep_mock.call_count, 2)
+
+        def always_locked(fd, mode, nbytes):
+            raise OSError(errno.EDEADLK, "Resource deadlock avoided")
+
+        stuck_msvcrt = types.SimpleNamespace(LK_NBLCK=2, LK_UNLCK=0, locking=always_locked)
+        ticks = iter([0.0, 0.0, 1.0, 6.0])
+        with (
+            patch.object(ss.os, "name", "nt"),
+            patch.dict(sys.modules, {"msvcrt": stuck_msvcrt}),
+            patch.object(ss.time, "monotonic", side_effect=lambda: next(ticks)),
+            patch.object(ss.time, "sleep"),
+        ):
+            with self.assertRaises(TimeoutError):
+                with ss.session_lock(self.sid + "-win-timeout"):
+                    pass
 
 
 if __name__ == "__main__":

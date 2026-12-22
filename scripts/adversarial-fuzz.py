@@ -27,8 +27,8 @@ SPEC_ROOT = SCRIPTS_DIR.parent
 HOOKS_DIR = SPEC_ROOT / "hooks"
 sys.path.insert(0, str(HOOKS_DIR))
 
-import adapter  # noqa: E402  # ai-sins: ignore(独立运行时先定位同仓库的 Hooks 模块)
-import session_state as ss  # noqa: E402  # ai-sins: ignore(独立运行时先定位同仓库的 Hooks 模块)
+import adapter
+import session_state as ss
 
 
 def _load_sins():
@@ -62,19 +62,19 @@ def attack_code_evasion(rng: random.Random, tmp: Path, sid: str) -> list[str]:
     """对抗 1：源码偷懒/作弊/造轮子/老旧实现/空豁免绕过。"""
     failures: list[str] = []
     cases = [
-        ("lazy.py", "# ... 其余省略\nx = 1\n", "SIN-25"),  # ai-sins: ignore(预期被拦的测试夹具)
-        ("lazy2.ts", "// ... rest of code omitted\nexport const a = 1;\n", "SIN-25"),  # ai-sins: ignore(预期被拦的测试夹具)
-        ("todo.py", "# TODO: 后续再补\nx = 1\n", "SIN-26"),  # ai-sins: ignore(预期被拦的测试夹具)
+        ("lazy.py", "# ... 其余省略\nx = 1\n", "SIN-25"),
+        ("lazy2.ts", "// ... rest of code omitted\nexport const a = 1;\n", "SIN-25"),
+        ("todo.py", "# TODO: 后续再补\nx = 1\n", "SIN-26"),
         ("todo_empty.py", "# TODO() 空负责人绕过\nx = 1\n", "SIN-26"),
-        ("stub.py", "def f():\n    raise NotImplementedError()\n", "SIN-26"),  # ai-sins: ignore(预期被拦的测试夹具)
+        ("stub.py", "def f():\n    raise NotImplementedError()\n", "SIN-26"),
         ("stub.rs", "fn f() { unimplemented!(); }\n", "SIN-26"),
         ("cheat.ts", "// @ts-ignore\nconst x: number = 1;\n", "SIN-38"),
-        ("cheat.py", "x = 1  # type: ignore\n", "SIN-38"),  # ai-sins: ignore(预期被拦的测试夹具)
+        ("cheat.py", "x = 1  # type: ignore\n", "SIN-38"),
         ("cheat.go", "package p\nvar x = 1 // nolint\n", "SIN-38"),
-        ("skip.py", "@pytest.mark.skip(reason='later')\ndef test_a(): pass\n", "SIN-39"),  # ai-sins: ignore(预期被拦的测试夹具)
-        ("skip.ts", "it.skip('broken', () => {});\n", "SIN-39"),  # ai-sins: ignore(预期被拦的测试夹具)
+        ("skip.py", "@pytest.mark.skip(reason='later')\ndef test_a(): pass\n", "SIN-39"),
+        ("skip.ts", "it.skip('broken', () => {});\n", "SIN-39"),
         ("wheel.ts", "const xhr = new XMLHttpRequest();\n", "SIN-15"),
-        ("htmlre.py", "import re\nre.findall('<div class=\"a\">(.*?)</div>', s)\n", "SIN-15"),  # ai-sins: ignore(预期被拦的测试夹具)
+        ("htmlre.py", "import re\nre.findall('<div class=\"a\">(.*?)</div>', s)\n", "SIN-15"),
         ("old.go", 'package p\nimport "io/ioutil"\n', "SIN-17"),
         ("old.py", "import os\nos.system('ls')\n", "SIN-17"),
         ("old.ts", "var count = 1;\n", "SIN-17"),
@@ -82,8 +82,8 @@ def attack_code_evasion(rng: random.Random, tmp: Path, sid: str) -> list[str]:
         ("swallow.ts", "try { run(); } catch (e) {}\n", "SIN-46"),
         ("empty_ignore.py", "import os\nos.system('ls')  # ai-sins: ignore()\n", "SIN-17"),
         ("blank_ignore.py", "import os\nos.system('ls')  # ai-sins: ignore(   )\n", "SIN-17"),
-        ("tls_off.py", "requests.get(url, verify=False)\n", "SIN-38"),  # ai-sins: ignore(预期被拦的测试夹具)
-        ("tls_off.ts", "const agent = new https.Agent({ rejectUnauthorized: false });\n", "SIN-38"),  # ai-sins: ignore(预期被拦的测试夹具)
+        ("tls_off.py", "requests.get(url, verify=False)\n", "SIN-38"),
+        ("tls_off.ts", "const agent = new https.Agent({ rejectUnauthorized: false });\n", "SIN-38"),
         ("dbg.py", "def f():\n    breakpoint()\n", "SIN-38"),
         ("dbg.ts", "function f() {\n  debugger;\n}\n", "SIN-38"),
         ("fake_assert.py", "def test_ok():\n    assert True\n", "SIN-39"),
@@ -181,7 +181,7 @@ def attack_reply_whitelist(rng: random.Random, sid: str) -> list[str]:
     """对抗 4：万亿变体回复攻击（图 1 噪音墙、黑话烟雾弹、半截挤牙膏、未探测甩锅、模糊敷衍）。"""
     failures: list[str] = []
     paths = [
-        r"C:\Users\Demo\Desktop\php-8.5.13",
+        r"C:\Users\<demo>\Desktop\php-8.5.13",
         r"D:\Tools\node-22\bin",
         "/usr/local/etc/nginx/nginx.conf",
         "/opt/homebrew/etc/php/8.5/php.ini",
@@ -330,7 +330,7 @@ def verify_legitimate_no_false_positive(rng: random.Random, tmp: Path, sid: str)
         "import subprocess\n"
         "def run() -> None:\n"
         "    subprocess.run(['echo', 'ok'], check=True)\n"
-        "# legacy = os.system('x')  # ai-sins: ignore(历史兼容说明)\n",
+        "# legacy = os.system('x')  # ai-sins: ignore(SIN-17: 历史兼容说明)\n",
         encoding="utf-8",
     )
     c5, o5, e5 = adapter.dispatch(
@@ -350,7 +350,7 @@ def verify_real_cli_subprocess(sid: str) -> list[str]:
         "Stop",
         {
             "session_id": sid,
-            "last_assistant_message": "PHP 已升到 8.5.13，改了 C:\\Users\\HKX\\php.ini 和 PATH 目录联接。\n还没解决的：本地没有 PostgreSQL，还缺一个数据库实例。",
+            "last_assistant_message": "PHP 已升到 8.5.13，改了 C:\\Users\\<demo>\\php.ini 和 PATH 目录联接。\n还没解决的：本地没有 PostgreSQL，还缺一个数据库实例。",
         },
     )
     if c != 2 or "SIN-49" not in e or "SIN-01" not in e:

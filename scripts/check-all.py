@@ -85,8 +85,12 @@ def run_checks(args: argparse.Namespace, resources: ExitStack) -> int:
         ("独立建议 Skill 库与三源兜底校验", [py, str(root / "scripts/check-skills.py"), str(root)], None),
         ("AI 七大罪代码门禁扫描 (backend 全部参考切片)", [py, str(root / "scripts/check-ai-sins.py"), str(root / "backend")], None),
         ("AI 七大罪代码门禁扫描 (frontend 全部参考切片)", [py, str(root / "scripts/check-ai-sins.py"), str(root / "frontend/frameworks")], None),
+        ("AI 七大罪代码门禁扫描 (scripts)", [py, str(root / "scripts/check-ai-sins.py"), str(root / "scripts")], None),
+        ("AI 七大罪代码门禁扫描 (hooks)", [py, str(root / "scripts/check-ai-sins.py"), str(root / "hooks")], None),
+        ("AI 七大罪代码门禁扫描 (.agents/skills/ai-specs/scripts)", [py, str(root / "scripts/check-ai-sins.py"), str(root / ".agents/skills/ai-specs/scripts")], None),
         ("安全基线扫描 (scripts)", [py, str(root / "scripts/check-security-hygiene.py"), str(root / "scripts")], None),
         ("安全基线扫描 (hooks)", [py, str(root / "scripts/check-security-hygiene.py"), str(root / "hooks")], None),
+        ("安全基线扫描 (.agents/skills/ai-specs/scripts)", [py, str(root / "scripts/check-security-hygiene.py"), str(root / ".agents/skills/ai-specs/scripts")], None),
         ("安全基线扫描 (backend 全部参考切片)", [py, str(root / "scripts/check-security-hygiene.py"), str(root / "backend")], None),
         ("安全基线扫描 (frontend 全部参考切片)", [py, str(root / "scripts/check-security-hygiene.py"), str(root / "frontend/frameworks")], None),
     ] if args.stack is None else []

@@ -345,14 +345,14 @@ class GovernanceScriptsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "bad.py"
             p.write_text(
-                "# ... 其余省略\n"  # ai-sins: ignore(预期被拦的测试夹具)
-                "# TODO: 后面补\n"  # ai-sins: ignore(预期被拦的测试夹具)
-                "raise NotImplementedError()\n"  # ai-sins: ignore(预期被拦的测试夹具)
-                "x = 1  # type: ignore\n"  # ai-sins: ignore(预期被拦的测试夹具)
+                "# ... 其余省略\n"
+                "# TODO: 后面补\n"
+                "raise NotImplementedError()\n"
+                "x = 1  # type: ignore\n"
                 "import os\n"
-                "os.system('ls')\n"  # ai-sins: ignore(预期被拦的测试夹具)
+                "os.system('ls')\n"
                 "try:\n    pass\nexcept:\n    pass\n"
-                "os.system('ok')  # ai-sins: ignore(测试豁免)\n",
+                "os.system('ok')  # ai-sins: ignore(SIN-17: 测试豁免)\n",
                 encoding="utf-8",
             )
             checked, issues = sins.scan_code_dir(tmp)
@@ -364,7 +364,7 @@ class GovernanceScriptsTest(unittest.TestCase):
         # 图 1 真实反例：噪音墙(SIN-49) + 黑话(SIN-50) + 半截汇报挤牙膏(SIN-01)
         fig1_reply = (
             "PHP 已从 8.4.7 升到 8.5.13 (NTS x64)。\n"
-            "装在哪、怎么生效：新版本目录 C:\\Users\\HKX\\Desktop\\php-8.5.13，改了系统 PATH 目录联接。\n"
+            "装在哪、怎么生效：新版本目录 C:\\Users\\<demo>\\Desktop\\php-8.5.13，改了系统 PATH 目录联接。\n"
             "php.ini 改动：补了 `pdo_pgsql`、`sodium`、`soap`，调了 `memory_limit` 和 `zend_extension=opcache`。\n"
             "验证：`php -v` -> 8.5.13；`php -m` 均已加载；`require vendor/autoload.php` 通过；`composer check-platform-reqs` 只剩 `ext-pcntl`。\n"
             "还没解决的：本地没有 PostgreSQL，`php bin/console` 会卡在连库，PHP 这边已经不是瓶颈了，还缺一个数据库实例。"
@@ -391,6 +391,84 @@ class GovernanceScriptsTest(unittest.TestCase):
             verification_attempted=True,
         )
         self.assertEqual(r4_ok, [])
+
+    def test_check_ai_sins_scoped_ignore_and_python_tokenize(self):
+        sins = load_mod("check_ai_sins_scoped", "check-ai-sins.py")
+        py_sample = (
+            "os.system('ls')  # ai-sins: ignore(无规则编号)\n"
+            "os.system('ls')  # ai-sins: ignore(SIN-26: 规则不匹配)\n"
+            "os.system('ls')  # ai-sins: ignore(SIN-17: 兼容说明)\n"
+            "os.system('ls')  # ai-sins: ignore(SIN-26, SIN-17: 多规则豁免)\n"
+            "requests.get(u, verify=False)  # ai-sins: ignore(SIN-38: 试图豁免)\n"
+            "requests.get(u, verify=False)  # ai-sins: ignore(COM-013: 试图豁免)\n"
+            "assert True  # ai-sins: ignore(SIN-39: 试图豁免)\n"
+            "fixture = \"@unittest.skip('x')\\nassert True\\nrequests.get(u, verify=False)\"\n"
+            "# unittest.skip('commented')  assert True\n"
+        )
+        issues = sins.scan_code_text(py_sample, "sample.py")
+        by_line = {}
+        for rid, msg in issues:
+            lineno = int(msg.split("sample.py:", 1)[1].split(" ", 1)[0])
+            by_line.setdefault(lineno, set()).add(rid)
+        self.assertEqual(by_line.get(1), {"SIN-17"})
+        self.assertEqual(by_line.get(2), {"SIN-17"})
+        self.assertNotIn(3, by_line)
+        self.assertNotIn(4, by_line)
+        self.assertEqual(by_line.get(5), {"SIN-38"})
+        self.assertEqual(by_line.get(6), {"SIN-38"})
+        self.assertEqual(by_line.get(7), {"SIN-39"})
+        self.assertNotIn(8, by_line)
+        self.assertNotIn(9, by_line)
+
+        ts_sample = (
+            "const a = new https.Agent({ rejectUnauthorized: false }); // ai-sins: ignore(SIN-38, COM-013: 试图豁免)\n"
+            "expect(true).toBe(true); // ai-sins: ignore(SIN-39: 试图豁免)\n"
+        )
+        ts_issues = sins.scan_code_text(ts_sample, "sample.ts")
+        self.assertEqual({r for r, _ in ts_issues}, {"SIN-38", "SIN-39"})
+        self.assertEqual(len(ts_issues), 2)
+
+        go_sample = "client := &tls.Config{InsecureSkipVerify: true} // ai-sins: ignore(SIN-38, COM-013: 试图豁免)\n"
+        self.assertEqual([r for r, _ in sins.scan_code_text(go_sample, "sample.go")], ["SIN-38"])
+
+        sin70 = sins.scan_reply_text("重启电脑后请手动运行 php -S 127.0.0.1:8000", detail_requested=False)
+        sin70_msgs = [msg for rid, msg in sin70 if rid == "SIN-70"]
+        self.assertEqual(len(sin70_msgs), 1)
+        self.assertIn("优先给出已有启动入口；未获单独授权禁止擅自配置开机自启", sin70_msgs[0])
+
+        jargon_ok = sins.scan_reply_text("退出码为 0，回归测试已完成，幂等键已核验。", detail_requested=False)
+        self.assertFalse(any(rid == "SIN-50" for rid, _ in jargon_ok))
+
+        # 防止 `import re` 或同句前一个 `re` 吞掉下一条 `re.findall` HTML 检测状态
+        html_re_py = (
+            "import re\n"
+            "re.findall('<div class=\"a\">(.*?)</div>', s)\n"
+            "x = re; re.compile('<span>')\n"
+            "obj.re.findall('<div>', s)\n"
+            "doc = \"re.findall('<div>', s)\"\n"
+        )
+        html_re_issues = sins.scan_code_text(html_re_py, "htmlre.py")
+        html_re_lines = {int(msg.split("htmlre.py:", 1)[1].split(" ", 1)[0]) for rid, msg in html_re_issues if rid == "SIN-15"}
+        self.assertEqual(html_re_lines, {2, 3}, html_re_issues)
+
+    def test_citations_catches_truncated_section_and_broken_rel_link(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "common/rules").mkdir(parents=True)
+            (root / "frontend/rules").mkdir(parents=True)
+            (root / "backend/rules").mkdir(parents=True)
+            (root / "AGENTS.md").write_text("FE-000\n", encoding="utf-8")
+            (root / "common/rules/constitution.md").write_text("# 宪法\n## 核心条款\nCOM-007\n", encoding="utf-8")
+            (root / "frontend/rules/core-principles.md").write_text("## FE-101 原则\n", encoding="utf-8")
+            (root / "backend/rules/core-principles.md").write_text("## BE-101 原则\n", encoding="utf-8")
+            (root / "sample.md").write_text(
+                "截断：common/rules/constitution.md「核心...」\n"
+                "相对断链：[缺失](common/rules/missing.md)\n",
+                encoding="utf-8",
+            )
+            _, fails, warns, _ = citations.check_repo(tmp, strict=True)
+            self.assertTrue(any("common/rules/missing.md" in x for x in fails), fails)
+            self.assertTrue(any("省略截断" in x for x in warns), warns)
 
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])

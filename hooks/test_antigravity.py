@@ -226,6 +226,103 @@ class AntigravityAdapterTest(unittest.TestCase):
             self.assertTrue(any("FE-005" in line for line in lines))
             self.assertTrue(any("FINAL-GATE" in line for line in lines))
 
+    def test_pre_shell_enforces_rules_entry_and_read_only_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            denied = run_cli({
+                **self._base("PreToolUse", tmp, "修复登录"),
+                "toolCall": {"id": "s1", "name": "run_command", "args": {"CommandLine": "python update.py"}},
+            })
+            self.assertEqual(denied["decision"], "deny")
+            self.assertIn("RULES-ENTRY", denied["reason"])
+
+            readonly_cmd = run_cli({
+                **self._base("PreToolUse", tmp, "修复登录"),
+                "toolCall": {"id": "s2", "name": "run_command", "args": {"CommandLine": "git status"}},
+            })
+            self.assertEqual(readonly_cmd, {"decision": "allow"})
+
+            loader = f'python "{adapter.ENTRY_POINT.as_posix()}" --load-rules engineering'
+            allowed_loader = run_cli({
+                **self._base("PreToolUse", tmp, "修复登录"),
+                "toolCall": {"id": "s3", "name": "run_command", "args": {"CommandLine": loader}},
+            })
+            self.assertEqual(allowed_loader, {"decision": "allow"})
+
+            for rel in antigravity_adapter.MANDATORY_FOUR:
+                run_cli({
+                    **self._base("PostToolUse", tmp, "修复登录"),
+                    "toolCall": {"id": f"r-{rel}", "name": "read_file", "args": {"Path": str(adapter.SPEC_ROOT / rel)}},
+                })
+            allowed = run_cli({
+                **self._base("PreToolUse", tmp, "修复登录"),
+                "toolCall": {"id": "s4", "name": "run_command", "args": {"CommandLine": "python update.py"}},
+            })
+            self.assertEqual(allowed, {"decision": "allow"})
+
+            run_cli({**self._base("PreInvocation", tmp, "只读审查代码"), "invocationNum": 0})
+            ro_out = run_cli({
+                **self._base("PreToolUse", tmp, "只读审查代码"),
+                "toolCall": {"id": "s5", "name": "run_command", "args": {"CommandLine": "git diff --output=evil.patch"}},
+            })
+            self.assertEqual(ro_out["decision"], "deny")
+            self.assertIn("COM-012", ro_out["reason"])
+
+    def test_record_rule_read_uses_explicit_cwd_only(self) -> None:
+        state = ss.default_state()
+        antigravity_adapter._record_rule_read(adapter, state, "README.md", "")
+        self.assertEqual(state.get("ag_read_rules", []), [])
+        antigravity_adapter._record_rule_read(adapter, state, "README.md", str(adapter.SPEC_ROOT))
+        self.assertEqual(state.get("ag_read_rules"), ["README.md"])
+
+    def test_stop_rescans_writing_files_after_pre_invocation_drain(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            run_cli({**self._base("PreInvocation", tmp, "帮我写一章悬疑网文开篇"), "invocationNum": 0})
+            ch = Path(tmp) / "ch1.md"
+            ch.write_text("他嘴角勾起一抹不易察觉的弧度，眼中闪过一丝精芒。\n", encoding="utf-8")
+            run_cli({
+                **self._base("PostToolUse", tmp, "帮我写一章悬疑网文开篇"),
+                "toolCall": {"id": "w1", "name": "write_file", "args": {"Path": str(ch)}},
+            })
+            drained = run_cli({**self._base("PreInvocation", tmp, "帮我写一章悬疑网文开篇"), "invocationNum": 1})
+            self.assertIn("WR-NOVEL-CLICHE", drained["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+            stop_bad = run_cli({**self._base("Stop", tmp, "帮我写一章悬疑网文开篇"), "terminationReason": "NO_TOOL_CALL"})
+            self.assertEqual(stop_bad["decision"], "continue")
+            self.assertIn("WR-NOVEL-CLICHE", stop_bad["reason"])
+
+            ch.write_text("巷口煤油灯灭了。灯芯冒着焦烟，林渊摸向袖口铜钱，没回头。\n", encoding="utf-8")
+            stop_ok = run_cli({**self._base("Stop", tmp, "帮我写一章悬疑网文开篇"), "terminationReason": "NO_TOOL_CALL"})
+            self.assertEqual(stop_ok, {"decision": "allow"})
+
+    def test_stop_clears_ag_injected_turn_for_repeated_prompt(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            first = run_cli({**self._base("PreInvocation", tmp, "帮我修复登录 Bug"), "invocationNum": 0})
+            self.assertIn("injectSteps", first)
+            dup = run_cli({**self._base("PreInvocation", tmp, "帮我修复登录 Bug"), "invocationNum": 0})
+            self.assertEqual(dup, {})
+
+            busy_stop = run_cli({
+                **self._base("Stop", tmp, "帮我修复登录 Bug"),
+                "terminationReason": "NO_TOOL_CALL",
+                "fullyIdle": False,
+            })
+            self.assertEqual(busy_stop, {"decision": "allow"})
+            self.assertEqual(
+                run_cli({**self._base("PreInvocation", tmp, "帮我修复登录 Bug"), "invocationNum": 0}),
+                {},
+            )
+
+            end_stop = run_cli({
+                **self._base("Stop", tmp, "帮我修复登录 Bug"),
+                "terminationReason": "NO_TOOL_CALL",
+                "fullyIdle": True,
+            })
+            self.assertEqual(end_stop, {"decision": "allow"})
+            self.assertEqual(ss.load_state(self.sid).get("ag_injected_turn"), "")
+
+            next_turn = run_cli({**self._base("PreInvocation", tmp, "帮我修复登录 Bug"), "invocationNum": 0})
+            self.assertIn("injectSteps", next_turn)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,15 +17,19 @@ import re
 import sys
 
 SKIP_DIRS = {".git", "node_modules", "dist", "build", "vendor", "__pycache__"}
-SCAN_EXT = (".py", ".go", ".php", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".vue", ".env", ".yml", ".yaml", ".json")
+SCAN_EXT = (
+    ".py", ".go", ".php", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts",
+    ".vue", ".java", ".rs", ".cs", ".kt", ".rb", ".dart", ".zig",
+    ".env", ".yml", ".yaml", ".json",
+)
 
 RULES = [
     ("SEC-001", "疑似硬编码私钥块", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"), SCAN_EXT),
     ("SEC-002", "疑似硬编码 AWS Access Key", re.compile(r"\bAKIA[0-9A-Z]{16}\b"), SCAN_EXT),
     ("SEC-003", "疑似硬编码 GitHub Token", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}\b"), SCAN_EXT),
     ("SEC-004", "疑似硬编码密钥/密码常量", re.compile(r"""(?i)\b(?:api_secret|jwt_secret|db_password|private_key)\s*[:=]\s*['"][^'"]{8,}['"]"""), SCAN_EXT),
-    ("SEC-005", "高危动态执行 eval/new Function", re.compile(r"\b(?:eval\s*\(|new\s+Function\s*\()"), (".ts", ".tsx", ".js", ".jsx", ".mjs", ".vue", ".php")),
-    ("SEC-006", "高危 HTML 注入点（须经净化或标注豁免）", re.compile(r"(?:\bv-html\b|dangerouslySetInnerHTML|\.innerHTML\s*=)"), (".ts", ".tsx", ".js", ".jsx", ".mjs", ".vue")),
+    ("SEC-005", "高危动态执行 eval/new Function", re.compile(r"\b(?:eval\s*\(|new\s+Function\s*\()"), (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".php")),
+    ("SEC-006", "高危 HTML 注入点（须经净化或标注豁免）", re.compile(r"(?:\bv-html\b|dangerouslySetInnerHTML|\.innerHTML\s*=)"), (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue")),
     ("SEC-007", "Go 禁止无超时 http.DefaultClient", re.compile(r"\bhttp\.DefaultClient\b"), (".go",)),
     ("SEC-008", "PHP 禁止反序列化外部输入或使用 global", re.compile(r"(?:\bunserialize\s*\(|\bglobal\s+\$)"), (".php",)),
 ]

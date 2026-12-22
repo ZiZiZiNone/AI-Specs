@@ -121,9 +121,14 @@ def _reset_if_new_turn(ctx: dict[str, Any], state: dict[str, Any]) -> bool:
     return True
 
 
-def _record_rule_read(adapter: Any, state: dict[str, Any], fp: str) -> None:
+def _record_rule_read(adapter: Any, state: dict[str, Any], fp: str, cwd: str = "") -> None:
     try:
-        resolved = Path(fp).resolve()
+        path = Path(fp)
+        if not path.is_absolute():
+            if not cwd:
+                return
+            path = Path(cwd) / path
+        resolved = path.resolve()
     except OSError:
         return
     if not resolved.is_relative_to(adapter.SPEC_ROOT):
@@ -196,10 +201,7 @@ def _check_pre_write_gate(adapter: Any, ctx: dict[str, Any], state: dict[str, An
 
 def _check_pre_shell_gate(adapter: Any, ctx: dict[str, Any], state: dict[str, Any]) -> str:
     cmd = ctx["command"]
-    mutating = bool(cmd.strip()) and (
-        not adapter.READ_COMMAND_RE.match(cmd.strip())
-        or bool(adapter.SHELL_CONTROL_RE.search(cmd))
-    )
+    mutating = bool(cmd.strip()) and not adapter.is_read_only_shell(cmd)
     kind = adapter.verification_kind(ctx, state)
     is_loader = kind is not None and kind.startswith("rules:")
     if state["cancelled"] and mutating:
@@ -209,6 +211,13 @@ def _check_pre_shell_gate(adapter: Any, ctx: dict[str, Any], state: dict[str, An
     for pat in adapter.DANGEROUS_BASH:
         if pat.search(cmd):
             return "[BLOCK COM-013] 拦截高危破坏性命令 -> 请改用安全可回滚操作"
+    if mutating and not is_loader:
+        missing = _missing_entry_rules(state)
+        if missing:
+            return (
+                "[BLOCK RULES-ENTRY] 执行写磁盘或非只读命令前请先 read_file 读取 "
+                + ", ".join(str((adapter.SPEC_ROOT / rel).as_posix()) for rel in missing)
+            )
     return ""
 
 
@@ -237,8 +246,9 @@ def _track_ag_command(adapter: Any, ctx: dict[str, Any], state: dict[str, Any]) 
     if kind.startswith("rules:"):
         if code == 0:
             _, _, paths = kind.split(":", 2)
+            base_cwd = ctx["cwd"] if ctx["has_workspace"] else ""
             for rel in paths.split(","):
-                _record_rule_read(adapter, state, str(adapter.SPEC_ROOT / rel))
+                _record_rule_read(adapter, state, str(adapter.SPEC_ROOT / rel), base_cwd)
         return
     if kind == "no-check":
         code = 1
@@ -248,7 +258,7 @@ def _track_ag_command(adapter: Any, ctx: dict[str, Any], state: dict[str, Any]) 
 def _on_post_tool(adapter: Any, ctx: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
     tool = ctx["tool_name"]
     if tool in AG_READ_TOOLS and ctx["exit_code"] == 0 and ctx["file_path"]:
-        _record_rule_read(adapter, state, ctx["file_path"])
+        _record_rule_read(adapter, state, ctx["file_path"], ctx["cwd"] if ctx["has_workspace"] else "")
         return {}
     if tool in AG_SHELL_TOOLS:
         _track_ag_command(adapter, ctx, state)
@@ -269,6 +279,8 @@ def _collect_stop_issues(adapter: Any, ctx: dict[str, Any], state: dict[str, Any
     issues = list(state.get("ag_pending_blocks") or [])
     if state.get("cancelled"):
         return []
+    for fp, genre in (state.get("writing_files") or {}).items():
+        issues.extend(msg for _, msg in adapter.scan_writing_file(fp, genre)[:adapter.MAX_ERRORS_PER_BLOCK])
     dirty = state.get("dirty_files") or []
     root = adapter.workspace_root(ctx, state)
     for fp in dirty:
@@ -296,7 +308,10 @@ def _collect_stop_issues(adapter: Any, ctx: dict[str, Any], state: dict[str, Any
 
 
 def _on_stop(adapter: Any, ctx: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
-    if ctx["termination_reason"] in STOP_BYPASS_REASONS or not ctx["fully_idle"]:
+    if not ctx["fully_idle"]:
+        return {"decision": "allow"}
+    if ctx["termination_reason"] in STOP_BYPASS_REASONS:
+        state["ag_injected_turn"] = ""
         return {"decision": "allow"}
     issues = _collect_stop_issues(adapter, ctx, state)
     if not issues:
@@ -304,9 +319,11 @@ def _on_stop(adapter: Any, ctx: dict[str, Any], state: dict[str, Any]) -> dict[s
         state["writing_files"] = {}
         state["ag_pending_blocks"] = []
         state["ag_stop_sig"] = ""
+        state["ag_injected_turn"] = ""
         return {"decision": "allow"}
     sig = hashlib.sha256("\n".join(issues).encode("utf-8")).hexdigest()[:12]
     if (ctx["continuation_active"] or ctx["execution_num"] > 0) and state.get("ag_stop_sig") == sig:
+        state["ag_injected_turn"] = ""
         return {"decision": "allow"}
     state["ag_stop_sig"] = sig
     return {"decision": "continue", "reason": "\n".join(issues[:adapter.MAX_ERRORS_PER_BLOCK])}

@@ -80,10 +80,10 @@ ENGINEERING_RE = re.compile(r"开发|修复|实现|重构|代码审查|排查|�
 WRITING_ROUTES: tuple[tuple[str, re.Pattern[str], str], ...] = (
     ("web-novel", re.compile(r"(?:写|创作|续写|改写|润色).{0,14}(?:小说|网文|章节|开篇)|网文|黄金三章|规则怪谈|无限流|小说大纲"), "writing/rules/web-novel.md"),
     ("copywriting", re.compile(r"宣传稿|营销文案|推广文案|品牌软文|种草文案|详情页文案|落地页文案|新闻通稿|发布稿|(?:写|起草|撰写|润色).{0,10}文案"), "writing/rules/copywriting.md"),
+    ("correspondence", re.compile(r"(?:写|起草|回复|拟定).{0,14}(?:邮件|通知|公告|致函|函件|纪要)|会议纪要|全员公告"), "writing/rules/correspondence.md"),
     ("report", re.compile(r"(?:写|起草|撰写|生成|整理|交付|输出|提交一份).{0,12}(?:报告|方案|复盘|总结|备忘录)|(?:写|给|出|做)(?:我|一份|一篇|个)*\s*(?:立项方案|调研报告|竞品分析|技术汇报)|^\s*(?:立项方案|调研报告|竞品分析)\s*$"), "writing/rules/report.md"),
     ("article", re.compile(r"公众号|专栏文章|深度文章|行业评论|(?:写|撰写|润色).{0,14}(?:文章|长文|新闻稿)"), "writing/rules/article.md"),
     ("documentation", re.compile(r"操作手册|产品手册|使用文档|使用手册|帮助文档|知识库文档|操作指南|使用教程|(?:写|编写).{0,6}sop"), "writing/rules/documentation.md"),
-    ("correspondence", re.compile(r"(?:写|起草|回复|拟定).{0,14}(?:邮件|通知|公告|致函|函件|纪要)|会议纪要|全员公告"), "writing/rules/correspondence.md"),
 )
 LIFECYCLE_ROUTES: tuple[tuple[str, re.Pattern[str], str], ...] = (
     ("lifecycle", re.compile(r"从零(?:做|开发|搭建)|全链路|工业级|模块化单体|微服务拆分|多租户|测试金字塔|\bplaywright\b|契约测试", re.I), "common/rules/lifecycle-blueprint.md"),
@@ -95,19 +95,36 @@ LIFECYCLE_ROUTES: tuple[tuple[str, re.Pattern[str], str], ...] = (
     ("react-native", re.compile(r"\breact[\s-]?native\b|\bexpo\b|\btestflight\b", re.I), "frontend/frameworks/mobile-cross-platform/react-native.md"),
 )
 
+GIT_GLOBAL_OPTS = (
+    r"(?:(?:-[Cc]\s+(?:\"[^\"]*\"|'[^']*'|\S+)"
+    r"|--(?:git-dir|work-tree|exec-path|namespace)(?:=|\s+)(?:\"[^\"]*\"|'[^']*'|\S+)"
+    r"|--no-pager|--bare|--literal-pathspecs|-P)\s+)*"
+)
 DANGEROUS_BASH = (
-    re.compile(r"\brm\s+-(?:[a-z]*r[a-z]*f|[a-z]*f[a-z]*r)\s+(?:/|\.|~|\*)"),
-    re.compile(r"\bgit\s+push\b.*(?:--force(?![-\w])|\s-f\b|--no-verify\b)"),
-    re.compile(r"\bgit\s+commit\b.*(?:--no-verify\b|\s-n\b)"),
-    re.compile(r"\bchmod\s+777\b"),
+    re.compile(
+        r"""\brm(?=(?:[^;&|\r\n]*\s)(?:--recursive\b|-[a-zA-Z]*[rR][a-zA-Z]*\b))"""
+        r"""(?=(?:[^;&|\r\n]*\s)(?:--force\b|-[a-zA-Z]*f[a-zA-Z]*\b))"""
+        r"""\s+[^;&|\r\n]*\s["']?(?:/|\.|~|\*)"""
+    ),
+    re.compile(
+        rf"\bgit\s+{GIT_GLOBAL_OPTS}push\b[^;&|\r\n]*"
+        r"(?:--force(?:-with-lease|-if-includes)?\b|\s-[a-z]*f[a-z]*\b|--no-verify\b)"
+    ),
+    re.compile(
+        rf"""\bgit\s+{GIT_GLOBAL_OPTS}commit\b(?:[^;&|\r\n"']|"[^"]*"|'[^']*')*"""
+        r"""(?:--no-verify\b|\s-[a-ln-zA-Z]*n[a-zA-Z]*\b)"""
+    ),
+    re.compile(r"\bchmod\s+(?:-[^\s;&|\r\n]+\s+)*0*777\b"),
+    re.compile(r"\bRemove-Item\b(?=[^;&|\r\n]*\s-Recurse\b)(?=[^;&|\r\n]*\s-Force\b)", re.I),
+    re.compile(r"\b(?:rd|rmdir)\b(?=[^;&|\r\n]*\s/s\b)(?=[^;&|\r\n]*\s/q\b)", re.I),
     re.compile(r"\b(?:DROP\s+(?:DATABASE|TABLE)|TRUNCATE\s+TABLE)\b", re.I),
 )
-PYTHON_CMD = r"(?:python(?:3)?(?:\.exe)?|py(?:\s+-3)?)\s+(?:(?:-B|-X\s+utf8)\s+)*"
+PYTHON_CMD = r"(?:python(?:3(?:\.\d+)?)?(?:\.exe)?|py(?:\s+-3(?:\.\d+)?)?)\s+(?:(?:-B|-X\s+utf8)\s+)*"
 TEST_CMD_RE = re.compile(
-    rf"^(?:{PYTHON_CMD}(?:-m\s+(?:pytest|unittest|py_compile)|(?:[\w./\\-]+[/\\])?(?:check-all|check-writing|check-citations|check-spec-integrity|check-ai-sins|test-scripts|test_hooks)\.py)|"
+    rf"^(?:{PYTHON_CMD}(?:-m\s+(?:pytest|unittest|py_compile)|(?:[\w./\\-]+[/\\])?(?:check-all|check-writing|check-citations|check-spec-integrity|check-ai-sins|check-dogfood|check-security-hygiene|check-skills|test-scripts|test_hooks|test_antigravity)\.py)|"
     r"pytest|vitest|jest|tsc|eslint|mypy|ruff\s+check|go\s+(?:test|vet|build)|php\s+(?:-l|test[/\\]\S+)|"
-    r"node\s+--test|cargo\s+(?:test|check)|gradle\s+test|"
-    r"(?:npm|pnpm|yarn)\s+(?:test|run\s+(?:test|typecheck|lint|build))|(?:pnpm|yarn)\s+(?:typecheck|lint|build)|npm\s+run-script\s+(?:test|typecheck|lint|build))(?=\s|$)",
+    r"node\s+--test|cargo\s+(?:\+[a-z0-9._-]+\s+)?(?:test|check)|(?:\.[/\\])?gradlew?(?:\.bat)?\s+test|dotnet\s+test|"
+    r"(?:npm|pnpm|yarn)\s+(?:test|run(?:-script)?\s+(?:test(?::[\w-]+)?|typecheck|lint|build))|(?:pnpm|yarn)\s+(?:test:[\w-]+|typecheck|lint|build))(?=\s|$)",
     re.I,
 )
 PROBE_CMD_RE = re.compile(r"^(?:which|command\s+-v|where\.exe|Get-Command)\s+\S+", re.I)
@@ -116,7 +133,7 @@ SHELL_CONTROL_RE = re.compile(r"[;&|<>`$\r\n]")
 CODEX_EXIT_RE = re.compile(r"\AChunk ID: [^\r\n]+\r?\nWall time: [^\r\n]+\r?\nProcess exited with code (-?\d+)\b")
 CODEX_SHELL_EXIT_RE = re.compile(r"\AExit code: (-?\d+)\r?\nWall time: [^\r\n]+\r?\n(?:Total output lines: \d+\r?\n)?Output:")
 EMPTY_TEST_RE = re.compile(r"^\s*(?:Ran 0 tests\b|(?:no tests (?:ran|collected|found)|collected 0 items)\b|[#ℹ] tests 0$)", re.I | re.M)
-TEST_RUNNER_RE = re.compile(r"(?:^|[\s/\\])(?:pytest|unittest|vitest|jest|test|--test|test_hooks\.py|test-scripts\.py)(?=[\s/\\]|$)", re.I)
+TEST_RUNNER_RE = re.compile(r"(?:^|[\s/\\])(?:pytest|unittest|vitest|jest|test|--test|test_hooks\.py|test_antigravity\.py|test-scripts\.py)(?=[\s/\\]|$)", re.I)
 PHP_SUITE_RE = re.compile(
     r"(?:(?:php\s+)?(?:vendor[/\\]bin[/\\])?(?:phpunit|pest)(?:\.bat)?|php\s+artisan\s+test|"
     r"composer\s+(?:run(?:-script)?\s+)?test|php\s+(?:\.[/\\])?(tests?[/\\][\w.-]+\.php))", re.I,
@@ -127,7 +144,8 @@ PHP_TEST_RESULT_RE = re.compile(
     r"Tests:\s+(?:\d+ (?:skipped|incomplete|risky),\s+)*[1-9]\d* passed\b[^\r\n]*)\s*$"
 )
 TEST_LANGUAGE = {
-    "python": {"pytest"}, "go": {"go"}, "rust": {"cargo"}, "java": {"gradle"},
+    "python": {"pytest"}, "go": {"go"}, "rust": {"cargo"},
+    "java": {"gradle", "gradlew", "./gradlew", ".\\gradlew", "gradlew.bat", "./gradlew.bat", ".\\gradlew.bat"},
     "javascript": {"npm", "pnpm", "yarn", "node", "vitest", "jest"},
 }
 FOCUSED_TEST_ARGS_RE = re.compile(
@@ -145,6 +163,7 @@ READ_COMMAND_RE = re.compile(
     r"^(?:rg|ls|dir|pwd|Get-Location|Get-Content|Get-ChildItem|Get-Item|Test-Path|Get-Command|cat|head|tail|"
     r"git\s+(?:status|diff|log|show|ls-files|rev-parse))(?=\s|$)", re.I
 )
+READ_CMD_UNSAFE_RE = re.compile(r"(?:^|\s)--output(?:\s|=|$)", re.I)
 CHINESE_RE = re.compile(r"[\u3400-\u9fff]")
 ROUND_UPDATE_RE = re.compile(r"(?:本轮|这轮|接下来|我会|我将|我先).{0,130}(?:验收|验证|测试|可用|为准|算完成)", re.S)
 BASE_RULES = (
@@ -153,7 +172,20 @@ BASE_RULES = (
     "common/rules/communication.md", "common/protocol/final-gate.md", "common/rules/command-shell.md",
 )
 PATCH_PATH_RE = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", re.M)
-PROTECTED_PATH_RE = re.compile(r"(?:^|/)(?:\.env(?!\.example(?:$|/))(?:\.[\w.-]+)?|id_rsa|internal/dao/internal/)")
+PROTECTED_PATH_RE = re.compile(
+    r"(?:^|/)(?:\.env(?!\.example(?:$|/))(?:\.[\w.-]+)?|(?:id_rsa|id_ed25519)(?!\.pub(?:$|/))(?:$|/)|credentials\.json(?:$|/)|internal/dao/internal/)",
+    re.I,
+)
+
+
+def is_read_only_shell(cmd: str) -> bool:
+    stripped = cmd.strip()
+    return bool(
+        stripped
+        and READ_COMMAND_RE.match(stripped)
+        and not SHELL_CONTROL_RE.search(cmd)
+        and not READ_CMD_UNSAFE_RE.search(stripped)
+    )
 
 
 def load_script_module(name: str, filename: str):
@@ -658,9 +690,7 @@ def handle_pre_tool(ctx: dict[str, Any], state: dict[str, Any]) -> tuple[int, st
     tool = ctx["tool_name"]
     fp = ctx["file_path"].replace("\\", "/")
     cmd = ctx["command"]
-    mutating_tool = tool in WRITE_TOOLS or (tool in SHELL_TOOLS and (
-        not READ_COMMAND_RE.match(cmd.strip()) or SHELL_CONTROL_RE.search(cmd)
-    ))
+    mutating_tool = tool in WRITE_TOOLS or (tool in SHELL_TOOLS and not is_read_only_shell(cmd))
     kind = verification_kind(ctx, state) if tool in SHELL_TOOLS else None
     is_loader = kind is not None and kind.startswith("rules:")
     if state["cancelled"] and mutating_tool:

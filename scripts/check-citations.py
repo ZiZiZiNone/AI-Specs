@@ -38,8 +38,9 @@ RE_POS = re.compile(r"第\s*\d+\s*(节|条|段|章)|倒数第")
 RE_POS_N = re.compile(r"第\s*(\d+)\s*(节|条|段|章)")
 RE_MD = re.compile(r"([A-Za-z0-9_\-./]+\.md)")
 RE_BARE_SPEC_PATH = re.compile(
-    r"(?<![A-Za-z0-9_\-./])((?:common|frontend|backend|writing|skills|scripts)/[A-Za-z0-9_\-./]+\.(?:md|py|sh|go|php|mjs|ts|java|rs|json))"
+    r"(?<![A-Za-z0-9_\-./])((?:common|frontend|backend|writing|skills|scripts)/[A-Za-z0-9_\-./]+\.(?:md|py|sh|go|php|mjs|cjs|mts|cts|ts|java|rs|kt|cs|rb|dart|zig|cpp|json|yml|yaml))"
 )
+RE_MD_REL_LINK = re.compile(r"\]\(([^)#\s]+)(?:#[^)]*)?\)")
 RE_MD_SECTION = re.compile(r"`?((?:common|frontend|backend|writing|skills|scripts)/[A-Za-z0-9_\-./]+\.md)`?\s*「([^」]+)」")
 RE_INLINE_QUOTE = re.compile(r"`?((?:common|frontend|backend|writing|skills|scripts)/[A-Za-z0-9_\-./]+\.md)`?[^。\n]{0,40}[:：]\s*\"([^\"]{10,})\"")
 RE_SECTION_QUOTE = re.compile(RE_MD_SECTION.pattern + r"\s*[:：]\s*「([^」]+)」")
@@ -192,12 +193,22 @@ def check_repo(root, strict=False, verbose=False):
                     if not os.path.isfile(os.path.join(root, ref_path)):
                         emit(fails, rel, i, f"FAIL 断链：引用路径 {ref_path} 在仓库中不存在")
 
+                for m in RE_MD_REL_LINK.finditer(line):
+                    target = m.group(1)
+                    if target.startswith(("http://", "https://", "mailto:")) or "<" in target or "*" in target:
+                        continue
+                    resolved = os.path.normpath(os.path.join(root, os.path.dirname(rel), target))
+                    if not os.path.exists(resolved):
+                        emit(fails, rel, i, f"FAIL 断链：相对链接 {target} 在仓库中不存在")
+
                 for m in RE_MD_SECTION.finditer(line):
                     ref_path, sec = m.group(1), m.group(2)
                     if "xxx" in ref_path or ref_path not in cache:
                         continue
                     target_text = cache[ref_path]
-                    if sec not in target_text and norm(sec) not in norm(target_text):
+                    if ("..." in sec or "…" in sec) and sec not in target_text:
+                        emit(warns, rel, i, f"WARN 章节引用疑似被省略截断：{ref_path}「{sec}」")
+                    elif sec not in target_text and norm(sec) not in norm(target_text):
                         emit(warns, rel, i, f"WARN 章节引用失配：{ref_path} 中未找到「{sec}」")
 
                 # F. 正文行内 "..." 逐字摘录校验（v3.0 新增）

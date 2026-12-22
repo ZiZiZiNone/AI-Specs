@@ -18,7 +18,8 @@ _ARGS = [a for a in sys.argv[1:] if not a.startswith("-")]
 ROOT = os.path.abspath(_ARGS[0]) if _ARGS else \
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-SKIP_DIRS = {".git", "node_modules", "vendor", ".github"}
+SKIP_DIRS = {".git", "node_modules", "vendor", ".github", "__pycache__"}
+SCAN_PERSONAL_EXT = (".md", ".py", ".json", ".yml", ".yaml")
 RE_PERSONAL_PATH = re.compile(r"(?:[A-Za-z]:\\Users\\[A-Za-z0-9_.-]+|/Users/[A-Za-z0-9_.-]+|/home/[A-Za-z0-9_.-]+)")
 
 REQUIRED_FILES = [
@@ -91,7 +92,7 @@ def check_integrity(root: str):
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
         for fn in sorted(filenames):
-            if not fn.endswith(".md"):
+            if not fn.endswith(SCAN_PERSONAL_EXT):
                 continue
             p = os.path.join(dirpath, fn)
             rel = os.path.relpath(p, root).replace(os.sep, "/")
@@ -113,6 +114,8 @@ def check_integrity(root: str):
         "frontend/frameworks/mobile-cross-platform",
         "backend/python", "backend/python/test", "backend/typescript", "backend/typescript/test",
         "backend/java", "backend/java/test", "backend/rust", "backend/rust/test",
+        "backend/c", "backend/cpp", "backend/dart", "backend/dotnet",
+        "backend/kotlin", "backend/ruby", "backend/swift", "backend/zig",
     ]
     for d in required_readme_dirs:
         if not os.path.isfile(os.path.join(root, d, "README.md")):
