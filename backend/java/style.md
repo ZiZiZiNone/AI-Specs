@@ -48,9 +48,11 @@
 
 ## 需要调整集合时取得可变列表
 
-`Stream.toList()` 返回不可修改的列表。若调用方需要新增、删除或就地排序，在掌握所有权的调用层创建可变列表：从流收集可用 `collect(Collectors.toCollection(ArrayList::new))`，已有只读列表可用 `new ArrayList<>(list)`。不要把 `Collectors.toList()` 当成可变性保证；只读用法仍可直接用 `Stream.toList()`。这些写法只保证列表结构的可变性或隔离，不会复制可变元素。
+`Stream.toList()` 返回不可修改的列表。`Arrays.asList(array)` 对对象数组返回固定长度的列表视图：不能执行改变列表长度的新增或删除，替换成员、重排会写回原数组，原数组的成员替换也会反映到列表。不要求与原数组隔离且不改长度时可直接使用这个视图。
 
-验收实际从消费者走一遍新增或重排，并核对来源列表未变化；覆盖空列表、单项及有重复项的列表。参见 [Java Stream.toList](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Stream.html#toList()) 和 [Collectors.toCollection](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Collectors.html#toCollection(java.util.function.Supplier))。
+若调用方需要独立新增、删除或重排，在掌握所有权的调用层取得可变列表：从流收集用 `collect(Collectors.toCollection(ArrayList::new))`，已有列表用 `new ArrayList<>(list)`，对象数组用 `new ArrayList<>(Arrays.asList(array))`。不要把 `Collectors.toList()` 当成可变性保证；只读流结果仍可直接用 `Stream.toList()`。复制只隔离成员与顺序，不复制可变元素本身。
+
+验收从实际消费者新增、删除、替换成员及重排，并核对来源列表或数组未变化；再修改源数组某个成员，确认独立结果不变。覆盖空、单项、重复项及合同允许的空元素。参见 [Java Stream.toList](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Stream.html#toList())、[Collectors.toCollection](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Collectors.html#toCollection(java.util.function.Supplier)) 和 [Arrays.asList](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Arrays.html#asList(T...))。
 
 ### 整数列表按值删除时不要把值传成索引
 
